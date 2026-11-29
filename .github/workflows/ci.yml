@@ -217,6 +217,8 @@ jobs:
             fi
           done <<< "$(git rev-list "$base..$tip")"
           [ "$missing" -eq 0 ] || { echo "$missing unsigned commit(s): git rebase --signoff $base"; exit 1; }
+      - name: every commit names its people one way, and no session
+        run: python3 scripts/check_commit_identity.py '${{ github.event.pull_request.base.sha }}' '${{ github.event.pull_request.head.sha }}'
 
   publication:
     # scripts/publish.py, which publish.yml runs on main only: its tests against an in-memory registry,

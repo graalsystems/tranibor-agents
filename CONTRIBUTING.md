@@ -28,6 +28,11 @@ plugins/<name>/
   `fake` ([below](#matrix-cases-and-a-servers-fake)).
 - **No secret in the repository.** Configuration reaches a server through the platform's sealed secrets.
 - **Every commit carries `Signed-off-by`** (`git commit -s`): the [DCO](DCO).
+- **One identity per person, and no session link.** A known person commits under the single identity
+  listed in `scripts/check_commit_identity.py` (`CANONICAL`); an assistant appears only as
+  `Co-Authored-By: Claude <noreply@anthropic.com>`, without a model name; no `Claude-Session:` trailer
+  or session link in a commit message or a pull request. The `dco` job refuses the rest; anyone else
+  is welcome under their own name.
 
 ## Checks
 

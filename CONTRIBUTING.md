@@ -52,7 +52,8 @@ former goes in 0.32.0. Every plugin here requires core 0.30.0 or later, so:
 - **write the new name wherever this repository owns the writer**: the plugin manifests' and the templates' workflows'
   `apiVersion: tranibor/v1`, the job command `tranibor-quant`, the run directory `.tranibor/` that the agents
   read the knowledge bases from, a server's package and command (`tranibor_*`, `tranibor-*`), the markers it
-  writes. A plugin whose shipped content changes gets a version bump and a line in its manifest's history;
+  writes. A template's own `policy.yaml` writes `apiVersion: tranibor/v1` too (the core's `Policy` takes it from
+  0.30.0). A plugin whose shipped content changes gets a version bump and a line in its manifest's history;
 - **read both for the window** wherever a party outside the repository may still send the former name: the
   platform's token (`TRANIBOR_SERVER_TOKEN` first, then `CHOREGOS_SERVER_TOKEN`), a header (`X-Tranibor-*`
   first, then `X-Choregos-*`), a label or a marker the core hands. Each such reader carries the comment
@@ -64,7 +65,10 @@ former goes in 0.32.0. Every plugin here requires core 0.30.0 or later, so:
 - **keep what no core has renamed yet**: a template's `manifest.yaml` (`apiVersion: choregos/v1`, which the
   core's template conformance at v0.30.1 requires), the OCI media types and the generated tool client `choregos_tools`
   (core 0.30.1 reads and generates no other), and the default anonymisation `seed` of the investment-research
-  template, an input to a hash;
+  template, an input to a hash. The template manifest is the exception that has started to move: the core's
+  reader (`template.schema.json`) takes `tranibor/v1` there from 0.30.0, and only the conformance check, which
+  holds a manifest to the name the core's own templates carry, wants the former up to v0.30.1. `personal-assistant`
+  writes the new name and its tests play that check only on a core whose templates carry it too;
 - the former import name and command of a server (`choregos_servicenow`, `choregos-servicenow`, and the
   Microsoft 365 ones) stay as aliases until the plugin requires a core past the window (0.32.0).
 

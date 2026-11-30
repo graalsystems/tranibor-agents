@@ -7,7 +7,8 @@
 # configured; its agent stages ask for the `claude-code` backend, the one whose agent is the vendor's own CLI and
 # so the one a run on the person's own subscription can use (the core's record "a person's own subscription is
 # used only by the vendor CLI on that person's runner").
-# 0.1.0: the template `personal-request`, its eval cases and its structure tests (PP-01).
+# 0.1.0: the template `personal-request` and its own policy (no network host, no web tool of the agent CLI), its
+# eval cases and its structure tests (PP-01).
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:

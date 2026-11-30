@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+# The policy of the `personal-request` template (the core's S21-22: a template may ship its own policy). It is the
+# core's `solo` preset (core v0.30.1, `tranibor_core/presets/solo.yaml`) but for its network: a run of this template
+# holds the person's own subscription token, so it reaches no host the template names.
+#
+# - `allow_domains: []` and `deny_by_default: true`: no host, where `solo` opens GitHub, PyPI and npm for code;
+# - `builtin_web_tools: deny`: the agent CLI's own web tools (`WebFetch`, `WebSearch`) are off. With no host
+#   allowed, the platform's governed `web_fetch`, which the `assistant` names, is not offered either;
+# - no `deny_domains`: the provider's host a subscription run needs is implied for that run by the platform (the
+#   core's story S89-24), never written here, and a deny would win over it.
+#
+# No `approvals` and no `review.require_human_for_risk`: nobody applies them (the core's ADR 0044); the person who
+# approves is declared in the workflow.
+apiVersion: tranibor/v1
+kind: Policy
+metadata:
+  name: personal-request
+  version: 1
+  description: "The solo preset with no network host and the agent CLI's web tools off: a run on your own subscription reaches nothing the template names."
+budgets:
+  ticket_usd: { S: 8, M: 25, L: 60, XL: 120 }
+  stage_usd:
+    default: { S: 3, M: 8, L: 18, XL: 30 }
+    triage: { S: 0.5, M: 0.5, L: 1, XL: 1 }
+    refine: { S: 2, M: 4, L: 8, XL: 12 }
+    implement: { S: 5, M: 12, L: 25, XL: 45 }
+    review: { S: 3, M: 6, L: 10, XL: 15 }
+  max_turns: { default: 80, triage: 10, refine: 30, implement: 120, verify: 40 }
+  max_minutes: { default: 60, triage: 5, refine: 20, implement: 90, verify: 30 }
+  daily_project_usd: 150
+  alert_at_ratio: 0.8
+attempts:
+  by_role: { implement: 3, fix_ci: 3 }
+  dod_iterations: 3
+scope:
+  auto_grant_max_files: 3
+  # The platform's directory under both names: `.choregos/**` is the former name, read until 0.32.0 (ADR 0226).
+  deny_paths: [".tranibor/**", ".choregos/**", ".github/workflows/**"]
+sandbox:
+  runtime: default
+  deny_commands: [kubectl, terraform apply, git push --force, sudo]
+  network:
+    allow_domains: []
+    deny_by_default: true
+    builtin_web_tools: deny
+  llm_security_analyzer: false
+findings:
+  max_per_run: 5
+  dedupe_threshold: 0.86
+  auto_agent_ready_sizes: [S]
+  notify_severities: [critical]
+  false_positive_alert_ratio: 0.3
+memory:
+  enabled: true
+  context_budget_tokens: { refine: 4000, implement: 4000, review: 3000, default: 2000 }
+  auto_accept_after_runs: 2
+  read_timeout_ms: 300
+review:
+  cross_backend: false
+# The software-delivery plugin's section (the core's ADR 0181 C2), as `solo` writes it: nothing here delivers code.
+delivery:
+  scope: { max_diff_files: 60, max_diff_lines: 3000 }
+  release_train:
+    dev: { mode: auto_sync }
+    staging: { mode: train, schedule: "*/30 9-19 * * 1-5", batch_max: 10, soak_minutes: 10 }
+    prod:
+      mode: train
+      schedule: "0 10,14,17 * * 1-4"
+      timezone: Europe/Paris
+      windows: ["Mon-Thu 09:00-18:00"]
+      batch_min: 1
+      batch_max: 8
+      soak_minutes: 20
+      approval: { group: release-captains, required: true, timeout_hours: 4 }
+      canary: { steps: [10, 50, 100], analysis: slo-default, step_minutes: [10, 15, 0] }
+      express_lane:
+        label: hotfix
+        soak_minutes: 5
+        skip_schedule: true
+        approval: { group: release-captains, required: true }
+      freeze: false
+      auto_rollback: true
+      freeze_on_rollback: true
+      terraform: { via: atlantis, apply_requires_approval: true }

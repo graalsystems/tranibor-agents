@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Template
 metadata:
   name: personal-request
@@ -17,7 +17,8 @@ requires:
 defaults:
   workflows: [./workflows/personal-request.yaml]
   default_workflow: personal-request
-  policy: preset:solo
+  # Its own: the `solo` preset's, but no network host and no web tool of the agent CLI (policy.yaml).
+  policy: ./policy.yaml
   # No agent here: `brief-writer` and `assistant` come with the `requests` plugin, which this plugin requires.
 inputs: []
 steps: []

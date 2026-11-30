@@ -4,7 +4,7 @@ title: Install the certificates-probe connector
 applies_to:
   connector: mcp/certificates-probe
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-26
 vendor_docs:
   - {title: "Python ssl: TLS support", url: "https://docs.python.org/3/library/ssl.html"}
@@ -16,8 +16,16 @@ fields:
 
 ## Before you start
 
-- The `certificates-probe` plugin installed in your organisation (Catalogue, **Plugins**). Its server runs in
-  the platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
+This is the **TLS endpoint provider** of the `certificates` plugin: its server, `certificates-probe`,
+implements the profile `certificates/certificates@1` for the certificates your endpoints serve. The `cert-
+watch` agent and the `cert-review` template come with `certificates`, name the profile and never the provider.
+Install both plugins in your organisation (Catalogue, **Plugins**): `certificates` first, then `certificates-
+probe`, which requires it. The server runs in the platform; there is nothing to host. A plugin that brings a
+server waits for a second administrator's approval. The `certificates` plugin's page on the documentation site
+says what the profile does and how to combine this provider with the other certificate sources.
+
+You also need:
+
 - The server opens a TLS connection to each host you list, reads the certificate it serves and closes. It
   sends no application data, holds no credential and writes nothing. There is no secret to create.
 - **A public endpoint works as soon as the connector is installed. A private endpoint** (an internal address,

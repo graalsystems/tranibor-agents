@@ -3,7 +3,7 @@ id: connector.marketdata.alphavantage
 title: Use Alpha Vantage for daily market data
 applies_to: {connector: marketdata/alphavantage}
 audience: project_owner
-version: 3
+version: 4
 reviewed: 2026-11-23
 vendor_docs:
   - {title: "Alpha Vantage: get a free API key", url: "https://www.alphavantage.co/support/#api-key"}
@@ -25,7 +25,7 @@ fields:
 
 ## At the vendor
 
-Request a key at alphavantage.co (the support page above). It is shown once on the page and sent by email.
+Request a key at alphavantage.co (the support page listed under "Vendor documentation"). It is shown once on the page and sent by email.
 
 ## Permissions
 

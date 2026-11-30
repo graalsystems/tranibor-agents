@@ -7,7 +7,7 @@ person decides on each product and on the campaign. A research note for internal
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `investment-research` 0.1.6, core `>=0.30.0,<1.0.0`, `requires.extensions: [investment-research]` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `investment-research` 0.1.7, core `>=0.30.0,<1.0.0`, `requires.extensions: [investment-research]` |
 | Template | [`templates/investment-research`](templates/investment-research/README.md) | 0.2.0: the `campaign` and `product-memo` workflows, the agents `quant-strategist` and `quant-analyst`, the skills `strategy-grammar` and `reading-metrics`, its eval cases |
 | Procedures | [`procedures/`](procedures) | the `marketdata` connector types: `stooq`, `yahoo`, `alphavantage`, `tiingo`, `composite` |
 

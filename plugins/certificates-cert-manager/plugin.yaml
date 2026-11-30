@@ -7,7 +7,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: certificates-cert-manager
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -21,6 +21,7 @@ metadata:
   # says the same.
   # 0.1.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
+  # 0.1.2: the procedure opens on what this plugin is, the provider of the `certificates` profile, and what to install (`certificates` first). The vendor documentation is pointed to where the site shows it, at the end of the page.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: [{name: certificates, version: ">=0.1.0,<1.0.0"}]

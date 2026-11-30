@@ -13,6 +13,7 @@ plugins/<name>/
   procedures/*.md
   servers/<server>.yaml  # optional: an MCP server image and the operations it exposes
   server/                # optional: the server's source, built and signed by CI
+  docs/overview.md       # a profile plugin's page on the documentation site (not packed)
   README.md
 ```
 
@@ -87,6 +88,23 @@ core's documentation site publishes it (its connector pages are generated from t
 procedures). The `templates` job
 holds every server to it (`tests/test_procedures.py`, from a core checkout:
 `uv run --frozen pytest -q -p no:cacheprovider <this repo>/tests`).
+
+## Documentation of a profile and its providers
+
+A profile plugin (ADR 0224 of the core: `contents.profiles`) runs no server, so it has no procedure. It ships
+**`docs/overview.md`** instead, the page graal.systems publishes as the "Overview" of the profile's group, above
+the setup pages of its providers: what the profile does, the agents, skills, templates and evals the plugin
+brings, the providers, how to install the plugin and a provider, and how to run several providers or instances.
+Its front matter is flat `key: value` lines (the site's importer reads no other YAML): `title`, `sidebar_label`
+(the group's name), `description`, `profile` (`<plugin>/<name>@<version>`) and `provider_labels`
+(`<provider plugin>: <name>; ...`, the name each provider page takes in the sidebar). Its links are absolute
+(`https://`). `docs/` is not in `contents`, so it is not packed: the page changes without a new version.
+
+The site groups the pages by profile from the servers' `implements`, not from this page. A provider plugin's
+procedure opens "Before you start" with what it is: "This is the **<Product> provider** of the `<plugin>`
+plugin", the profile it implements, and the plugins to install, the profile plugin first.
+`tests/test_profile_docs.py` holds both: every profile plugin has its page, its labels name exactly the
+implementations, and every implementation's procedure opens that way.
 
 ## Matrix cases and a server's fake
 

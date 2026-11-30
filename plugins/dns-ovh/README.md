@@ -6,7 +6,7 @@ OVHcloud (API v1), under human approval. Install it with the `dns` plugin; the a
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `dns-ovh` 0.1.1, requires `dns` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `dns-ovh` 0.1.2, requires `dns` |
 | Server | [`servers/dns-ovh.yaml`](servers/dns-ovh.yaml), [`server/`](server) | `implements: [dns/dns@1]`, over the OVHcloud API v1, and its `fake` |
 | Procedure | [`procedures/connector.mcp.dns-ovh.md`](procedures/connector.mcp.dns-ovh.md) | application, restricted consumer key, revocation |
 

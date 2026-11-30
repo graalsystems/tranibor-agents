@@ -4,7 +4,7 @@ title: Install the certificates-ct connector
 applies_to:
   connector: mcp/certificates-ct
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-26
 vendor_docs:
   - {title: "Certificate Transparency (RFC 9162)", url: "https://www.rfc-editor.org/rfc/rfc9162"}
@@ -18,8 +18,17 @@ fields:
 
 ## Before you start
 
-- The `certificates-ct` plugin installed in your organisation (Catalogue, **Plugins**). Its server runs in the
-  platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
+This is the **Certificate Transparency provider** of the `certificates` plugin: its server, `certificates-ct`,
+implements the profile `certificates/certificates@1` for the certificates public logs record for your domains.
+The `cert-watch` agent and the `cert-review` template come with `certificates`, name the profile and never the
+provider. Install both plugins in your organisation (Catalogue, **Plugins**): `certificates` first, then
+`certificates-ct`, which requires it. The server runs in the platform; there is nothing to host. A plugin that
+brings a server waits for a second administrator's approval. The `certificates` plugin's page on the
+documentation site says what the profile does and how to combine this provider with the other certificate
+sources.
+
+You also need:
+
 - The server asks a public search service which certificates were logged for your domains. The log is public
   and answers anyone: it holds no credential, and there is no secret to create.
 - **The public service works as soon as the connector is installed.** A private log, or a mirror that only your

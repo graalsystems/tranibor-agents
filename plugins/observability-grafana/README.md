@@ -7,7 +7,7 @@ datasources through Grafana's proxy, dashboards, annotations), under human appro
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `observability-grafana` 0.1.1, requires `observability` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `observability-grafana` 0.1.2, requires `observability` |
 | Server | [`servers/observability-grafana.yaml`](servers/observability-grafana.yaml), [`server/`](server) | `implements: [observability/observability@1]`, over Grafana's HTTP API, and its `fake` |
 | Procedure | [`procedures/connector.mcp.observability-grafana.md`](procedures/connector.mcp.observability-grafana.md) | service account, token, webhook and trigger, what is not confirmed |
 

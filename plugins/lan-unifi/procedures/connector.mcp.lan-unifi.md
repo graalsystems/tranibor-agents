@@ -3,7 +3,7 @@ id: connector.mcp.lan-unifi
 title: Connect a UniFi console to the lan profile
 applies_to: {connector: mcp/lan-unifi}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-25
 vendor_docs:
   - {title: "UniFi Network API (Integration API)", url: "https://developer.ui.com/network/"}
@@ -12,7 +12,7 @@ egress: ["<console host>:443 (local connection)", "api.ui.com:443 (cloud connect
 fields:
   connection: "local (the console's own address, the default) or cloud (Ubiquiti's connector through api.ui.com)"
   console_id: "cloud only: the console's id in the Site Manager (GET https://api.ui.com/v1/hosts)"
-  base_url: "https://<console host>, the UniFi OS console, without a path (for example https://unifi.example.com)"
+  base_url: "`https://<console host>`, the UniFi OS console, without a path (for example https://unifi.example.com)"
   api_key: "the Network Integration API key, typed once"
   ca_certificate: "PEM of the console's certificate, or of its CA, when it is not publicly trusted (optional)"
   site_manager_url: "https://api.ui.com, only to enable the cloud firmware tool (optional)"
@@ -21,13 +21,20 @@ fields:
 
 ## Before you start
 
+This is the **UniFi provider** of the `lan` plugin: its server, `lan-unifi`, implements the profile
+`lan/lan@1` for a UniFi console. The `lan-steward` agent and the `lan-incident` template come with `lan`, name
+the profile and never the provider. Install both plugins in your organisation (Catalogue, **Plugins**): `lan`
+first, then `lan-unifi`, which requires it. The server runs in the platform; there is nothing to host. A
+plugin that brings a server waits for a second administrator's approval. The `lan` plugin's page on the
+documentation site says what the profile does and how to combine this provider with several sites.
+
+You also need:
+
 - A UniFi console (UniFi OS) with the Network application, which you administer. The plugin's server speaks
   the **Network Integration API** of that console, whose version this plugin was written against is 10.1.x
   (`GET /proxy/network/integration/v1/info` shows yours). It serves no alarm and no event, no per-client
   signal or SSID, and it edits no SSID, VLAN or channel: the agent writes those as a change plan for a
   person to apply on the console.
-- The `lan` and `lan-unifi` plugins installed in your organisation (Catalogue, **Plugins**). Its server runs in the
-  platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - **Network reachability**, three cases. (1) A console on a **public** address: `connection: local`, the
   platform reaches `base_url` over HTTPS. (2) A console with **no public address and no private route**
   (the usual case): `connection: cloud`, Ubiquiti's official cloud connector, which relays every call

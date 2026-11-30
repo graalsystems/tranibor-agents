@@ -3,7 +3,7 @@ id: connector.mcp.certificates-cert-manager
 title: Connect certificates-cert-manager to a Kubernetes cluster
 applies_to: {connector: mcp/certificates-cert-manager}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-26
 vendor_docs:
   - {title: "cert-manager API reference", url: "https://cert-manager.io/docs/reference/api-docs/"}
@@ -23,16 +23,25 @@ fields:
 
 ## Before you start
 
+This is the **cert-manager provider** of the `certificates` plugin: its server, `certificates-cert-manager`,
+implements the profile `certificates/certificates@1` for the certificates cert-manager holds in a Kubernetes
+cluster. The `cert-watch` agent and the `cert-review` template come with `certificates`, name the profile and
+never the provider. Install both plugins in your organisation (Catalogue, **Plugins**): `certificates` first,
+then `certificates-cert-manager`, which requires it. The server runs in the platform; there is nothing to
+host. A plugin that brings a server waits for a second administrator's approval. The `certificates` plugin's
+page on the documentation site says what the profile does and how to combine this provider with the other
+certificate sources.
+
+You also need:
+
 - A Kubernetes cluster running cert-manager, and `kubectl` with rights to create a service account, a
   role and a binding (cluster-admin or equivalent).
-- The `certificates-cert-manager` plugin installed in your organisation (Catalogue, **Plugins**). Its server runs in the
-  platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - The API server must be reachable from where the platform runs the server. **A public API endpoint works
   now. A cluster API on a private network does not**: it needs the private-network decision of ADR 0224
   section 6 (private CIDRs an administrator declares, or an outpost inside the network), which is not
   available yet. Do not tunnel around it.
 - What the server reaches, and nothing else: the Kubernetes API (`kube_api_url`, the descriptor's `egress`).
-- This plugin was written against the documentation listed above and tested against a seeded fake only. No
+- This plugin was written against the documentation listed under "Vendor documentation" (end of this page) and tested against a seeded fake only. No
   real cluster was used: see "Test it".
 
 ## At the cluster

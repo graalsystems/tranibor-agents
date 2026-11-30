@@ -41,6 +41,7 @@ CATEGORY_PREFIX = "Tranibor:"
 #: The former prefix (the core's ADR 0226): a message a server before 0.1.3 categorised `Choregos: …` is
 #: still taken, its state still read; a state change replaces that category by the new one, so a message
 #: never carries two states.
+# former name, read until 0.32.0 (ADR 0226); what an earlier version wrote stays found
 FORMER_CATEGORY_PREFIX = "Choregos:"
 CATEGORY_PREFIXES = (CATEGORY_PREFIX, FORMER_CATEGORY_PREFIX)
 DONE = "Done"
@@ -50,6 +51,7 @@ NEW = "New"
 PROPERTY_SET = "{793633a1-729c-497c-930e-276450befa92}"
 #: The names the plugin gives its extended properties, then the former ones (the core's ADR 0226), still
 #: read: a reply a server before 0.1.3 sent carries `choregos-action`, a status it kept `choregos-status-…`.
+# former name, read until 0.32.0 (ADR 0226); what an earlier version wrote stays found
 PROPERTY_NAME, FORMER_PROPERTY_NAME = "tranibor", "choregos"
 ACTION_PROPERTY = f"String {PROPERTY_SET} Name {PROPERTY_NAME}-action"
 ACTION_PROPERTIES = (ACTION_PROPERTY, f"String {PROPERTY_SET} Name {FORMER_PROPERTY_NAME}-action")

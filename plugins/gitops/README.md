@@ -7,7 +7,7 @@ agent, the skill, the template, the evals and the conformance suite. A provider 
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `gitops` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `gitops` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/gitops.yaml`](profiles/gitops.yaml) | `gitops/gitops@1`: 14 tools, their schemas and the governance floor |
 | Agent | [`agents/gitops-steward.yaml`](agents/gitops-steward.yaml) | names no controller; finds the instance that serves the application, refuses ambiguity |
 | Skill | [`skills/gitops-troubleshooting`](skills/gitops-troubleshooting/SKILL.md) | drift or pending commit, partial sync, noise, hooks, what blocks a sync |

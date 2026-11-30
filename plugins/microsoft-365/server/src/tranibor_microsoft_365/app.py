@@ -45,6 +45,7 @@ USER_TOKEN_HEADER = "X-Tranibor-User-Token"  # noqa: S105 - a header name
 #: The header the person's token comes in, then its former name (the core's ADR 0226): a core before 0.30.0
 #: sends only `X-Choregos-User-Token`, the 0.30.0 core both. The new one is read first, as the core reads
 #: its own headers.
+# former name, read until 0.32.0 (ADR 0226)
 USER_TOKEN_HEADERS = (USER_TOKEN_HEADER, "X-Choregos-User-Token")
 MAX_USER_TOKEN = 16 * 1024
 

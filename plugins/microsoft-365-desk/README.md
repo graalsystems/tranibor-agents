@@ -13,7 +13,7 @@ answered in the original thread:
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.1.2, core `>=0.28.0,<1.0.0` (the first core with `webhook.forward_authorization`, ADR 0198) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.1.4, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
 | Server | [`servers/desk.yaml`](servers/desk.yaml), [`server/`](server) | the MCP server `desk`: a plugin tracker (`implements: [tracker]`), its `reply`, and its `fake` |
 | Tracker profile | [`server/TRACKER_PROFILE.md`](server/TRACKER_PROFILE.md) | keys, every tool's mapping, idempotence |
 | Procedure | [`procedures/connector.mcp.microsoft-365-desk.md`](procedures/connector.mcp.microsoft-365-desk.md) | the Entra application, the mailbox's RBAC scope, the Azure Bot, the Teams app |

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # The network operations agent of the core's built-in catalogue (ADR 0040, ADR 0052), as a plugin (A-03).
 # It reads the organisation's pfSense, Cilium/Hubble and nginx connectors; every change it proposes is code.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: netops
-  version: 1.2.3
+  version: 1.2.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,7 +19,9 @@ metadata:
   # 1.2.0: every agent declares its five components (ADR 0127, S60-04): `model`, `tools.catalogue|extensions|web`,
   # `memories`. An older core refuses the spec fields it does not know, so it keeps the previous version; the
   # first core release with them (S60-01) is 0.25.1.
-  core: ">=0.25.1,<1.0.0"
+  # 1.2.4: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0.
+  core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
   connectors: {}

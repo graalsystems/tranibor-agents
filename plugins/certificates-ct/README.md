@@ -7,7 +7,7 @@ provider. **Read-only**: it asks a public service and writes nothing.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `certificates-ct` 0.1.0, requires `certificates` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `certificates-ct` 0.1.1, requires `certificates` |
 | Server | [`servers/certificates-ct.yaml`](servers/certificates-ct.yaml), [`server/`](server) | `implements: [certificates/certificates@1]`, over a CT search, and its `fake` |
 | Procedure | [`procedures/connector.mcp.certificates-ct.md`](procedures/connector.mcp.certificates-ct.md) | which domains to list, what it reports, revoking |
 

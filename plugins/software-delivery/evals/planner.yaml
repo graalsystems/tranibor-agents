@@ -4,7 +4,6 @@ must_contain:
 - safe-rollout
 - conventional-commits
 - .tranibor/knowledge/
-- .choregos/knowledge/
 - implementation plan
 - produce no code
 - each commit leaves the branch green

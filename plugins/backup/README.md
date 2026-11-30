@@ -7,7 +7,7 @@ provider plugin brings the server: [`backup-velero`](../backup-velero/README.md)
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `backup` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `backup` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/backup.yaml`](profiles/backup.yaml) | `backup/backup@1`: 12 tools, their schemas and the governance floor |
 | Agent | [`agents/backup-verifier.yaml`](agents/backup-verifier.yaml) | names no product; checks every schedule, flags gaps and failing locations, proposes a restore test |
 | Skill | [`skills/restore-testing`](skills/restore-testing/SKILL.md) | RPO and RTO, what a test restore proves and does not |

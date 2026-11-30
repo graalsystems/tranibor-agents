@@ -9,7 +9,7 @@
 #   sends the request back to the queue.
 # - The workflow cannot name a connector, since the provider is whichever instance the organisation connected.
 # - A failed run goes back to the queue untouched: the steward writes nothing on failure.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: identity-review

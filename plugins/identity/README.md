@@ -11,7 +11,7 @@ in `get_provider`.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `identity` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `identity` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/identity.yaml`](profiles/identity.yaml) | `identity/identity@1`: 24 tools, their schemas and the governance floor |
 | Agent | [`agents/identity-steward.yaml`](agents/identity-steward.yaml) | audits dormant accounts, accounts without a second factor, administrators and group drift; proposes governed changes |
 | Agent | [`agents/joiner-leaver.yaml`](agents/joiner-leaver.yaml) | turns a joiner or leaver request into the ordered writes; refuses a request without an approver |

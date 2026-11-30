@@ -26,7 +26,7 @@ The agents of a governed software delivery, from triage to the production go or 
 
 The skill [`madr-4`](skills/madr-4/SKILL.md) (MADR 4.0.0 decision records, carried by `architect` and `reviewer`) ships with MADR's licence (`MIT OR CC0-1.0`, the MIT text in `LICENSE`) and its `PROVENANCE.json`. The gate rates it high risk (it links to adr.github.io), so installing this plugin waits for a second administrator (ADR 0050).
 
-Version 1.4.1, core `>=0.29.0,<1.0.0` (its agents name the evidence as the facts of `evidence.facts`, the only form the core 0.29 reads; 1.4.1 names the run directory as the core 0.30 lays it, `.tranibor/`, and as an earlier core does, `.choregos/`). Since 1.3.0 it names the extension it needs (`requires.extensions: [software-delivery]`). Up to 1.1.1 the instructions were the core's, byte for byte; 1.2.0 adds the sentences that name the skills and the conventions. The plugin's files
+Version 1.4.2, core `>=0.30.0,<1.0.0` (its agents name the evidence as the facts of `evidence.facts`, the only form the core 0.29 reads; 1.4.2 names the run directory as the core 0.30 lays it, `.tranibor/`, only). Since 1.3.0 it names the extension it needs (`requires.extensions: [software-delivery]`). Up to 1.1.1 the instructions were the core's, byte for byte; 1.2.0 adds the sentences that name the skills and the conventions. The plugin's files
 do not hold the work-item context, which the core prepends when it installs an internal agent. See
 [MIGRATION-FROM-CORE.md](../../MIGRATION-FROM-CORE.md).
 
@@ -55,7 +55,7 @@ outbound link, and are rated `low` by the skill gate.
 An organisation's own conventions (its stack, its design system, its deployment road) are **not** here. The agents
 that apply them (`spec-writer`, `planner`, `developer`, `tester`, `qa`, `ci-fixer`, `reviewer`, `security-reviewer`,
 `review-responder`, `docs-writer`, `devops`) say to read the knowledge bases under `.tranibor/knowledge/` (under
-`.choregos/knowledge/` with a core before 0.30, which lays them there: 1.4.1) and follow
+`.tranibor/knowledge/` only: 1.4.2) and follow
 the conventions their `INDEX.md` states. An organisation attaches such a base to the agent in a version of its own;
 since core #1600 an upgrade of this plugin keeps knowledge entries the organisation added, but **not skills**: an
 organisation that adds a skill to one of these agents makes it divergent, and the upgrade is then offered, not applied.

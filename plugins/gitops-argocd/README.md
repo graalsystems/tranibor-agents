@@ -7,7 +7,7 @@ plugin (PR #59), whose tools it renames to the profile's vocabulary.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `gitops-argocd` 0.1.0, requires `gitops` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `gitops-argocd` 0.1.1, requires `gitops` |
 | Server | [`servers/gitops-argocd.yaml`](servers/gitops-argocd.yaml), [`server/`](server) | `implements: [gitops/gitops@1]`, over the Argo CD REST API, and its `fake` |
 | Procedure | [`procedures/connector.mcp.gitops-argocd.md`](procedures/connector.mcp.gitops-argocd.md) | local account, API key, RBAC, rotation |
 

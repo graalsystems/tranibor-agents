@@ -14,7 +14,7 @@
 # who asked. Refused, the grant ends `refused` and nothing is written.
 # The connector only reaches accounts inside its administrative unit: an account outside it fails the
 # action, and a person looks at it.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: access-grant

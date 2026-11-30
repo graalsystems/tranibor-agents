@@ -7,7 +7,7 @@ template, the evals and the conformance suite. A provider plugin brings the serv
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `dns` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `dns` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/dns.yaml`](profiles/dns.yaml) | `dns/dns@1`: 11 tools, their schemas and the governance floor |
 | Agent | [`agents/dns-steward.yaml`](agents/dns-steward.yaml) | names no provider; finds the instance that serves the zone, refuses ambiguity |
 | Skill | [`skills/dns-change-hygiene`](skills/dns-change-hygiene/SKILL.md) | TTL before a change, CNAME rules, dangling records, what a publish does |

@@ -15,7 +15,7 @@
 # - Verification: after the owner confirms, the steward refreshes and re-reads the application and says whether
 #   it is Synced and Healthy.
 # - A failed diagnosis goes back to the start untouched: the steward writes nothing on failure.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: gitops-change

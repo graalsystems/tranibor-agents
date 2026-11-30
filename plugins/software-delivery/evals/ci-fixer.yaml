@@ -4,7 +4,6 @@ must_contain:
 - ci-failure-triage
 - conventional-commits
 - .tranibor/knowledge/
-- .choregos/knowledge/
 - cause
 - not the symptom
 - smallest change

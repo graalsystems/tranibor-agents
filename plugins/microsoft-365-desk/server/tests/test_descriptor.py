@@ -133,7 +133,7 @@ def test_the_declared_fake_is_what_switches_the_server_to_its_fake_and_no_admini
 
 def test_the_plugin_requires_the_first_core_that_forwards_authorization() -> None:
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
-    assert manifest["metadata"]["core"] == ">=0.28.0,<1.0.0"
+    assert manifest["metadata"]["core"] == ">=0.30.0,<1.0.0"
     assert manifest["contents"]["servers"] == ["servers/desk.yaml"]
 
 

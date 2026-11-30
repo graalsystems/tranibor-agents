@@ -3,9 +3,10 @@
 
 The core's ADR 0226 retires the former name from every layer: each name gets its `tranibor` twin, the core
 reads both for a window of two minor versions (0.30.x and 0.31.x), writes the new one, and drops the former
-in 0.32.0. A plugin here must keep working on every core its `metadata.core` admits, so the former name
-stays where a supported core reads nothing else, where a server reads a twin, where a customer's system
-holds it (stored state: never renamed in place), where no core has renamed it yet, and in history. Every
+in 0.32.0. Every plugin here requires core 0.30.0 or later, which reads the new names, so the plugins write
+only those. The former name stays where a server reads a twin for the window, where a customer's system
+holds it (stored state: never renamed in place), where no core has renamed it yet (the OCI media types and
+the generated tool client), where an input to a hash keeps it, and in history. Every
 other occurrence is a bug: this test fails on it. Each rule must still be used: a twin removed from the
 code is removed from this list in the same change (CONTRIBUTING.md, "The former name").
 
@@ -46,24 +47,19 @@ RULES = (
         r".*",
         "each server's tests of what it still reads under the former name",
     ),
-    # ─── what a supported core reads under the former name only ───
+    # ─── a name the core has not renamed (core 0.30.1) ───
     Rule(
-        ("plugins/*.yaml", "README.md", "CONTRIBUTING.md", "scripts/*"),
-        r"apiVersion\W+choregos/v1",
-        "a manifest's and the index's apiVersion: a core before 0.30.0 reads no other",
+        ("plugins/*/templates/*/manifest.yaml", "CONTRIBUTING.md"),
+        r"^apiVersion: choregos/v1$|`apiVersion: choregos/v1`",
+        "a template's manifest.yaml: the core's template conformance at v0.30.1 requires `choregos/v1` there",
     ),
     Rule(
         ("scripts/publish.py", "CONTRIBUTING.md"),
         r"application/vnd\.choregos\.plugin(-index)?\.v1",
-        "the OCI media types: no core reads another, 0.30.0 included",
+        "the OCI media types: no core reads another, 0.30.1 included (the core renames them in no round of ADR 0226)",
     ),
     Rule(
-        ("plugins/investment-research/*", "CONTRIBUTING.md"),
-        r"choregos-quant",
-        "the job command of the investment-research image: a core before 0.30.0 has no other name for it",
-    ),
-    Rule(
-        ("plugins/servicenow/README.md", "plugins/servicenow/evals/matrix/*"),
+        ("plugins/servicenow/README.md", "plugins/servicenow/evals/matrix/*", "CONTRIBUTING.md"),
         r"choregos_tools",
         "the generated tool client of a run's scripts: no core has renamed it",
     ),
@@ -77,7 +73,8 @@ RULES = (
             "CONTRIBUTING.md",
         ),
         r"CHOREGOS_(SERVER_TOKEN|SERVER_INSECURE_DEV|\*|\")|\"CHOREGOS_\"",
-        "the platform's token under a core's former variable name (core ADR 0176, R4), and the prefix that "
+        "the platform's token under its former variable name (the core gives both until its R4 window closes, "
+        "0.32.0), read as the second name; and the prefix that "
         "`tranibor plugin validate` refuses in a fake's variables",
     ),
     Rule(
@@ -88,25 +85,11 @@ RULES = (
         r"`seed` stays `choregos`|seed: \{ type: string, default: choregos,",
         "the default anonymisation seed is an input to a hash: the template keeps it (the README says why)",
     ),
-    # ─── the run directory a core before 0.30.0 lays down ───
-    Rule(
-        (
-            "plugins/software-delivery/agents/*",
-            "plugins/software-delivery/evals/*",
-            "plugins/software-delivery/README.md",
-            "plugins/software-delivery/plugin.yaml",
-            "plugins/requests/*",
-            "plugins/procurement-operations/agents/*",
-            "plugins/procurement-operations/README.md",
-        ),
-        r"\.choregos/",
-        "the run directory of a core before 0.30.0, which lays the knowledge bases there (the agents name both)",
-    ),
     # ─── the window's twins, read by the servers ───
     Rule(
         (*SERVERS, "CONTRIBUTING.md"),
         r"[Xx]-[Cc]horegos-(Secret|User-Token|\*)|x-choregos-(secret|user-token)",
-        "a header under its former name: a core before 0.30.0 sends it, a Business Rule set up before sends it",
+        "a header under its former name: the core sends both until 0.32.0, a Business Rule set up before 0.2.22 sends it",
     ),
     Rule(
         ("plugins/servicenow/*", "plugins/microsoft-365-desk/*"),
@@ -129,6 +112,11 @@ RULES = (
         "the integration user, role and system properties an instance set up before 0.2.22 holds",
     ),
     # ─── history ───
+    Rule(
+        ("plugins/*/plugin.yaml",),
+        r"^\s*#.*",
+        "a manifest's version history: what an earlier version said, as it was",
+    ),
     Rule(
         ("plugins/software-delivery/skills/madr-4/PROVENANCE.json",),
         r"choregos_core/catalogue_d_agents",

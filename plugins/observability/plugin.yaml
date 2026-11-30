@@ -3,11 +3,11 @@
 # server must serve), the provider-neutral agent `alert-triage`, its skill, the `alert-triage` template and the
 # evals. It brings no server: a provider plugin (`observability-grafana`, ...) brings one that
 # `implements: [observability/observability@1]`.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: observability
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,6 +19,8 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # `contents.profiles` and `mcp_servers[].profile` arrive with the core stories S86-01/S86-02. The first core
   # release that carries them is not known yet: this floor is a placeholder to set to that release.
+  # 0.1.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

@@ -19,7 +19,7 @@
 # undoes the grant: "added" when granted, "not granted" when refused — fixed text with the sign-in name
 # and the group's object id, never the agent's words. A reply that fails twice is not retried; the action
 # log shows it.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: access-grant

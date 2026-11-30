@@ -269,8 +269,8 @@ def merged_index(previous: dict[str, Any] | None, releases: list[Release]) -> di
                 f"holds {release.digest}"
             )
         versions[release.version] = release.entry()
-    # apiVersion `choregos/v1`: every deployment reads this one index, and a core before 0.30.0 reads no other.
-    index = {"apiVersion": "choregos/v1", "kind": "PluginIndex", "plugins": plugins}
+    # apiVersion `tranibor/v1`: a core reads it from 0.30.0 (ADR 0226); every deployment reads this one index.
+    index = {"apiVersion": "tranibor/v1", "kind": "PluginIndex", "plugins": plugins}
     try:
         parse_index(index)  # plugin-index.schema.json, as a deployment reads it
     except SourceError as exc:

@@ -4,7 +4,6 @@ must_contain:
 - test-first
 - conventional-commits
 - .tranibor/knowledge/
-- .choregos/knowledge/
 - only agent allowed to write application code
 - failing test
 - allowed paths

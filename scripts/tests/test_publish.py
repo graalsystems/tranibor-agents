@@ -89,7 +89,7 @@ def _manifest(root: Path, version: str) -> None:
     (root / "plugin.yaml").write_text(
         yaml.safe_dump(
             {
-                "apiVersion": "choregos/v1",
+                "apiVersion": "tranibor/v1",
                 "kind": "Plugin",
                 "metadata": {
                     "name": "hello",

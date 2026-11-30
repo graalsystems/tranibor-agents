@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # The external MCP clients of the core's built-in catalogue (ADR 0040, ADR 0033), as a plugin (A-03): the
 # assistants and editors that act through the MCP door with their person's rights, never more.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: mcp-clients
-  version: 1.0.2
+  version: 1.0.3
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -16,7 +16,9 @@ metadata:
   # 0.20.6, the latest core release, was tagged before the plugin installer (S43); 0.21.0 is the first
   # release that installs plugins. These agents need only the catalogue entry shape (ADR 0040) and the
   # work-item context the core prepends to their instructions, both stable across 0.x.
-  core: ">=0.21.0,<1.0.0"
+  # 1.0.3: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0.
+  core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
   connectors: {}

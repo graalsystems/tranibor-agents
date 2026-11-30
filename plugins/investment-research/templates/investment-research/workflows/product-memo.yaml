@@ -10,7 +10,7 @@
 # another's. The fields `product`, `facts` and `thresholds` are a copy for the analyst to read, not a
 # source. The memo must state the thresholds the backtest applied (`must_quote`, #824): read alone, a
 # memo of a product that passed a lowered bar must not look like one that passed the usual one.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: product-memo

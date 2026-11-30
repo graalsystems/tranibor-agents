@@ -3,7 +3,6 @@ description: Security only, cites file and line, changes nothing.
 must_contain:
 - security-review
 - .tranibor/knowledge/
-- .choregos/knowledge/
 - security only
 - you change nothing
 - injection

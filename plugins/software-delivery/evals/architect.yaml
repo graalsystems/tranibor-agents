@@ -11,7 +11,6 @@ must_contain:
 - two real options
 - chosen option
 - .tranibor/knowledge/
-- .choregos/knowledge/
 - citations are mandatory
 - knowledge/<base>/<file>
 - no enterprise framework was consulted

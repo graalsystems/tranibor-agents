@@ -30,6 +30,7 @@ log = structlog.get_logger("tranibor_servicenow.tracker")
 
 #: A work note's marker, written `[tranibor:<key>]` or `[tranibor-status:<marker>]`; the former name's
 #: (`[choregos:…]`, `[choregos-status:…]`), on the notes written before the core's ADR 0226, is read too.
+# former name, read until 0.32.0 (ADR 0226); what an earlier version wrote stays found
 _ANY_MARKER = re.compile(r"\[(?:tranibor|choregos)(?:-status)?:([A-Za-z0-9._:-]{1,80})\]")
 _CREATE_FIELDS = UPDATABLE_FIELDS | {"caller_id"}
 #: How each table is closed: the state label, and the close code ServiceNow asks for.

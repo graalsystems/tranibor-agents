@@ -11,7 +11,7 @@ The external agents of the core's built-in catalogue (ADR 0040, ADR 0033), uncha
 | [`copilot-vscode`](agents/copilot-vscode.yaml) | 1 | GitHub Copilot in VS Code acting through the MCP door, with its person's rights intersected with this agent's. |
 | [`cursor`](agents/cursor.yaml) | 1 | Cursor acting through the MCP door, with its person's rights intersected with this agent's. |
 
-Version 1.0.2, core `>=0.21.0,<1.0.0`. The instructions are the core's, byte for byte: the plugin's files
+Version 1.0.3, core `>=0.30.0,<1.0.0`. The instructions are the core's, byte for byte: the plugin's files
 do not hold the work-item context, which the core prepends when it installs an internal agent. See
 [MIGRATION-FROM-CORE.md](../../MIGRATION-FROM-CORE.md).
 

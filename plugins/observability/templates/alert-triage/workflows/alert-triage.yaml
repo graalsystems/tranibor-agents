@@ -11,7 +11,7 @@
 # - There is no platform step that silences: the workflow cannot name a connector, since the provider is
 #   whichever instance the organisation connected. The silence is the agent's governed proposal.
 # - A failed triage goes back to the queue untouched: the agent writes nothing on failure.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: alert-triage

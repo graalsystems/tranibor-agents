@@ -3,7 +3,7 @@
 # buy and how, the assistant reads the agreements in force and the house policy, and PROPOSES a purchase request
 # that the person confirms with their own right. Nothing is written by the assistant: the server's two read
 # operations only, no memory. The launch is bound at install to a project that runs `purchase-request`.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Assistant
 metadata:
   name: purchasing-desk

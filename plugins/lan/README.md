@@ -7,7 +7,7 @@ conformance suite. A provider plugin brings the server: [`lan-unifi`](../lan-uni
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `lan` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `lan` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/lan.yaml`](profiles/lan.yaml) | `lan/lan@1`: 15 tools, their schemas and the governance floor |
 | Agent | [`agents/lan-steward.yaml`](agents/lan-steward.yaml) | names no vendor; finds the instance that serves the site, refuses ambiguity |
 | Skill | [`skills/lan-troubleshooting`](skills/lan-troubleshooting/SKILL.md) | Wi-Fi retries and channels, uplinks and PoE, a client that cannot connect, firmware hygiene |

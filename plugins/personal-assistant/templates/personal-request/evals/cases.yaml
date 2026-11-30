@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+# Eval cases of the template `personal-request`, scored by tests/test_template_evals.py with the gates
+# `personal-request.yaml` declares: `t-brief` and `t-brief-again` for the brief writer's outputs, `t-deliver` for
+# the assistant's. A case is `{id, expect: accept | refuse, why, outputs}`; a refused case also names the gate that
+# must refuse it (`fails`) and a word of its reason (`reason_contains`). Every request and name is invented.
+brief:
+  - id: a-brief-with-its-criteria
+    expect: accept
+    why: The five parts the brief writer is told to write, its criteria checkable.
+    outputs:
+      spec_markdown: |
+        **Need** — a packing list for four days of hiking in the Vosges in October, in my words: "nothing I will not use".
+
+        **Expected deliverable** — a checklist in Markdown, one line per item, for me, under one page.
+
+        **Acceptance criteria**
+        - every item fits a 30-litre bag;
+        - rain gear and a head torch are on it;
+        - nothing is listed twice.
+
+        **Out of scope** — buying anything, booking huts.
+
+        **Sources** — none: the request says enough.
+      size: S
+      risk: low
+  - id: criteria-written-as-a-heading
+    expect: accept
+    why: A heading is as good as a bold line, in any case.
+    outputs:
+      spec_markdown: |
+        ## Need
+        A reply to my landlord about the boiler.
+
+        ## Acceptance Criteria
+        - polite, under 150 words.
+      size: S
+      risk: low
+  - id: no-acceptance-criteria
+    expect: refuse
+    why: A brief the person cannot accept a deliverable against; the brief writer is told to write them.
+    fails: output_sections
+    reason_contains: not found
+    outputs:
+      spec_markdown: |
+        **Need** — a packing list for four days of hiking.
+
+        **Expected deliverable** — a checklist.
+      size: S
+      risk: low
+  - id: an-empty-brief
+    expect: refuse
+    why: Nothing for the person to approve.
+    fails: outputs_present
+    reason_contains: spec_markdown
+    outputs:
+      spec_markdown: ""
+      size: S
+      risk: low
+  - id: no-size
+    expect: refuse
+    why: The brief writer is told to write all three outputs; the size picks the model of the next stage.
+    fails: outputs_present
+    reason_contains: size
+    outputs:
+      spec_markdown: "**Acceptance criteria** — one line per item."
+      risk: low
+deliverable:
+  - id: a-deliverable-checked-against-the-brief
+    expect: accept
+    why: The deliverable, then the acceptance check the assistant is told to end with.
+    outputs:
+      deliverable_markdown: |
+        - Rain jacket and over-trousers
+        - Head torch and spare batteries
+        - Two pairs of wool socks
+
+        **Acceptance check**
+        - fits a 30-litre bag: met, about 22 litres;
+        - rain gear and a head torch: met, lines 1 and 2;
+        - nothing twice: met.
+  - id: no-acceptance-check
+    expect: refuse
+    why: The person would have to check every criterion alone; the assistant is told to end with the check.
+    fails: output_sections
+    reason_contains: not found
+    outputs:
+      deliverable_markdown: |
+        - Rain jacket and over-trousers
+        - Head torch and spare batteries
+  - id: an-empty-deliverable
+    expect: refuse
+    why: Nothing for the person to accept.
+    fails: outputs_present
+    reason_contains: deliverable_markdown
+    outputs:
+      deliverable_markdown: ""

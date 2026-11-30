@@ -41,6 +41,7 @@ ships two (E3 and C1 of the tool-script matrix).
 | [`authoring`](plugins/authoring) | The agents that draft an organisation's agents and distil its knowledge bases into skills |
 | [`mcp-clients`](plugins/mcp-clients) | The external MCP clients: ChatGPT, Claude (claude.ai, Code, Desktop), Copilot in VS Code, Cursor |
 | [`requests`](plugins/requests) | The agents of the core's `default-request` workflow, for requests from any trade with no repository: `brief-writer` writes the brief a person approves, `assistant` produces the deliverable a person accepts |
+| [`personal-assistant`](plugins/personal-assistant) | What a person who installs Tranibor for themself starts with: the `personal-request` template (a brief they approve, a deliverable they accept) on the `requests` plugin's two agents, which it requires and names by reference. No server, no connector, no repository; every agent step on `claude-code`, the backend a run on the person's own subscription can use |
 
 ### Domain profiles and their providers
 

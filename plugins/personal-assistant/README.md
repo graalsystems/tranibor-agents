@@ -25,7 +25,7 @@ holds your subscription token. They work from your request, your answers and the
 ## What you need
 
 - A personal installation. The core is to seed this plugin into your personal space by itself (its story
-  S87-31, not built yet); until then, or on any other installation, install `requests`, then
+  S89-31, not built yet); until then, or on any other installation, install `requests`, then
   `personal-assistant`, from the console (Catalogue → Plugins).
 - The [`requests`](../requests) plugin, 1.1.4 or a later 1.x: the two agents are its own, named by reference.
   This plugin ships none.
@@ -74,7 +74,7 @@ cd <core checkout> && uv run --frozen pytest -q -p no:cacheprovider <this repo>/
   former `apiVersion` its own templates carry, the same checks under the new name); each gate refuses at least
   one eval case; the suites of `requests` pass for both agents.
 - **Does not prove**: that a personal installation seeds it, places its runs on your runner or uses your
-  subscription (the core's S87-31, S87-18 and S87-32); that a subscription run reaches its provider's host,
+  subscription (the core's S89-31, S89-18 and S89-32); that a subscription run reaches its provider's host,
   which the platform implies for that run (the core's S89-24), not this template; how the core reads a decision
   left unanswered (its interpreter, not played here); that a model writes a brief or a deliverable that passes
   the gates (no live eval here); that the `owners` group exists on an organisation's installation.

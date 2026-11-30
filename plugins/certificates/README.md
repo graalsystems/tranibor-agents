@@ -13,7 +13,7 @@ person to apply, and no server of the profile declares a write operation.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `certificates` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `certificates` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/certificates.yaml`](profiles/certificates.yaml) | `certificates/certificates@1`: 4 read tools and their schemas |
 | Agent | [`agents/cert-watch.yaml`](agents/cert-watch.yaml) | names no provider; reads every instance, `get_provider` first |
 | Skill | [`skills/certificate-renewal-triage`](skills/certificate-renewal-triage/SKILL.md) | following the renewal chain, HTTP-01, DNS-01, rate limits, what a probe adds |

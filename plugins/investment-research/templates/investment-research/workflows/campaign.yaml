@@ -6,7 +6,7 @@
 # looked at. Asking for new strategies until one passes is data snooping — the Deflated Sharpe Ratio
 # counts the trials of ONE round, not of the rounds before. A campaign that finds nothing ends in
 # `not_relevant`; a new campaign, on a new out-of-sample period, is a new work item.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: campaign
@@ -33,13 +33,13 @@ actors:
   market:
     type: job
     role: snapshot
-    command: [choregos-quant, snapshot]
+    command: [tranibor-quant, snapshot]
     image: investment-research
     max_minutes: 15
     tools: [{ connector: marketdata, tools: [get_bars] }]
-  profiler: { type: job, role: profile, command: [choregos-quant, profile], image: investment-research, max_minutes: 10 }
+  profiler: { type: job, role: profile, command: [tranibor-quant, profile], image: investment-research, max_minutes: 10 }
   strategist: { type: agent, role: strategize, agent: quant-strategist, max_turns: 20, max_minutes: 15 }
-  engine: { type: job, role: backtest, command: [choregos-quant, backtest], image: investment-research, max_minutes: 60 }
+  engine: { type: job, role: backtest, command: [tranibor-quant, backtest], image: investment-research, max_minutes: 60 }
   platform: { type: system }
   owner: { type: human, group: owner, sla_hours: 72 }
 states:

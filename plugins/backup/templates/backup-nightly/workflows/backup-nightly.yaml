@@ -10,7 +10,7 @@
 #   (`Green`) is done. A missing verdict matches nothing and falls to the default transition, so the
 #   `outputs_present` gate keeps a run without one from passing.
 # - The review has nothing to apply: the proposed fix is text, and a person carries it out.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: backup-nightly

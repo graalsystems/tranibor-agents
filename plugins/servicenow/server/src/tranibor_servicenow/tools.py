@@ -72,6 +72,7 @@ def text_key(*parts: str) -> str:
 
 #: The name the server writes in its markers and correlation ids, and the former one it still finds there
 #: (the core's ADR 0226: written before, kept on the instance).
+# former name, read until 0.32.0 (ADR 0226); what an earlier version wrote stays found
 NAME, FORMER_NAME = "tranibor", "choregos"
 
 

@@ -6,11 +6,11 @@
 # `purchasing` (the server, the assistant, the operations template, the four agents and the connector procedure)
 # moved to the plugin `procurement-operations`. This plugin brings no server, so a deployment that runs no plugin
 # server (the local `docker compose` install) can install it and offer the comparison of offers.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: procurement
-  version: 0.3.0
+  version: 0.3.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -20,7 +20,9 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # PROVISIONAL floor: 0.28.0 is the first core release expected to carry the reserved input `attachments`
   # (core ADR 0201). Correct it to that release's actual version when this plugin is published.
-  core: ">=0.28.1,<1.0.0"
+  # 0.3.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0.
+  core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
   connectors: {}

@@ -7,10 +7,10 @@ out-of-sample start and the thresholds of a verdict, in the work item's fields. 
 
 | # | Step | Actor | Produces | Gate |
 |:--|:--|:--|:--|:--|
-| 1 | `snapshot` | job `choregos-quant snapshot` | `bars` (csv, hashed), `snapshot` | `outputs_present` |
-| 2 | `profile` | job `choregos-quant profile` | `universe_profile` (no names), `anonymisation` | `outputs_present` |
+| 1 | `snapshot` | job `tranibor-quant snapshot` | `bars` (csv, hashed), `snapshot` | `outputs_present` |
+| 2 | `profile` | job `tranibor-quant profile` | `universe_profile` (no names), `anonymisation` | `outputs_present` |
 | 3 | `strategize` | agent `quant-strategist` | `strategies` (closed grammar) | `output_schema` |
-| 4 | `backtest` | job `choregos-quant backtest` | `metrics`, `results` (csv), `report` (html) | `outputs_present` |
+| 4 | `backtest` | job `tranibor-quant backtest` | `metrics`, `results` (csv), `report` (html) | `outputs_present` |
 | 5 | `verdict` | the platform | — | `evidence_facts` on **measured** facts: `relevant_count ≥ 1` |
 | 6 | `t-fan-out` | the platform (`spawn:`, ADR 0057) | one child work item per product in `metrics.relevant`, in `product-memo` | passes once every child is settled and at least one is `adopted` (else `not_adopted`) |
 | 7 | `decide` | a person (`owner`) | adopted / rejected | attested task, after the join |
@@ -60,17 +60,16 @@ The sandbox is closed (`preset:regulated`): no agent and no job reaches the inte
 - **The job image.** The three job steps (`snapshot`, `profile`, `backtest`) declare
   `image: investment-research`: they run in the `investment-research` job image,
   `ghcr.io/graalsystems/tranibor-investment-research:<core version>`, which the core's release builds
-  FROM that release's runner image and which carries `choregos-quant`. The operator maps the name to
+  FROM that release's runner image and which carries `tranibor-quant`. The operator maps the name to
   the image: `TRANIBOR_JOB_IMAGES`, or the chart's `global.images.jobs.investment-research`.
-- **The job command keeps its name.** The steps run `choregos-quant`, the only name the job image of a core
-  before 0.30.0 has (the plugin supports `>=0.28.1`); from 0.30.0 the image has `tranibor-quant` beside it.
-  The default anonymisation `seed` stays `choregos` too: it is an input to the hash that names the products,
+- **The job command.** The steps run `tranibor-quant`, which the job image of a core from 0.30.0 has.
+  The default anonymisation `seed` stays `choregos`: it is an input to the hash that names the products,
   and a new value would rename every product of a campaign compared with an earlier one.
 - **The extension.** The organisation connector `marketdata` is a connector type of the plugin's
   extension `tranibor-investment-research`, installed in the platform's published API and worker
   images; this template ships no code.
 - **An older core.** On a core older than the one whose release builds the job image, the operator maps
-  `investment-research` to that core's runner image, which still carries `choregos-quant`.
+  `investment-research` to that core's runner image, which carries `tranibor-quant`.
 
 ## A campaign every week
 

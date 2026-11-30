@@ -23,7 +23,7 @@
 #
 # A person step waits 30 days (`timeout_hours: 720`): without a decision by then it ends as if rejected —
 # a request `declined`. The SLA only sends a reminder.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: access-request

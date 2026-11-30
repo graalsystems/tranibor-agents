@@ -47,19 +47,26 @@ in `publish.yml`): move both together, to a release tag's commit.
 
 The core's ADR 0226 retires the former product name from every layer: each name gets its `tranibor` twin,
 the core reads both for a window of two minor versions (0.30.x and 0.31.x) and writes the new one, and the
-former goes in 0.32.0. A plugin here keeps working on every core its `metadata.core` admits, so:
+former goes in 0.32.0. Every plugin here requires core 0.30.0 or later, so:
 
-- **write the new name where every core the plugin supports reads it**, otherwise the former one (the
-  manifests' `apiVersion: choregos/v1` and the media types stay, since a core before 0.30.0 reads nothing
-  else; the template job steps run `choregos-quant`, the only command a job image before 0.30.0 has);
-- **read both** wherever a server receives a name: a header (`X-Tranibor-*` first, then `X-Choregos-*`),
-  a label or a marker the core hands, and what an earlier version wrote on a customer's system (a work
-  note's marker, a correlation id, a mailbox category, an extended property) — a replayed action finds it;
-- **never rename stored state in place**: what an administrator created from an earlier procedure (an
-  integration user, a role, a system property, an application's name) keeps its name and keeps working;
-  the procedure gives a new install the new names and says so;
-- a server's package and command are `tranibor_*` and `tranibor-*`; the former import name and command stay
-  as aliases until the plugin requires a core past the window.
+- **write the new name wherever this repository owns the writer**: the plugin manifests' and the templates' workflows'
+  `apiVersion: tranibor/v1`, the job command `tranibor-quant`, the run directory `.tranibor/` that the agents
+  read the knowledge bases from, a server's package and command (`tranibor_*`, `tranibor-*`), the markers it
+  writes. A plugin whose shipped content changes gets a version bump and a line in its manifest's history;
+- **read both for the window** wherever a party outside the repository may still send the former name: the
+  platform's token (`TRANIBOR_SERVER_TOKEN` first, then `CHOREGOS_SERVER_TOKEN`), a header (`X-Tranibor-*`
+  first, then `X-Choregos-*`), a label or a marker the core hands. Each such reader carries the comment
+  `former name, read until 0.32.0 (ADR 0226)`, so the PR that removes the window finds it;
+- **find what an earlier version wrote on a customer's system** (a work note's marker, a correlation id, a
+  mailbox category, an extended property), so a replayed action finds it, and **never rename stored state in
+  place**: what an administrator created from an earlier procedure (an integration user, a role, a system
+  property, an application's name) keeps its name; the procedure gives a new install the new names;
+- **keep what no core has renamed yet**: a template's `manifest.yaml` (`apiVersion: choregos/v1`, which the
+  core's template conformance at v0.30.1 requires), the OCI media types and the generated tool client `choregos_tools`
+  (core 0.30.1 reads and generates no other), and the default anonymisation `seed` of the investment-research
+  template, an input to a hash;
+- the former import name and command of a server (`choregos_servicenow`, `choregos-servicenow`, and the
+  Microsoft 365 ones) stay as aliases until the plugin requires a core past the window (0.32.0).
 
 `tests/test_former_name.py` holds it: the former name may appear only in the files and lines its allowlist
 names, each with its reason (a window's twin, stored state, a name no core has renamed, history). A new
@@ -175,8 +182,8 @@ On every push to `main` (or a manual run on `main`), `.github/workflows/publish.
    (one layer, `application/vnd.choregos.plugin.v1.tar+gzip`, the only media type the core reads, 0.30.0
    included); cosign signs its manifest digest.
 4. **The index.** The published `ghcr.io/graalsystems/tranibor-agents/index` (tag `latest`, one
-   layer `application/vnd.choregos.plugin-index.v1+yaml`, `apiVersion: choregos/v1`: every deployment reads
-   the same index, and a core before 0.30.0 reads only that) is read, the new versions added — every
+   layer `application/vnd.choregos.plugin-index.v1+yaml`, `apiVersion: tranibor/v1`, which a core reads from 0.30.0: every
+   deployment reads the same index) is read, the new versions added — every
    version ever published stays listed, with its digest and `core` range — and it is pushed and signed.
 
 Signatures are keyless, with the workflow's GitHub OIDC token: the identity is

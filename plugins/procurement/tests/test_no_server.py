@@ -26,7 +26,7 @@ def test_the_plugin_loads_with_no_server() -> None:
     from tranibor_core.plugins import load_directory
 
     plugin = load_directory(PLUGIN)
-    assert plugin.version == "0.3.0"
+    assert plugin.version == "0.3.1"
     assert plugin.servers == {}, "a plugin that brings a server cannot be installed where no plugin server runs"
 
 

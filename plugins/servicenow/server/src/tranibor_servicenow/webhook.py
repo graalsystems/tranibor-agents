@@ -27,6 +27,7 @@ from .tables import TRACKER_TABLES, is_sys_id, table_of_number
 #: The header that carries the shared secret, then its former name (the core's ADR 0226): a Business Rule
 #: an administrator installed from an earlier procedure sends the former, and the core relays both names
 #: from 0.30.0. The new one is read first, as the core reads its own headers.
+# former name, read until 0.32.0 (ADR 0226): a Business Rule set up before 0.2.22 sends X-Choregos-Secret
 SECRET_HEADERS = ("x-tranibor-secret", "x-choregos-secret")
 
 CREATED = "tracker.item.created"

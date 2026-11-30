@@ -3,11 +3,11 @@
 # official Network Integration API (and the cloud Site Manager API when configured), and the procedure an
 # administrator follows to create a key on the console. The agent, skill, template and evals live in the
 # `lan` plugin, which this one requires.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: lan-unifi
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -17,6 +17,8 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # Profiles (`implements`) arrive with the core stories S86-01/S86-02; the first core release that carries
   # them is not known yet, so this floor is a placeholder to be set to that release. The `lan` plugin says the same.
+  # 0.1.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: [{name: lan, version: ">=0.1.0,<1.0.0"}]

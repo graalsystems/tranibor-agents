@@ -4,7 +4,7 @@
 # GitHub, GitLab or another — by ONE governed action, `work_item.file` (ADR 0197 of the core), once a person
 # of the desk approves it; the approver reads the report before it leaves. The target project must accept
 # work items from this one (`accepts_items_from`). Not filed: a person takes the request over.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: bug-report

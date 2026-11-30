@@ -6,7 +6,7 @@ uses it is `dns-steward`, which names no provider.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `dns-godaddy` 0.1.1, requires `dns` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `dns-godaddy` 0.1.2, requires `dns` |
 | Server | [`servers/dns-godaddy.yaml`](servers/dns-godaddy.yaml), [`server/`](server) | `implements: [dns/dns@1]`, over the Domains v3 API, and its `fake` |
 | Procedure | [`procedures/connector.mcp.dns-godaddy.md`](procedures/connector.mcp.dns-godaddy.md) | token, scopes, expiry, revocation, account restrictions |
 

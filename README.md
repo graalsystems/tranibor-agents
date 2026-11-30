@@ -51,7 +51,8 @@ plugin** runs one MCP server that implements the profile for one product; the in
 (same tools, same access, governance never weaker, compatible schemas). An agent names the profile, not a
 product: every instance the project may use serves it, so two providers (OVHcloud and GoDaddy), or two
 sites of one, answer the same agent. Each instance is configured in the console from the server's schema,
-secrets included.
+secrets included. Each profile plugin's `docs/overview.md` is its page on the documentation site, above
+its providers' setup pages.
 
 | Profile | Agents | Providers |
 |:--|:--|:--|

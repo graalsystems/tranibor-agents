@@ -3,7 +3,7 @@ id: connector.mcp.observability-grafana
 title: Connect a Grafana stack to the observability plugin
 applies_to: {connector: mcp/observability-grafana}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-25
 vendor_docs:
   - {title: "Alerting provisioning HTTP API (alert rules, contact points)", url: "https://grafana.com/docs/grafana/latest/developers/http_api/alerting_provisioning/"}
@@ -25,11 +25,18 @@ fields:
 
 ## Before you start
 
+This is the **Grafana provider** of the `observability` plugin: its server, `observability-grafana`,
+implements the profile `observability/observability@1` for a Grafana stack. The `alert-triage` agent and
+template come with `observability`, name the profile and never the provider. Install both plugins in your
+organisation (Catalogue, **Plugins**): `observability` first, then `observability-grafana`, which requires it.
+The server runs in the platform; there is nothing to host. A plugin that brings a server waits for a second
+administrator's approval. The `observability` plugin's page on the documentation site says what the profile
+does and how to combine this provider with several stacks.
+
+You also need:
+
 - A Grafana (OSS, Enterprise or Cloud) you administer, with Grafana-managed alerting, a Prometheus or Mimir
   datasource and, for logs, a Loki datasource.
-- The `observability` plugin (the agent, the template) and the `observability-grafana` plugin (this server)
-  installed in your organisation (Catalogue, **Plugins**); the second requires the first. The server runs in
-  the platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - **A Grafana the platform can reach.** See *Reaching the system* below.
 - A project from the template `alert-triage`, and a person of the `on-call` group to review its work items.
 - **What this procedure has not been run against.** The plugin was written from Grafana's documentation
@@ -56,7 +63,7 @@ fields:
    a custom role with exactly: `alert.instances:read`, `alert.instances:create`, `alert.instances:write`
    (silences), and `annotations:create` + `annotations:read` scoped to organization annotations. Without
    them the server returns `forbidden` on those three tools and everything else keeps working. The rights
-   of the silence routes come from Grafana's own permission checks (the `authorization.go` page above),
+   of the silence routes come from Grafana's own permission checks (the `authorization.go` page under "Vendor documentation"),
    not from a documentation page.
 3. **The token.** On the service account, **Add service account token**; set an expiry (90 days or less)
    and copy it once. It is typed in Tranibor below and sealed there.

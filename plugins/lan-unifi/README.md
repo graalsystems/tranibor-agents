@@ -7,7 +7,7 @@ console (official Integration API, optional Site Manager API), under human appro
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `lan-unifi` 0.1.1, requires `lan` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `lan-unifi` 0.1.2, requires `lan` |
 | Server | [`servers/lan-unifi.yaml`](servers/lan-unifi.yaml), [`server/`](server) | `implements: [lan/lan@1]`, over the official UniFi APIs, and its `fake` |
 | Procedure | [`procedures/connector.mcp.lan-unifi.md`](procedures/connector.mcp.lan-unifi.md) | least-rights API key, pinned CA, what the official API cannot do |
 

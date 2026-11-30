@@ -3,7 +3,7 @@ id: connector.mcp.backup-velero
 title: Connect a Kubernetes cluster running Velero to the backup profile
 applies_to: {connector: mcp/backup-velero}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-25
 vendor_docs:
   - {title: "Velero: how Velero works", url: "https://velero.io/docs/main/how-velero-works/"}
@@ -35,17 +35,25 @@ fields:
 
 ## Before you start
 
+This is the **Velero provider** of the `backup` plugin: its server, `backup-velero`, implements the profile
+`backup/backup@1` for a Kubernetes cluster that runs Velero. The `backup-verifier` agent and the `backup-
+nightly` template come with `backup`, name the profile and never the provider. Install both plugins in your
+organisation (Catalogue, **Plugins**): `backup` first, then `backup-velero`, which requires it. The server
+runs in the platform; there is nothing to host. A plugin that brings a server waits for a second
+administrator's approval. The `backup` plugin's page on the documentation site says what the profile does and
+how to combine this provider with several clusters.
+
+You also need:
+
 - A cluster where Velero runs, with at least one Schedule, and someone who can create a service account, a
   role and an admission policy on it.
-- The `backup` and `backup-velero` plugins installed in your organisation (Catalogue, **Plugins**). The server
-  runs in the platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - The API server must be reachable from the platform, and you must allow its host (and the bucket's, if you
   configure one) as the connector's egress. **A cluster API on a private address cannot be reached today**: it
   needs ADR 0224 section 6 (private CIDRs or an outpost), which is not available yet. See the plugin's README,
   "Reaching the system". Do not expose the API server to the internet to get around it.
 - Decide the **restore prefix**, for instance `restore-test-`. Every namespace the connector may create or
   delete starts with it. Pick one no real namespace uses.
-- This procedure is written from the Velero, Kubernetes and Amazon S3 documentation above and the plugin's
+- This procedure is written from the Velero, Kubernetes and Amazon S3 documentation listed at the end of this page and the plugin's
   fake cluster. It has **not** been run against a live cluster or bucket. Not confirmed in the
   documentation, so read defensively by the server and to check on first run: the Restore's
   `status.progress` fields, a BackupStorageLocation's `status.phase` and `status.lastValidationTime`, the
@@ -116,7 +124,7 @@ That is a control in the connector, so a second one in the cluster is worth havi
    Bind both to the service account (a RoleBinding in `velero`, a ClusterRoleBinding for the ClusterRole).
 4. **Create a token.** For a quick test, `kubectl create token tranibor-backup-velero -n tranibor-system
    --duration=24h`. For production, a time-bound token expires: use a long-lived token Secret of type
-   `kubernetes.io/service-account-token` (see the service-accounts page above), keep it in your secret
+   `kubernetes.io/service-account-token` (see the service-accounts page under "Vendor documentation"), keep it in your secret
    manager, and rotate it. Hand it to the platform administrator through the secret manager, never by mail
    or chat.
 5. **Restrict the account to the prefix with an admission policy.** Kubernetes can express it as a
@@ -172,7 +180,7 @@ That is a control in the connector, so a second one in the cluster is worth havi
                    value: "restore-test-*"
    ```
 
-   Both snippets are examples written from the documentation above and **not run on a cluster**: test them
+   Both snippets are examples written from the vendor documentation listed at the end of this page and **not run on a cluster**: test them
    on a scratch cluster, and adapt the account name and the prefix to your own.
 6. **Restoring needs Velero's own rights**, not this account's: Velero (with its own service account)
    creates the objects in the target namespace.

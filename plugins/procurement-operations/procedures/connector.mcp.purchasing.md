@@ -3,7 +3,7 @@ id: connector.mcp.purchasing
 title: Connect the purchasing server
 applies_to: {connector: mcp/purchasing}
 audience: org_admin
-version: 2
+version: 3
 reviewed: 2026-11-20
 vendor_docs:
   - {title: "Odoo 20.0: External JSON-2 API", url: "https://www.odoo.com/documentation/20.0/developer/reference/external_api.html"}
@@ -12,7 +12,7 @@ egress: []
 values: []
 fields:
   backend: "odoo, the one backend this version serves (Odoo 19 or 20)"
-  base_url: "https://<your Odoo>, without a trailing slash"
+  base_url: "`https://<your Odoo host>`, without a trailing slash"
   database: "the Odoo database name; leave it empty where the host name alone selects the database"
   username: "the dedicated integration user's login (kept for the audit trail; Odoo identifies the user by the API key)"
   api_key: "the integration user's API key, typed once"
@@ -30,7 +30,7 @@ fields:
   backend". In short: a contract is a blanket order, so it is also an agreement; an agreement has no category and a
   contract no value; a unit of measure is written in the line's name; and **on Odoo 20 a supplier's registration
   number is not supported** (such a creation is refused, nothing is written without it).
-- The `procurement` plugin installed in your organisation (Catalogue, **Plugins**). Its server runs in the
+- The `procurement-operations` plugin installed in your organisation (Catalogue, **Plugins**). Its server runs in the
   platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - No bank detail is ever read or written by this server: payment data stays a human process in Odoo. The
   integration user needs, and should be given, no access to bank accounts.

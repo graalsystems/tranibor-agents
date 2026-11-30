@@ -12,7 +12,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: investment-research
-  version: 0.1.6
+  version: 0.1.7
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -26,6 +26,7 @@ metadata:
   # refuses it, so it keeps 0.1.1.
   # 0.1.6: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0. The template's job steps run `tranibor-quant`, which the job image has from core 0.30.0.
+  # 0.1.7: the Alpha Vantage procedure points to its vendor page where the site shows it, at the end of the page.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

@@ -4,11 +4,14 @@ Triage ServiceNow incidents with a Tranibor agent, under human approval.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `servicenow` 0.2.23, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.29.2 was the first whose templates ship their projects' start rules, graalsystems/tranibor#2200) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `servicenow` 0.2.24, core `>=0.30.2,<1.0.0` (the first core that declares `tracker.update`, which `itsm-incident-triage-builtin` writes back with, graalsystems/tranibor#2449; before it, `apiVersion: tranibor/v1` from 0.30.0 and the templates' start rules from 0.29.2, graalsystems/tranibor#2200) |
 | Agent | [`agents/itsm-triager.yaml`](agents/itsm-triager.yaml) | reads, cites, proposes; every write waits for a person |
+| Agent | [`agents/itsm-triager-builtin.yaml`](agents/itsm-triager-builtin.yaml) | the same triage from the work item alone, no tool, for the core's ServiceNow tracker |
 | Skill | [`skills/servicenow-triage`](skills/servicenow-triage/SKILL.md) | impact/urgency matrix, escalation, work note vs customer comment |
 | Template | [`templates/itsm-incident-triage`](templates/itsm-incident-triage/README.md) | queue → triage → review (service desk) → apply → done |
+| Template | [`templates/itsm-incident-triage-builtin`](templates/itsm-incident-triage-builtin/README.md) | the same steps on the core's ServiceNow tracker, without this plugin's server (Docker Compose, a laptop); apply through `tracker.update` |
 | Evals | [`evals/itsm-triager.yaml`](evals/itsm-triager.yaml) | instruction checks, and six live cases on the fake instance |
+| Evals | [`evals/itsm-triager-builtin.yaml`](evals/itsm-triager-builtin.yaml) | instruction checks |
 | Matrix cases | [`evals/matrix/`](evals/matrix) | E3 and C1 of the core's tool-script matrix, in the core's agent-case format, declared in `contents.matrix_cases` (below) |
 | Procedure | [`procedures/connector.mcp.servicenow.md`](procedures/connector.mcp.servicenow.md) | OAuth integration, custom role, Business Rule |
 | Server | [`servers/servicenow.yaml`](servers/servicenow.yaml), [`server/`](server) | the MCP server over the Table API (below), and its `fake` for the eval matrix |
@@ -21,6 +24,7 @@ inherits any of them from its project; its catalogue version is 2 and no instruc
 | Agent | Model | `catalogue` | `extensions` | `web` | `memories` | Why |
 |:--|:--|:--|:--|:--|:--|:--|
 | `itsm-triager` | `profile:by_size` | none | none | none | `project/shared` write | Everything it reads and proposes goes through its `servicenow` connector (`mcp_servers`); it never browses, and the ticket's text is data, never a link to follow. |
+| `itsm-triager-builtin` | `profile:by_size` | none | none | none | `project/shared` write | No tool and no `mcp_servers`: it reads the work item the core's ServiceNow tracker opened, and the platform writes only what the service desk settled. |
 
 ```sh
 tranibor plugin validate plugins/servicenow

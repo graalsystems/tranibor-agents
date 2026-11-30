@@ -47,3 +47,11 @@ Validated by `tranibor plugin validate` (manifest) and the core's workflow parse
 on an operator's dev cluster on 2026-11-24 (core 0.29.0, plugin 0.2.9, Basic authentication, the queue poll
 and not the Business Rule's delivery): a new incident opened a work item, the triage ran, the review was
 settled and the apply step, approved by a second person, wrote the classification and the work note once.
+
+## Without the plugin's server
+
+This template needs the plugin's server: the triager calls its tools and the apply step writes through it.
+Where that server does not run (Docker Compose, a laptop), use
+[`itsm-incident-triage-builtin`](../itsm-incident-triage-builtin/README.md): the same steps on the core's own
+ServiceNow tracker, with an agent that calls no tool and an apply step through the core effect
+`tracker.update` (core 0.30.2 and later).

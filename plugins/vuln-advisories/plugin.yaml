@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# The public-advisories server of the `vulnerability` plugin (ADR 0224): it serves vulnerability/advisories@1 from
+# public advisory databases (OSV, NVD, EPSS, CISA's known exploited vulnerabilities, Ubuntu's CVE tracker,
+# endoflife.date) and scores a finding's risk deterministically (vuln-risk/1). The agents, skills, templates
+# and evals live in the `vulnerability` plugin, which this one requires.
+apiVersion: choregos/v1
+kind: Plugin
+metadata:
+  name: vuln-advisories
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Tell the `vulnerability` plugin's agents what a vulnerability is and how risky a finding is: CVSS, EPSS,
+    known exploitation, weaknesses and fixed versions per package and per Ubuntu release, product support dates,
+    and a deterministic risk score with every factor's part. Read-only, public data only: it reads OSV, NVD,
+    FIRST's EPSS, CISA's KEV catalogue, Ubuntu's CVE tracker and endoflife.date, and nothing of the organisation.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # Profiles (`implements`) and named instances: the core 0.30.x (ADR 0224, stories S86-01 to S86-06). The
+  # `vulnerability` plugin says the same.
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: [{name: vulnerability, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/vuln-advisories.yaml]

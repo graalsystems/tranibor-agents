@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: Apache-2.0
+# The public-advisories server of the `vulnerability` plugin, as the platform runs and governs it (ADR 0094,
+# ADR 0224). READ-ONLY: it reads public advisory databases (OSV, NVD, EPSS, CISA's KEV catalogue, Ubuntu's CVE
+# tracker, endoflife.date) and writes nothing anywhere. Source: ../server. A tool not listed in `operations` is
+# refused by the platform.
+name: vuln-advisories
+# The profile this server serves (declared by the `vulnerability` plugin, which this plugin requires). The tools
+# below are the profile's, with its governance; the profile's conformance suite runs in ../server/tests.
+implements: [vulnerability/advisories@1]
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/vuln-advisories-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+
+# What an administrator types when installing the plugin; every field has a default, so a connector with nothing
+# filled reads every source. Each property reaches the server as the environment variable named in `x-env`;
+# `secret_fields` are sealed and never shown again.
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    sources:
+      title: Sources
+      type: array
+      uniqueItems: true
+      items: {type: string, enum: [osv, nvd, epss, kev, ubuntu, endoflife]}
+      default: [osv, nvd, epss, kev, ubuntu, endoflife]
+      description: >-
+        The public sources this connector reads (joined with commas): osv (affected packages and fixed versions),
+        nvd (CVSS, weaknesses), epss (exploitation likelihood), kev (known exploited vulnerabilities), ubuntu
+        (status per Ubuntu release), endoflife (product support dates). Empty reads them all.
+      x-env: VULN_ADVISORIES_SOURCES
+      x-help: Leave it empty unless your organisation forbids one of them; a source left out is never called, and the advisory says so for the known-exploited catalogue.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-advisories/README.md#sources
+    nvd_api_key:
+      title: NVD API key
+      type: string
+      description: An API key of the NVD (optional). Without it NVD admits 5 requests in 30 seconds; with it, 50.
+      x-env: VULN_ADVISORIES_NVD_API_KEY
+      x-help: Request one at nvd.nist.gov (Developers, Request an API Key); it is free and reaches the server only.
+      x-link: https://nvd.nist.gov/developers/request-an-api-key
+    sla_days_p1:
+      title: Days to fix a P1
+      type: integer
+      minimum: 0
+      maximum: 3650
+      default: 7
+      description: The days `score_risk` gives a P1 finding to be fixed, or to have an exception recorded.
+      x-env: VULN_ADVISORIES_SLA_DAYS_P1
+      x-help: Your policy's deadline for the most urgent findings (known exploited, or critical and exposed).
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-advisories/README.md#the-risk-method-vuln-risk1
+    sla_days_p2:
+      title: Days to fix a P2
+      type: integer
+      minimum: 0
+      maximum: 3650
+      default: 30
+      description: The days `score_risk` gives a P2 finding.
+      x-env: VULN_ADVISORIES_SLA_DAYS_P2
+      x-help: Your policy's deadline for a score from 60 to 79.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-advisories/README.md#the-risk-method-vuln-risk1
+    sla_days_p3:
+      title: Days to fix a P3
+      type: integer
+      minimum: 0
+      maximum: 3650
+      default: 90
+      description: The days `score_risk` gives a P3 finding.
+      x-env: VULN_ADVISORIES_SLA_DAYS_P3
+      x-help: Your policy's deadline for a score from 35 to 59.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-advisories/README.md#the-risk-method-vuln-risk1
+    sla_days_p4:
+      title: Days to fix a P4
+      type: integer
+      minimum: 0
+      maximum: 3650
+      default: 180
+      description: The days `score_risk` gives a P4 finding.
+      x-env: VULN_ADVISORIES_SLA_DAYS_P4
+      x-help: Your policy's deadline for a score below 35.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-advisories/README.md#the-risk-method-vuln-risk1
+    cache_minutes:
+      title: Cache (minutes)
+      type: integer
+      minimum: 0
+      maximum: 10080
+      default: 360
+      description: How long an answer of a source is reused before it is asked again (0 never reuses one).
+      x-env: VULN_ADVISORIES_CACHE_MINUTES
+      x-help: The sources change daily at most (EPSS once a day); six hours keeps NVD's rate limit far away.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-advisories/README.md#sources
+secret_fields: [nvd_api_key]
+
+# The only hosts this server ever reaches (HTTPS, port 443): one per source, and nothing an administrator types.
+egress:
+  hosts: [api.osv.dev, services.nvd.nist.gov, api.first.org, www.cisa.gov, ubuntu.com, endoflife.date]
+
+# Everything this server does is a read; none needs approval and none has an undo. The schemas are the
+# profile's, each with the definitions it points to.
+operations:
+  - name: get_provider
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {}}
+    output_schema: {"$ref": "#/$defs/provider", "$defs": {"provider": {"type": "object", "required": ["instance", "provider", "scope"], "properties": {"instance": {"type": "string", "description": "The name of this instance (its connector's name in the platform)."}, "provider": {"type": "string", "description": "The source behind this instance."}, "scope": {"type": "array", "items": {"type": "string"}, "description": "What this instance is allowed to look at. Nothing else is ever named."}, "sources": {"type": "array", "items": {"type": "string"}, "description": "The systems this instance reads."}, "sees": {"type": "string", "description": "One sentence on what this source can and cannot tell."}}}}}
+  - name: get_advisory
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "minLength": 3, "maxLength": 64}}}
+    output_schema: {"type": "object", "required": ["advisory"], "properties": {"advisory": {"$ref": "#/$defs/advisory"}}, "$defs": {"advisory": {"type": "object", "required": ["id", "aliases", "summary", "kev", "sources"], "properties": {"id": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}}, "summary": {"type": "string"}, "published": {"type": "string"}, "modified": {"type": "string"}, "cvss": {"$ref": "#/$defs/cvss"}, "epss": {"type": "object", "required": ["score", "percentile"], "properties": {"score": {"type": "number", "minimum": 0, "maximum": 1}, "percentile": {"type": "number", "minimum": 0, "maximum": 1}, "date": {"type": "string"}}}, "kev": {"type": "object", "required": ["listed"], "properties": {"listed": {"type": "boolean"}, "date_added": {"type": "string"}, "due_date": {"type": "string"}, "known_ransomware": {"type": "boolean"}}}, "cwe": {"type": "array", "items": {"type": "string"}}, "affected": {"type": "array", "items": {"type": "object", "required": ["ecosystem", "package", "fixed"], "properties": {"ecosystem": {"type": "string"}, "package": {"type": "string"}, "fixed": {"type": "array", "items": {"type": "string"}}}}}, "distributions": {"type": "array", "items": {"type": "object", "required": ["distro", "release", "package", "status"], "properties": {"distro": {"type": "string"}, "release": {"type": "string"}, "package": {"type": "string"}, "status": {"type": "string", "enum": ["fixed", "vulnerable", "not_affected", "unknown"]}, "fixed_version": {"type": "string"}}}}, "references": {"type": "array", "items": {"type": "string"}}, "sources": {"type": "array", "items": {"type": "string"}, "description": "The sources that answered."}, "unavailable": {"type": "array", "items": {"$ref": "#/$defs/unavailable"}}}}, "cvss": {"type": "object", "required": ["version", "base_score"], "properties": {"version": {"type": "string"}, "vector": {"type": "string"}, "base_score": {"type": "number", "minimum": 0, "maximum": 10}, "severity": {"type": "string"}}}, "unavailable": {"type": "object", "required": ["id", "reason"], "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}}}}
+  - name: get_lifecycle
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["product", "version"], "properties": {"product": {"type": "string", "minLength": 1, "maxLength": 64}, "version": {"type": "string", "minLength": 1, "maxLength": 64}}}
+    output_schema: {"type": "object", "required": ["product", "version", "known"], "properties": {"product": {"type": "string"}, "version": {"type": "string"}, "known": {"type": "boolean", "description": "False when the source does not know this product or release."}, "cycle": {"type": "string"}, "eol": {"type": "boolean"}, "eol_date": {"type": "string"}, "days_remaining": {"type": "integer"}, "latest_in_cycle": {"type": "string"}, "latest_supported": {"type": "string"}}}
+  - name: score_risk
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["vulnerabilities", "exposure", "criticality", "fixable"], "properties": {"vulnerabilities": {"type": "array", "items": {"type": "string", "minLength": 3, "maxLength": 64}}, "severity": {"type": "string", "enum": ["critical", "high", "medium", "low", "unknown"], "description": "The detector's severity, used when no vulnerability has a CVSS score."}, "exposure": {"type": "string", "enum": ["public", "internal", "vpn", "unknown"]}, "criticality": {"type": "string", "enum": ["high", "medium", "low", "unknown"]}, "fixable": {"type": "boolean"}, "reachable": {"type": "string", "enum": ["yes", "no", "unknown"], "description": "Whether the vulnerable code is reached, when someone established it."}}}
+    output_schema: {"$ref": "#/$defs/risk", "$defs": {"risk": {"type": "object", "required": ["method", "score", "band", "sla_days", "factors", "overrides", "vulnerabilities", "notes"], "properties": {"method": {"type": "string", "description": "The scoring method and its version, e.g. vuln-risk/1."}, "score": {"type": "integer", "minimum": 0, "maximum": 100}, "band": {"type": "string", "enum": ["P1", "P2", "P3", "P4"]}, "sla_days": {"type": "integer", "minimum": 0}, "action": {"type": "string", "enum": ["fix", "exception"], "description": "fix when a fix is published, exception otherwise."}, "factors": {"type": "array", "items": {"$ref": "#/$defs/factor"}}, "overrides": {"type": "array", "items": {"type": "string"}}, "vulnerabilities": {"type": "array", "items": {"type": "object", "required": ["id", "kev"], "properties": {"id": {"type": "string"}, "cvss": {"type": "number"}, "epss_percentile": {"type": "number"}, "kev": {"type": "boolean"}}}}, "notes": {"type": "array", "items": {"type": "string"}}}}, "factor": {"type": "object", "required": ["name", "value", "effect"], "properties": {"name": {"type": "string"}, "value": {"type": "string"}, "effect": {"type": "string", "description": "How it moved the score, e.g. \"base 98\", \"x1.25\", \"floor 90\"."}}}}}
+
+# The platform runs an eval instance of the image with exactly these variables (core #1372): the seeded sources,
+# no network, nothing of the configuration.
+fake:
+  env: {VULN_ADVISORIES_FAKE: "1"}
+  scenes: [default]

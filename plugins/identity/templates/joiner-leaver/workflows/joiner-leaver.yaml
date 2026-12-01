@@ -22,7 +22,7 @@
 #   connector here (the provider is whichever instance the organisation connected), so the same phases are kept
 #   in ONE workflow and the writes are the agent's governed proposals. The two phases of the agent are told apart
 #   by the work item's state, as in wave-1.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: joiner-leaver

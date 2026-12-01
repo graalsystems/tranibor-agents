@@ -3,7 +3,7 @@ id: connector.mcp.identity-keycloak
 title: Connect Keycloak realms
 applies_to: {connector: mcp/identity-keycloak}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-26
 vendor_docs:
   - {title: "Keycloak Server Administration Guide: service accounts and client credentials", url: "https://www.keycloak.org/docs/latest/server_admin/#_service_accounts"}
@@ -13,7 +13,7 @@ vendor_docs:
   - {title: "Keycloak Server Administration Guide: required actions", url: "https://www.keycloak.org/docs/latest/server_admin/#_required-actions"}
 egress: ["<your Keycloak host>"]
 fields:
-  base_url: "https://<your Keycloak host>, without a trailing slash and without /admin (a server that still serves /auth writes it here)"
+  base_url: "`https://<your Keycloak host>`, without a trailing slash and without /admin (a server that still serves /auth writes it here)"
   realms: "the names of the realms this connector may touch, not their display names; any other realm is refused, even to read"
   client_id: "the clientId of the confidential client created below"
   client_secret: "its secret (Credentials tab), typed once"
@@ -21,11 +21,19 @@ fields:
 ---
 
 ## Before you start
+
+This is the **Keycloak provider** of the `identity` plugin: its server, `identity-keycloak`, implements the
+profile `identity/identity@1` for the realms of a Keycloak. The `identity-steward` and `joiner-leaver` agents
+and their templates come with `identity`, name the profile and never the provider. Install both plugins in
+your organisation (Catalogue, **Plugins**): `identity` first, then `identity-keycloak`, which requires it. The
+server runs in the platform; there is nothing to host. A plugin that brings a server waits for a second
+administrator's approval. The `identity` plugin's page on the documentation site says what the profile does
+and how to combine this provider with several directories.
+
+You also need:
+
 - Keycloak 26.x (the connector is written against its Admin REST API; 17 and later serve no `/auth`
   prefix). You administer the realms, or are an administrator of the `master` realm.
-- The `identity` and `identity-keycloak` plugins installed in your organisation (Catalogue, **Plugins**). The
-  server runs in the platform; there is nothing to host. A plugin that brings a server needs a second person's
-  approval.
 - Keycloak reachable over HTTPS **from the platform**. A public address works now. A Keycloak on a private
   network does not yet: it needs the platform's private-network support (ADR 0224 section 6: private CIDRs or
   an outpost), which is not available. Do not work around it (no tunnel, no public re-exposure for the

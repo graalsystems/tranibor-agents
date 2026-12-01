@@ -12,7 +12,7 @@
 # - Nothing is written outside the platform. No OCR: a scanned offer counts in `files_unreadable` and
 #   stops at a person.
 # - A send-back lands on `computed`, where the analyst rewrites with the person's `human_feedback`.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: offer-comparison

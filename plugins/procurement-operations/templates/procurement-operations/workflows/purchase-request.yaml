@@ -11,7 +11,7 @@
 #   states no amount makes the agent ask (`ask_human`; `on_question: needs_human`), not guess.
 # - `route` is written twice, in `qualification` and as an output of its own, because `outputs_in` reads
 #   top-level outputs only; the buyer's choice, not either copy, names the terminal state.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: purchase-request

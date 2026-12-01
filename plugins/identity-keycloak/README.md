@@ -6,7 +6,7 @@ use it are `identity-steward` and `joiner-leaver`, which name no provider.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `identity-keycloak` 0.1.0, requires `identity` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `identity-keycloak` 0.1.2, requires `identity` |
 | Server | [`servers/identity-keycloak.yaml`](servers/identity-keycloak.yaml), [`server/`](server) | `implements: [identity/identity@1]`, over the Admin REST API, and its `fake` |
 | Procedure | [`procedures/connector.mcp.identity-keycloak.md`](procedures/connector.mcp.identity-keycloak.md) | client, roles, events, mail, rotation |
 

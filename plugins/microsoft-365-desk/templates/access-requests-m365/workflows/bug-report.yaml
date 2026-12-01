@@ -7,7 +7,7 @@
 #
 # The requester is told in their thread by a second action (`desk.reply`), with fixed text naming the
 # project: never the agent's report.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: bug-report

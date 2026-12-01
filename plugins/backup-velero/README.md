@@ -6,7 +6,7 @@ uses it is `backup-verifier`, which names no product.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `backup-velero` 0.1.0, requires `backup` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `backup-velero` 0.1.2, requires `backup` |
 | Server | [`servers/backup-velero.yaml`](servers/backup-velero.yaml), [`server/`](server) | `implements: [backup/backup@1]`, over the `velero.io/v1` resources, and its `fake` |
 | Procedure | [`procedures/connector.mcp.backup-velero.md`](procedures/connector.mcp.backup-velero.md) | service account, RBAC, admission policy, optional read-only bucket key |
 

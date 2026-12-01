@@ -5,15 +5,14 @@
 # the procedures of the `marketdata` connector types. The CODE half stays in the core repository: the
 # extension `tranibor-investment-research`, which ships the `marketdata` connector family and is
 # installed in the platform's published API and worker images, and the `investment-research` job image,
-# built by the core's release, which runs `choregos-quant` (the command every supported core's image has;
-# `tranibor-quant` beside it from 0.30.0). The plugin names the extension it needs
+# built by the core's release, which runs `tranibor-quant` (the command the job image has from core 0.30.0). The plugin names the extension it needs
 # (`requires.extensions`, from core 0.28.1); the format has no field naming a job image: the template's job
 # steps name the image (`image: investment-research`) and the operator maps it (README.md).
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: investment-research
-  version: 0.1.5
+  version: 0.1.7
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -25,7 +24,10 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.1.2: names its extension (`requires.extensions`), a field the core knows from 0.28.1; an older core
   # refuses it, so it keeps 0.1.1.
-  core: ">=0.28.1,<1.0.0"
+  # 0.1.6: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0. The template's job steps run `tranibor-quant`, which the job image has from core 0.30.0.
+  # 0.1.7: the Alpha Vantage procedure points to its vendor page where the site shows it, at the end of the page.
+  core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
   connectors: {}

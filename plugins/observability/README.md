@@ -7,7 +7,7 @@ the skill, the template, the evals and the conformance suite. A provider plugin 
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `observability` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `observability` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` is a placeholder (see below) |
 | Profile | [`profiles/observability.yaml`](profiles/observability.yaml) | `observability/observability@1`: 13 tools, their schemas and the governance floor |
 | Agent | [`agents/alert-triage.yaml`](agents/alert-triage.yaml) | names no provider; finds the instance that fires the alert, groups alerts by cause, finds the likely cause with queries as evidence, proposes a silence or an escalation |
 | Skill | [`skills/alert-triage`](skills/alert-triage/SKILL.md) | grouping, USE and RED signals, flapping, silence hygiene |

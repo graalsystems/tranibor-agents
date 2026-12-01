@@ -12,7 +12,7 @@ It does not require `procurement`: nothing here references an agent, skill or te
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `procurement-operations` 0.3.5, core `>=0.28.1,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `procurement-operations` 0.3.7, core `>=0.30.0,<1.0.0` |
 | Agent | [`agents/supplier-file-checker.yaml`](agents/supplier-file-checker.yaml) | catalogue role `structure`: copies a supplier's identity and dated documents into `supplier_file` |
 | Agent | [`agents/renewal-analyst.yaml`](agents/renewal-analyst.yaml) | catalogue role `renewal_memo`: writes `renewal_memo_markdown` for one contract ending soon (`get_contract` only) |
 | Agent | [`agents/request-qualifier.yaml`](agents/request-qualifier.yaml) | catalogue role `qualify`: reads a purchase request against the house policy and the framework agreements, proposes a route in `qualification` and a `brief_markdown` |
@@ -25,9 +25,8 @@ It does not require `procurement`: nothing here references an agent, skill or te
 
 ## What version 0.3.5 fixes
 
-The core 0.30.0 lays the knowledge bases under `.tranibor/knowledge/` (its ADR 0226, R9a), no longer under
-`.choregos/knowledge/`: `request-qualifier` (catalogue version 2) read the house policy under the former only,
-and found nothing there on that core. It now names both, the former for a core before 0.30.0.
+The core lays the knowledge bases under `.tranibor/knowledge/` (its ADR 0226, R9a, from 0.30.0):
+`request-qualifier` (catalogue version 4, from 0.3.6) reads the house policy there, and nowhere else.
 
 ## What version 0.3.4 fixes
 

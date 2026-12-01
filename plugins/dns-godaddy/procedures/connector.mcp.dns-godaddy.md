@@ -3,7 +3,7 @@ id: connector.mcp.dns-godaddy
 title: Connect GoDaddy DNS zones
 applies_to: {connector: mcp/dns-godaddy}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-25
 vendor_docs:
   - {title: "GoDaddy developer portal: getting started", url: "https://developer.godaddy.com/getstarted"}
@@ -18,9 +18,17 @@ fields:
 
 ## Before you start
 
+This is the **GoDaddy provider** of the `dns` plugin: its server, `dns-godaddy`, implements the profile
+`dns/dns@1` for zones hosted at GoDaddy. The `dns-steward` agent and the `dns-change` template come with
+`dns`, name the profile and never the provider. Install both plugins in your organisation (Catalogue,
+**Plugins**): `dns` first, then `dns-godaddy`, which requires it. The server runs in the platform; there is
+nothing to host. A plugin that brings a server waits for a second administrator's approval. The `dns` plugin's
+page on the documentation site says what the profile does and how to combine this provider with several
+providers or several accounts.
+
+You also need:
+
 - A GoDaddy account that holds the domains, and access to the GoDaddy developer portal with it.
-- The `dns` and `dns-godaddy` plugins installed in your organisation (Catalogue, **Plugins**). Its server runs
-  in the platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - The list of zones the connector may touch. Start with one test zone.
 - This server uses the **Domains API v3** with a personal access token (PAT), the scheme GoDaddy's documentation
   now describes. The older v1 `sso-key` scheme is documented as deprecated for Domains and does not work with v3.
@@ -51,11 +59,6 @@ What the documentation says, and no more:
 2. **Choose its expiry** (7, 30, 60, 90 days or one year) and write the date down: an expired token is refused
    with a 401. Renew before.
 3. For a first test, use GoDaddy's OTE (test) environment with its own token and set `environment` to `ote`.
-
-### Revoking and rotating
-
-- To stop the connector at once: remove it in Tranibor, then revoke the token in the developer portal.
-- To rotate: create a new token, put it in `token`, then revoke the old one.
 
 ## Permissions
 
@@ -103,3 +106,11 @@ throwaway zone (see its docstring). Step 3 is the first real write.
 | `GoDaddy answered 409 dns_record_not_mutable` | SOA or NS record | not changeable through the API |
 | `GoDaddy answered 422` | TTL outside 600-86400, CNAME at the apex or beside another record | fix the record |
 | `GoDaddy answered 429` | rate limit | retry later |
+
+### Later: rotate or revoke
+
+Once the connector works, keep it working and know how to stop it:
+
+- To stop the connector at once: in Tranibor, delete the instance (a named one) or uninstall `dns-godaddy` (the
+  default instance goes only with the plugin), then revoke the token in the developer portal.
+- To rotate: create a new token, put it in `token`, then revoke the old one.

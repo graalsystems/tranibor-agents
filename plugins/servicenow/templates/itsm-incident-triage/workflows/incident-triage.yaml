@@ -12,7 +12,7 @@
 #
 # The incident's sys_id is `fields.tracker.answers.sys_id`: the platform keeps what the server's
 # `tracker_fetch_item` returns (TRACKER_PROFILE.md) inside `fields.tracker`, never at the top of `fields`.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: incident-triage

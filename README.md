@@ -3,8 +3,7 @@
 Agents for [Tranibor](https://github.com/graalsystems/tranibor), the platform of governed agents,
 each packaged as a **plugin** the platform installs by itself.
 
-A plugin is one directory with a `plugin.yaml` at its root (`apiVersion: choregos/v1`, the only one a core
-before 0.30.0 reads, `kind: Plugin`).
+A plugin is one directory with a `plugin.yaml` at its root (`apiVersion: tranibor/v1`, `kind: Plugin`).
 It carries what an agent needs to do its job:
 
 | Part | What it is |
@@ -52,7 +51,8 @@ plugin** runs one MCP server that implements the profile for one product; the in
 (same tools, same access, governance never weaker, compatible schemas). An agent names the profile, not a
 product: every instance the project may use serves it, so two providers (OVHcloud and GoDaddy), or two
 sites of one, answer the same agent. Each instance is configured in the console from the server's schema,
-secrets included.
+secrets included. Each profile plugin's `docs/overview.md` is its page on the documentation site, above
+its providers' setup pages.
 
 | Profile | Agents | Providers |
 |:--|:--|:--|

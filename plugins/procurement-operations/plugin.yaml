@@ -13,11 +13,11 @@
 # `purchasing-desk`; the template `procurement-operations`, whose workflows onboard a supplier, qualify a
 # purchase request and run a renewal campaign (the first governed writes). It needs nothing of `procurement`
 # (no agent, skill or template of it is referenced), hence no `requires.plugins`.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: procurement-operations
-  version: 0.3.5
+  version: 0.3.7
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -25,7 +25,10 @@ metadata:
     onboarding approved by two people, purchase requests qualified against the framework agreements, contract
     renewal campaigns, and an assistant that files a purchase request from a conversation.
   homepage: https://github.com/graalsystems/tranibor-agents
-  core: ">=0.28.1,<1.0.0"
+  # 0.3.6: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0. `request-qualifier` reads the house policy under `.tranibor/knowledge/` only (its catalogue version is one higher).
+  # 0.3.7: the procedure names the plugin that brings the server, `procurement-operations`, not `procurement`. The `base_url` hint writes its placeholder address as code.
+  core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
   connectors: {}

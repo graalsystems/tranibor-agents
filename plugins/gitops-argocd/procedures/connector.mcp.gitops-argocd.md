@@ -3,7 +3,7 @@ id: connector.mcp.gitops-argocd
 title: Connect an Argo CD instance
 applies_to: {connector: mcp/gitops-argocd}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-26
 vendor_docs:
   - {title: "Argo CD user management (local accounts, API keys)", url: "https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/"}
@@ -24,9 +24,17 @@ fields:
 
 ## Before you start
 
-- An Argo CD you administer, reachable over HTTPS from Tranibor's server. The `gitops` and `gitops-argocd` plugins installed in
-  your organisation (Catalogue, **Plugins**); its server runs in the platform, there is nothing to host. A
-  plugin that brings a server needs a second person's approval.
+This is the **Argo CD provider** of the `gitops` plugin: its server, `gitops-argocd`, implements the profile
+`gitops/gitops@1` for the Applications of an Argo CD. The `gitops-steward` agent and the `gitops-change`
+template come with `gitops`, name the profile and never the provider. Install both plugins in your
+organisation (Catalogue, **Plugins**): `gitops` first, then `gitops-argocd`, which requires it. The server
+runs in the platform; there is nothing to host. A plugin that brings a server waits for a second
+administrator's approval. The `gitops` plugin's page on the documentation site says what the profile does and
+how to combine this provider with several controllers.
+
+You also need:
+
+- An Argo CD you administer, reachable over HTTPS from Tranibor's server.
 - The AppProjects whose Applications Tranibor should supervise. The `projects` field is an allow-list the
   server enforces on every call; the Argo CD role below is the second fence.
 - Tranibor never deletes or creates an Application, edits an Application's source or destination, or changes a

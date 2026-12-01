@@ -14,7 +14,7 @@
 #   handles none.
 # - `separation_of_duties` keeps whoever proposes out of the approval; `min: 2` makes the review's author
 #   unable to be the only approver, since the review is a person of the same group.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: supplier-onboarding

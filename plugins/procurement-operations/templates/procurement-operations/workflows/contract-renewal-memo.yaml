@@ -10,7 +10,7 @@
 # - The decision (renew, renegotiate, terminate) is a person's, in an attested task. It is recorded by the only
 #   action of the workflow, `add_contract_note`: a governed write that a buyer approves, re-authenticated. The
 #   note names the decision and the person's own rationale, and nothing the agent wrote.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: contract-renewal-memo

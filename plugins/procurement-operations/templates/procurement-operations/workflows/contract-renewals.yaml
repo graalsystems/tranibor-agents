@@ -15,7 +15,7 @@
 # - The fan-out waits for EVERY child (the join of ADR 0057 waits for all of them, whatever `succeeded` says).
 #   `succeeded: [recorded]` only counts the children whose decision was written to the contract;
 #   `min_succeeded` stays 0 so that one abandoned contract does not fail the campaign of the others.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: contract-renewals

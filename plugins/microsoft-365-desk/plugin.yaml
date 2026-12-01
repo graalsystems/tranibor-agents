@@ -2,11 +2,11 @@
 # The Microsoft 365 desk plugin: one MCP server that makes an IT desk's intake channels — a shared mailbox
 # and Teams channels through a bot — a Tranibor tracker, so that each request becomes a work item and the
 # platform answers the requester in the original thread; and the procedure to set it up at Microsoft.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365-desk
-  version: 0.1.3
+  version: 0.1.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -17,7 +17,9 @@ metadata:
   # 0.28.0: the first core with `webhook.forward_authorization` (ADR 0198), which forwards the Bot
   # Connector's `Authorization` header to the server's `tracker_parse_event`. An older core refuses the
   # field, and without the header no Teams delivery could be verified.
-  core: ">=0.28.0,<1.0.0"
+  # 0.1.4: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
+  # leaves what the plugin writes, so the floor is core 0.30.0.
+  core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
   connectors: {}

@@ -5,7 +5,7 @@
 #   cluster or a DNS zone; its proposed fixes are text or YAML inside the report.
 # - A person reads the report and applies, or declines, each proposal by hand, outside the platform.
 # - A failed review goes back to the queue untouched, twice, then to a person.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: cert-review

@@ -3,7 +3,7 @@ id: connector.mcp.dns-ovh
 title: Connect OVHcloud DNS zones
 applies_to: {connector: mcp/dns-ovh}
 audience: org_admin
-version: 1
+version: 2
 reviewed: 2026-11-25
 vendor_docs:
   - {title: "First steps with the OVHcloud API", url: "https://docs.ovhcloud.com/en/guides/manage-and-operate/api/first-steps"}
@@ -23,13 +23,21 @@ fields:
 
 ## Before you start
 
+This is the **OVHcloud provider** of the `dns` plugin: its server, `dns-ovh`, implements the profile
+`dns/dns@1` for zones hosted at OVHcloud. The `dns-steward` agent and the `dns-change` template come with
+`dns`, name the profile and never the provider. Install both plugins in your organisation (Catalogue,
+**Plugins**): `dns` first, then `dns-ovh`, which requires it. The server runs in the platform; there is
+nothing to host. A plugin that brings a server waits for a second administrator's approval. The `dns` plugin's
+page on the documentation site says what the profile does and how to combine this provider with several
+providers or several accounts.
+
+You also need:
+
 - An OVHcloud account that holds the zones, and the right to create an API application and to validate a
   consumer key for it (the account owner, or a user delegated that right).
-- The `dns` and `dns-ovh` plugins installed in your organisation (Catalogue, **Plugins**). Its server runs in the
-  platform; there is nothing to host. A plugin that brings a server needs a second person's approval.
 - The list of zones the connector may touch. Start with one test zone.
 - This procedure was written from OVHcloud's public documentation and API schemas
-  (`vendor_docs` above). It has **not** been run against a real account: see "What is not confirmed".
+  (listed under "Vendor documentation", at the end of this page). It has **not** been run against a real account: see "What is not confirmed".
 
 ## At OVHcloud
 
@@ -70,16 +78,6 @@ fields:
    fixed validity of a few months and renew it), and validate. Until it is validated, every call is refused.
 4. **Check what it can do** with the OVHcloud API console: `GET /auth/currentCredential` shows the key's rules,
    its status and its expiry.
-
-### Revoking and rotating
-
-- To stop the connector at once: remove the plugin's connector in Tranibor, then revoke the consumer key at
-  OVHcloud: `DELETE /me/api/credential/{credentialId}` (find the id with `GET /me/api/credential`; the entry
-  shows the key's rules, last use, expiry and status), or from the account's API management page.
-- To rotate: create and validate a new consumer key (steps 2 and 3), put it in `consumer_key`, then revoke the
-  old one.
-- To change the zones: create a new consumer key with the new rules and change `zones`; a consumer key's
-  rules cannot be extended after it is validated.
 
 ## Permissions
 
@@ -135,8 +133,8 @@ Not found in OVHcloud's documentation, so not confirmed; the server's code says 
   filters again itself).
 - Whether an `isDeployed` of false means unpublished changes or a deployment in flight.
 - Whether OVHcloud itself refuses a CNAME beside other records: the server checks it before writing.
-- Whether `api.eu.ovhcloud.com` also serves the API for `ovh-eu`: the server only uses the three hosts of the
-  egress list above.
+- Whether `api.eu.ovhcloud.com` also serves the API for `ovh-eu`: the server only uses the three hosts listed
+  under "Network egress", at the end of this page.
 
 ## When it fails
 
@@ -148,3 +146,16 @@ Not found in OVHcloud's documentation, so not confirmed; the server's code says 
 | a listed zone is missing from `list_zones` | it is not in this OVHcloud account, or the key cannot list it | check the zone's name and the account |
 | `OVHcloud answered 404` on a record | the record id belongs to another zone, or was deleted | list the zone's records again |
 | a change is not visible | it is held until `publish` is approved, and resolvers keep the old TTL | approve the publish; the plan states the old TTL |
+
+### Later: rotate or revoke
+
+Once the connector works, keep it working and know how to stop it:
+
+- To stop the connector at once: in Tranibor, delete the instance (a named one) or uninstall `dns-ovh` (the
+  default instance goes only with the plugin), then revoke the consumer key at
+  OVHcloud: `DELETE /me/api/credential/{credentialId}` (find the id with `GET /me/api/credential`; the entry
+  shows the key's rules, last use, expiry and status), or from the account's API management page.
+- To rotate: create and validate a new consumer key (steps 2 and 3), put it in `consumer_key`, then revoke the
+  old one.
+- To change the zones: create a new consumer key with the new rules and change `zones`; a consumer key's
+  rules cannot be extended after it is validated.

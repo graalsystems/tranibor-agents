@@ -13,7 +13,7 @@ A deployment that used the operations parts of `procurement` 0.2.x installs `pro
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `procurement` 0.3.0, core `>=0.28.1,<1.0.0`, no server |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `procurement` 0.3.1, core `>=0.30.0,<1.0.0`, no server |
 | Agent | [`agents/offer-reader.yaml`](agents/offer-reader.yaml) | catalogue role `structure`: copies the offers into `offers_structured` |
 | Agent | [`agents/sourcing-analyst.yaml`](agents/sourcing-analyst.yaml) | catalogue role `compare`: writes `comparison_memo_markdown` |
 | Skills | [`skills/reading-supplier-offers`](skills/reading-supplier-offers/SKILL.md), [`skills/writing-comparison-memos`](skills/writing-comparison-memos/SKILL.md) | the output contract and rules of each agent |

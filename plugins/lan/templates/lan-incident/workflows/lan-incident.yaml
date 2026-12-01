@@ -10,7 +10,7 @@
 # - There is no platform step that writes: the workflow cannot name a connector, since the provider is
 #   whichever instance the organisation connected.
 # - A failed diagnosis goes back to the queue untouched: the steward writes nothing on failure.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Workflow
 metadata:
   name: lan-incident

@@ -47,16 +47,11 @@ RULES = (
         r".*",
         "each server's tests of what it still reads under the former name",
     ),
-    # ─── a name the core has not renamed (core 0.30.1) ───
-    Rule(
-        ("plugins/*/templates/*/manifest.yaml", "CONTRIBUTING.md"),
-        r"^apiVersion: choregos/v1$|`apiVersion: choregos/v1`",
-        "a template's manifest.yaml: the core's template conformance at v0.30.1 requires `choregos/v1` there",
-    ),
+    # ─── a name the core has not renamed (core 0.30.2) ───
     Rule(
         ("scripts/publish.py", "CONTRIBUTING.md"),
         r"application/vnd\.choregos\.plugin(-index)?\.v1",
-        "the OCI media types: no core reads another, 0.30.1 included (the core renames them in no round of ADR 0226)",
+        "the OCI media types: no core reads another, 0.30.2 included (the core renames them in no round of ADR 0226)",
     ),
     Rule(
         ("plugins/servicenow/README.md", "plugins/servicenow/evals/matrix/*", "CONTRIBUTING.md"),

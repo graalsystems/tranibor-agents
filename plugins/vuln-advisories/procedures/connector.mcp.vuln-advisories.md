@@ -32,6 +32,11 @@ fields:
 
 ## Before you start
 
+This is the **public advisory data provider** of the `vulnerability` plugin: its server, `vuln-advisories`,
+implements the profile `vulnerability/advisories@1` from OSV, NVD, FIRST EPSS, the CISA KEV catalogue, the
+Ubuntu CVE tracker and endoflife.date. The agents and the `vuln-management` template come with `vulnerability`,
+name the profiles and never the provider. Install both plugins in your organisation.
+
 - The `vulnerability` and `vuln-advisories` plugins installed in your organisation (Catalogue, **Plugins**). The
   server runs in the platform; there is nothing to host. A plugin that brings a server needs a second person's
   approval.

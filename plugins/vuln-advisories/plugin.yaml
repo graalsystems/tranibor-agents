@@ -3,7 +3,7 @@
 # public advisory databases (OSV, NVD, EPSS, CISA's known exploited vulnerabilities, Ubuntu's CVE tracker,
 # endoflife.date) and scores a finding's risk deterministically (vuln-risk/1). The agents, skills, templates
 # and evals live in the `vulnerability` plugin, which this one requires.
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: vuln-advisories

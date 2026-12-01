@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: gitops
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,6 +19,8 @@ metadata:
   # release that carries them is not known yet: this floor is a placeholder to set to that release.
   # 0.1.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
+  # 0.1.2: the template `gitops-change` says `apiVersion: tranibor/v1`, which the core's template
+  # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-apiVersion: choregos/v1
+apiVersion: tranibor/v1
 kind: Template
 metadata:
   name: procurement-operations

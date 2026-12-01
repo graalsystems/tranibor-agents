@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: itsm-incident-triage-builtin
+  version: 0.1.0
+  display: ServiceNow · incident triage under approval (built-in tracker)
+  description: >-
+    The triage of `itsm-incident-triage` for a project whose tracker is the core's ServiceNow tracker, where
+    the plugin's server does not run (Docker Compose, a laptop). Incidents of the assignment groups become
+    work items; an agent with no tool reads each one and proposes a classification; the service desk settles
+    it; the platform writes it back to ServiceNow as one governed action. Nothing is written to the instance
+    before a person approves it.
+requires:
+  connectors:
+    # The core's own ServiceNow tracker (core ADR 0228), set up in the project like Jira: instance, OAuth
+    # client or integration user, assignment groups. No plugin server and no organisation connector.
+    tracker: servicenow
+defaults:
+  workflows: [./workflows/incident-triage-builtin.yaml]
+  default_workflow: incident-triage-builtin
+  policy: preset:solo
+  # The queue's incidents carry no label: without this rule a project polls the queue and opens nothing
+  # (graalsystems/tranibor-agents#38). New incidents only.
+  start_rules:
+    - item_type: incident
+      states: [New]
+  # The agent `itsm-triager-builtin` and the skill `servicenow-triage` come with the plugin itself.
+inputs: []
+steps: []

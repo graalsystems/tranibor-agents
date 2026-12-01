@@ -62,9 +62,8 @@ former goes in 0.32.0. Every plugin here requires core 0.30.0 or later, so:
   mailbox category, an extended property), so a replayed action finds it, and **never rename stored state in
   place**: what an administrator created from an earlier procedure (an integration user, a role, a system
   property, an application's name) keeps its name; the procedure gives a new install the new names;
-- **keep what no core has renamed yet**: a template's `manifest.yaml` (`apiVersion: choregos/v1`, which the
-  core's template conformance at v0.30.1 requires), the OCI media types and the generated tool client `choregos_tools`
-  (core 0.30.1 reads and generates no other), and the default anonymisation `seed` of the investment-research
+- **keep what no core has renamed yet**: the OCI media types and the generated tool client `choregos_tools`
+  (core 0.30.2 reads and generates no other), and the default anonymisation `seed` of the investment-research
   template, an input to a hash;
 - the former import name and command of a server (`choregos_servicenow`, `choregos-servicenow`, and the
   Microsoft 365 ones) stay as aliases until the plugin requires a core past the window (0.32.0).

@@ -1,0 +1,532 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `time-billing` profile, version 1 (ADR 0224 of the core): what an MCP server must serve to be "a
+# time-and-billing system" (a professional-services automation tool: people, clients, projects, orders,
+# timesheets, deliveries, invoices, absences, expenses), whoever sells it. A provider's server declares
+# `implements: [time-billing/time-billing@1]` and serves every tool below, with at least this governance.
+#
+# The contract in prose (rules, errors, idempotency, compensations, what is left out) is PROFILE.md, beside
+# this file; tests/test_profile.py fails when the two drift.
+#
+# Amounts are TEXT with a decimal point (never a float), excluding tax unless the field says otherwise; the
+# server computes every total. Dates are YYYY-MM-DD; a period is YYYY-MM. Ids are opaque strings that only the
+# server that issued them reads. Listings are paged: `limit` (1-100) and `cursor` (the previous page's
+# `next_cursor`, as it came).
+#
+# No tool takes or returns a bank detail, and no tool pays, transfers or settles anything.
+name: time-billing
+version: 1
+description: >-
+  People, clients, projects, orders and what remains on them, timesheets and their state, deliveries and their
+  rates, invoices (read), draft invoices, absences and expense lines, whatever the time-and-billing system.
+tools:
+  - name: get_provider
+    access: read
+    description: >-
+      Which system and which legal entities this instance serves. An agent reads it on every instance of the
+      profile first, to pick the one that serves the entity it is asked about.
+    input: {type: object, additionalProperties: false, properties: {}}
+    output: {$ref: "#/$defs/provider"}
+
+  - name: list_people
+    access: read
+    description: People who work for the entities (employees and subcontracted freelancers), by name then id.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 200, description: "Substring of the display name, case-insensitive."}
+        entity_id: {type: string}
+        kind: {$ref: "#/$defs/person_kind"}
+        include_inactive: {type: boolean}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [people, total, next_cursor]
+      properties:
+        people: {type: array, items: {$ref: "#/$defs/person"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_person
+    access: read
+    description: One person by id.
+    input: {type: object, additionalProperties: false, required: [person_id], properties: {person_id: {type: string}}}
+    output: {type: object, required: [person], properties: {person: {$ref: "#/$defs/person"}}}
+
+  - name: list_clients
+    access: read
+    description: Client companies, by name then id, with their billing contacts.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 200}
+        entity_id: {type: string}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [clients, total, next_cursor]
+      properties:
+        clients: {type: array, items: {$ref: "#/$defs/client"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_client
+    access: read
+    description: One client by id, with its billing contacts and the language each one reads.
+    input: {type: object, additionalProperties: false, required: [client_id], properties: {client_id: {type: string}}}
+    output: {type: object, required: [client], properties: {client: {$ref: "#/$defs/client"}}}
+
+  - name: list_projects
+    access: read
+    description: Projects (engagements), by id.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        client_id: {type: string}
+        entity_id: {type: string}
+        include_closed: {type: boolean}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [projects, total, next_cursor]
+      properties:
+        projects: {type: array, items: {$ref: "#/$defs/project"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_project
+    access: read
+    description: One project by id.
+    input: {type: object, additionalProperties: false, required: [project_id], properties: {project_id: {type: string}}}
+    output: {type: object, required: [project], properties: {project: {$ref: "#/$defs/project"}}}
+
+  - name: list_orders
+    access: read
+    description: >-
+      Client orders (purchase orders received), each with its amount, what was already invoiced on it and what
+      remains, computed by the server. `open_only` leaves out the closed ones.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        client_id: {type: string}
+        project_id: {type: string}
+        entity_id: {type: string}
+        open_only: {type: boolean}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [orders, total, next_cursor]
+      properties:
+        orders: {type: array, items: {$ref: "#/$defs/order"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_order
+    access: read
+    description: One order by id, with what remains on it.
+    input: {type: object, additionalProperties: false, required: [order_id], properties: {order_id: {type: string}}}
+    output: {type: object, required: [order], properties: {order: {$ref: "#/$defs/order"}}}
+
+  - name: list_timesheets
+    access: read
+    description: >-
+      Timesheets of a period, each with its state (draft, submitted, validated, rejected) and its lines. A person
+      expected to report who has no timesheet for the period is in `missing_person_ids`.
+    input:
+      type: object
+      additionalProperties: false
+      required: [period]
+      properties:
+        period: {$ref: "#/$defs/period"}
+        person_id: {type: string}
+        project_id: {type: string}
+        entity_id: {type: string}
+        state: {$ref: "#/$defs/timesheet_state"}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [period, timesheets, missing_person_ids, total, next_cursor]
+      properties:
+        period: {$ref: "#/$defs/period"}
+        timesheets: {type: array, items: {$ref: "#/$defs/timesheet"}}
+        missing_person_ids: {type: array, items: {type: string}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_timesheet
+    access: read
+    description: One timesheet by id, with its lines.
+    input: {type: object, additionalProperties: false, required: [timesheet_id], properties: {timesheet_id: {type: string}}}
+    output: {type: object, required: [timesheet], properties: {timesheet: {$ref: "#/$defs/timesheet"}}}
+
+  - name: list_deliveries
+    access: read
+    description: >-
+      Deliveries: a person placed on a project under an order, for dates, at a daily rate. `active_in` keeps those
+      that overlap the period. Whether the order needs a proof of delivery is on the order.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        active_in: {$ref: "#/$defs/period"}
+        project_id: {type: string}
+        order_id: {type: string}
+        person_id: {type: string}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [deliveries, total, next_cursor]
+      properties:
+        deliveries: {type: array, items: {$ref: "#/$defs/delivery"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: list_invoices
+    access: read
+    description: Client invoices, latest issue date first (drafts last), without their lines.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        client_id: {type: string}
+        order_id: {type: string}
+        entity_id: {type: string}
+        state: {$ref: "#/$defs/invoice_state"}
+        issued_from: {type: string, format: date}
+        issued_to: {type: string, format: date}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [invoices, total, next_cursor]
+      properties:
+        invoices: {type: array, items: {$ref: "#/$defs/invoice"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_invoice
+    access: read
+    description: One invoice by id, with its lines.
+    input: {type: object, additionalProperties: false, required: [invoice_id], properties: {invoice_id: {type: string}}}
+    output: {type: object, required: [invoice], properties: {invoice: {$ref: "#/$defs/invoice"}}}
+
+  - name: list_absences
+    access: read
+    description: >-
+      Absences that overlap a period: kind, dates, days and state. Never a reason beyond the kind: a sick leave
+      is `sick_leave` and nothing else.
+    input:
+      type: object
+      additionalProperties: false
+      required: [period]
+      properties:
+        period: {$ref: "#/$defs/period"}
+        person_id: {type: string}
+        entity_id: {type: string}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [absences, total, next_cursor]
+      properties:
+        absences: {type: array, items: {$ref: "#/$defs/absence"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: list_expense_lines
+    access: read
+    description: >-
+      Expense lines of a period, one per receipt, each with its report, category, amounts, whether it can be
+      rebilled to a client and whether a receipt is attached.
+    input:
+      type: object
+      additionalProperties: false
+      required: [period]
+      properties:
+        period: {$ref: "#/$defs/period"}
+        person_id: {type: string}
+        report_id: {type: string}
+        entity_id: {type: string}
+        state: {$ref: "#/$defs/expense_state"}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [lines, total, next_cursor]
+      properties:
+        lines: {type: array, items: {$ref: "#/$defs/expense_line"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: create_invoice_draft
+    access: write
+    human_approval: true     # a floor: an implementation may raise it, never lower it
+    platform_arguments: [action_key]
+    description: >-
+      Creates a DRAFT client invoice on an order; nothing is issued or sent. The server computes every total and
+      refuses a draft beyond what remains on the order (`conflict`). Compensated by `delete_invoice_draft`.
+    input:
+      type: object
+      additionalProperties: false
+      required: [order_id, lines]
+      properties:
+        order_id: {type: string}
+        period: {$ref: "#/$defs/period"}
+        issue_date: {type: string, format: date}
+        note: {type: string, maxLength: 2000}
+        lines:
+          type: array
+          items: {$ref: "#/$defs/invoice_line_input"}
+    output:
+      type: object
+      required: [invoice_id, state, created, invoice]
+      properties:
+        invoice_id: {type: string}
+        state: {const: draft}
+        created: {type: boolean, description: False when the same governed action already created it.}
+        invoice: {$ref: "#/$defs/invoice"}
+
+  - name: delete_invoice_draft
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: Deletes a draft invoice. An invoice that is not a draft is `conflict`, never touched.
+    input:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, reason]
+      properties:
+        invoice_id: {type: string}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    output:
+      type: object
+      required: [invoice_id, deleted]
+      properties:
+        invoice_id: {type: string}
+        deleted: {type: boolean, description: False when it was already gone.}
+
+  - name: validate_expense_report
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: >-
+      Validates a submitted expense report (the person's expenses of a period). Validating is not paying:
+      reimbursement stays a human process. A report that is not `submitted` is `conflict`.
+    input:
+      type: object
+      additionalProperties: false
+      required: [report_id]
+      properties:
+        report_id: {type: string}
+        note: {type: string, maxLength: 2000}
+    output:
+      type: object
+      required: [report_id, state, previous_state, validated]
+      properties:
+        report_id: {type: string}
+        state: {$ref: "#/$defs/expense_state"}
+        previous_state: {$ref: "#/$defs/expense_state"}
+        validated: {type: boolean, description: False when it was already validated by this action.}
+
+$defs:
+  limit: {type: integer, minimum: 1, maximum: 100}
+  cursor: {type: string, maxLength: 512}
+  next_cursor: {type: [string, "null"]}
+  period: {type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$", description: "A calendar month, YYYY-MM."}
+  amount: {type: string, pattern: "^-?[0-9]+(\\.[0-9]+)?$", description: "A decimal amount as text, never a float."}
+  days: {type: string, pattern: "^[0-9]+(\\.[0-9]+)?$", description: "A number of days as text, halves allowed."}
+  language: {type: [string, "null"], maxLength: 35, description: "A BCP 47 tag (fr, en, nl-BE), null when unknown."}
+  person_kind: {enum: [employee, freelancer, other]}
+  timesheet_state: {enum: [draft, submitted, validated, rejected]}
+  invoice_state: {enum: [draft, issued, partially_paid, paid, cancelled]}
+  expense_state: {enum: [draft, submitted, validated, rejected, settled]}
+  absence_kind: {enum: [paid_leave, reduced_hours, sick_leave, unpaid_leave, parental_leave, other]}
+  provider:
+    type: object
+    required: [instance, provider, entities]
+    properties:
+      instance: {type: string, description: The name of this instance of the server (its connector name).}
+      provider: {type: string, description: The system behind it.}
+      entities:
+        type: array
+        items:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string}
+            name: {type: string}
+            country: {type: [string, "null"], description: ISO 3166-1 alpha-2.}
+            currency: {type: [string, "null"], description: ISO 4217.}
+  person:
+    type: object
+    required: [id, display_name, kind, active]
+    properties:
+      id: {type: string}
+      display_name: {type: string}
+      email: {type: [string, "null"]}
+      kind: {$ref: "#/$defs/person_kind"}
+      entity_id: {type: [string, "null"]}
+      manager_person_id: {type: [string, "null"]}
+      active: {type: boolean}
+      start_date: {type: [string, "null"]}
+      end_date: {type: [string, "null"]}
+  contact:
+    type: object
+    required: [id, name]
+    properties:
+      id: {type: string}
+      name: {type: string}
+      email: {type: [string, "null"]}
+      language: {$ref: "#/$defs/language"}
+      billing: {type: boolean, description: True for a contact invoices and reminders go to.}
+  client:
+    type: object
+    required: [id, name]
+    properties:
+      id: {type: string}
+      name: {type: string}
+      country: {type: [string, "null"]}
+      registration_number: {type: [string, "null"]}
+      vat_number: {type: [string, "null"]}
+      entity_id: {type: [string, "null"], description: Our entity that works with this client.}
+      contacts: {type: array, items: {$ref: "#/$defs/contact"}}
+  project:
+    type: object
+    required: [id, title, client_id, state]
+    properties:
+      id: {type: string}
+      reference: {type: [string, "null"]}
+      title: {type: string}
+      client_id: {type: string}
+      entity_id: {type: [string, "null"]}
+      manager_person_id: {type: [string, "null"], description: The person accountable for the project (a business manager).}
+      state: {enum: [open, closed]}
+      start_date: {type: [string, "null"]}
+      end_date: {type: [string, "null"]}
+  order:
+    type: object
+    required: [id, client_id, currency, amount, invoiced, remaining, state]
+    properties:
+      id: {type: string}
+      reference: {type: [string, "null"], description: "The client's own order number, to print on the invoice."}
+      title: {type: [string, "null"]}
+      client_id: {type: string}
+      project_id: {type: [string, "null"]}
+      entity_id: {type: [string, "null"]}
+      currency: {type: string}
+      amount: {$ref: "#/$defs/amount"}
+      invoiced: {$ref: "#/$defs/amount"}
+      remaining: {$ref: "#/$defs/amount"}
+      state: {enum: [open, closed]}
+      start_date: {type: [string, "null"]}
+      end_date: {type: [string, "null"]}
+      delivery_proof_required: {type: [boolean, "null"], description: "True when the client wants a signed proof of delivery before invoicing; null when the system does not say."}
+  timesheet_line:
+    type: object
+    required: [date, kind, days]
+    properties:
+      date: {type: string}
+      kind: {enum: [work, absence, internal]}
+      days: {$ref: "#/$defs/days"}
+      project_id: {type: [string, "null"]}
+      delivery_id: {type: [string, "null"]}
+  timesheet:
+    type: object
+    required: [id, person_id, period, state, worked_days, lines]
+    properties:
+      id: {type: string}
+      person_id: {type: string}
+      period: {$ref: "#/$defs/period"}
+      state: {$ref: "#/$defs/timesheet_state"}
+      worked_days: {$ref: "#/$defs/days"}
+      submitted_at: {type: [string, "null"]}
+      validated_at: {type: [string, "null"]}
+      lines: {type: array, items: {$ref: "#/$defs/timesheet_line"}}
+  delivery:
+    type: object
+    required: [id, person_id, project_id, start_date, currency, daily_rate]
+    properties:
+      id: {type: string}
+      person_id: {type: string}
+      project_id: {type: string}
+      order_id: {type: [string, "null"]}
+      start_date: {type: string}
+      end_date: {type: [string, "null"]}
+      currency: {type: string}
+      daily_rate: {$ref: "#/$defs/amount"}
+      daily_cost: {type: [string, "null"], description: "What a subcontracted person's day costs us, for a freelancer only; always null for an employee."}
+  invoice_line:
+    type: object
+    required: [description, quantity, unit_price, amount]
+    properties:
+      description: {type: string}
+      quantity: {type: string}
+      unit_price: {$ref: "#/$defs/amount"}
+      amount: {$ref: "#/$defs/amount"}
+      delivery_id: {type: [string, "null"]}
+  invoice_line_input:
+    type: object
+    additionalProperties: false
+    required: [description, quantity, unit_price]
+    properties:
+      description: {type: string, minLength: 1, maxLength: 500}
+      quantity: {type: string, pattern: "^[0-9]+(\\.[0-9]{1,2})?$"}
+      unit_price: {type: string, pattern: "^[0-9]+(\\.[0-9]{1,2})?$"}
+      delivery_id: {type: string}
+  invoice:
+    type: object
+    required: [id, client_id, state, currency, amount, tax_amount, amount_incl_tax]
+    properties:
+      id: {type: string}
+      number: {type: [string, "null"], description: Null for a draft.}
+      client_id: {type: string}
+      order_id: {type: [string, "null"]}
+      entity_id: {type: [string, "null"]}
+      state: {$ref: "#/$defs/invoice_state"}
+      period: {type: [string, "null"]}
+      issue_date: {type: [string, "null"]}
+      due_date: {type: [string, "null"]}
+      currency: {type: string}
+      amount: {$ref: "#/$defs/amount"}
+      tax_amount: {$ref: "#/$defs/amount"}
+      amount_incl_tax: {$ref: "#/$defs/amount"}
+      lines: {type: array, items: {$ref: "#/$defs/invoice_line"}}
+  absence:
+    type: object
+    required: [id, person_id, kind, start_date, end_date, days, state]
+    properties:
+      id: {type: string}
+      person_id: {type: string}
+      kind: {$ref: "#/$defs/absence_kind"}
+      start_date: {type: string}
+      end_date: {type: string}
+      days: {$ref: "#/$defs/days"}
+      state: {enum: [requested, validated, rejected, cancelled]}
+  expense_line:
+    type: object
+    required: [id, report_id, person_id, date, category, currency, amount_incl_tax, tax_amount, rebillable, receipt_attached, state]
+    properties:
+      id: {type: string}
+      report_id: {type: string}
+      person_id: {type: string}
+      date: {type: string}
+      category: {type: string}
+      description: {type: [string, "null"]}
+      merchant: {type: [string, "null"]}
+      currency: {type: string}
+      amount_incl_tax: {$ref: "#/$defs/amount"}
+      tax_amount: {$ref: "#/$defs/amount"}
+      rebillable: {type: boolean, description: True when the expense can be rebilled to a client.}
+      project_id: {type: [string, "null"]}
+      client_id: {type: [string, "null"]}
+      receipt_attached: {type: boolean}
+      state: {$ref: "#/$defs/expense_state"}

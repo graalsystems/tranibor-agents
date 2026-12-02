@@ -10,7 +10,8 @@ profile plugin, and that both are installed. So:
   other YAML): `title`, `sidebar_label` (the group's name), `description`, `profile` (the profile it presents)
   and `provider_labels` (`<provider plugin>: <name>; ...`, the sidebar name of each provider page). The site
   derives which providers belong to the group from the servers' `implements`, never from this page; the labels
-  only name them, so every implementation has one and none is invented;
+  only name them, so every implementation has one and none is invented (a profile no server implements yet
+  says `provider_labels: ""`);
 - its links are absolute (`https://`): the page is read on the site, where a path of this repository means
   nothing;
 - the procedure of every server that implements a plugin's profile opens, in "Before you start", by saying it is
@@ -90,7 +91,14 @@ def test_there_are_profile_plugins() -> None:
 def test_a_profile_plugin_has_its_overview_page(plugin: Path) -> None:
     assert (plugin / "docs" / "overview.md").is_file(), f"{plugin.name}: docs/overview.md is missing"
     front, body = overview(plugin)
-    missing = [key for key in REQUIRED if not front.get(key)]
+    # A profile that no server implements yet has no provider to name: its `provider_labels` is present and
+    # empty (the next test holds the labels to the implementations); every other key has a value.
+    providerless = not implementations().get(front.get("profile", ""))
+    missing = [
+        key
+        for key in REQUIRED
+        if key not in front or (not front[key] and not (providerless and key == "provider_labels"))
+    ]
     assert not missing, f"{plugin.name}/docs/overview.md: front matter without {missing}"
     assert front["profile"] in profile_ids(plugin), f"{plugin.name}: `profile` is not a profile it declares"
     relative = [target for target in LINK.findall(body) if not target.startswith("https://")]

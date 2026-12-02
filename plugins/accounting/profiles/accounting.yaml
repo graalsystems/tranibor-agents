@@ -1,0 +1,276 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `accounting` profile, version 1 (ADR 0224 of the core): what an MCP server must serve to be "an accounting
+# system" for the agents that chase unpaid invoices, check supplier invoices and keep the supplier list, whoever
+# keeps the books. A provider's server declares `implements: [accounting/accounting@1]` and serves every tool
+# below, with at least this governance.
+#
+# The contract in prose (rules, errors, what is left out and why) is PROFILE.md, beside this file;
+# tests/test_profile.py fails when the two drift.
+#
+# Version 1 READS ONLY. No tool pays, transfers, settles, approves for payment, reconciles or changes a bank
+# detail, and no tool takes or returns one: a bank detail found in a text the system returns (a transaction's
+# label) is masked by the server before it answers.
+#
+# Amounts are TEXT with a decimal point (never a float); a transaction says its `direction`. Dates
+# are YYYY-MM-DD. Ids are opaque. Listings are paged: `limit` (1-100) and `cursor`.
+name: accounting
+version: 1
+description: >-
+  Customer invoices and what remains due on them, payments received, bank transactions not yet matched, supplier
+  invoices and suppliers, read from whatever accounting system keeps the books. Nothing is paid or written.
+tools:
+  - name: get_provider
+    access: read
+    description: >-
+      Which system and which companies (sets of books) this instance serves. An agent reads it on every instance of
+      the profile first: one instance often keeps the books of one company only.
+    input: {type: object, additionalProperties: false, properties: {}}
+    output: {$ref: "#/$defs/provider"}
+
+  - name: list_customer_invoices
+    access: read
+    description: >-
+      Customer invoices and credit notes, earliest due date first. `unpaid_only` keeps those with something still
+      due; `overdue_on` keeps those due strictly before that day and still unpaid.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        company_id: {type: string}
+        customer_name: {type: string, maxLength: 200, description: "Substring, case-insensitive."}
+        status: {$ref: "#/$defs/customer_invoice_status"}
+        issued_from: {type: string, format: date}
+        issued_to: {type: string, format: date}
+        unpaid_only: {type: boolean}
+        overdue_on: {type: string, format: date}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [invoices, total, next_cursor]
+      properties:
+        invoices: {type: array, items: {$ref: "#/$defs/customer_invoice"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_customer_invoice
+    access: read
+    description: One customer invoice by id, with its lines and the payments matched to it.
+    input: {type: object, additionalProperties: false, required: [invoice_id], properties: {invoice_id: {type: string}}}
+    output:
+      type: object
+      required: [invoice, payments]
+      properties:
+        invoice: {$ref: "#/$defs/customer_invoice"}
+        payments: {type: array, items: {$ref: "#/$defs/payment"}}
+
+  - name: list_payments_received
+    access: read
+    description: Money received from customers between two dates, latest first, each with the invoices it settles.
+    input:
+      type: object
+      additionalProperties: false
+      required: [received_from, received_to]
+      properties:
+        received_from: {type: string, format: date}
+        received_to: {type: string, format: date}
+        company_id: {type: string}
+        customer_name: {type: string, maxLength: 200}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [payments, total, next_cursor]
+      properties:
+        payments: {type: array, items: {$ref: "#/$defs/payment"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: list_unreconciled_transactions
+    access: read
+    description: >-
+      Bank transactions between two dates that are not matched to any invoice or entry, latest first. Labels are
+      third-party text with any bank detail masked; no account number is ever returned.
+    input:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        company_id: {type: string}
+        direction: {enum: [in, out]}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [transactions, total, next_cursor]
+      properties:
+        transactions: {type: array, items: {$ref: "#/$defs/transaction"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: list_supplier_invoices
+    access: read
+    description: Supplier invoices, earliest due date first. `unpaid_only` keeps those with something still due.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        company_id: {type: string}
+        supplier_id: {type: string}
+        status: {$ref: "#/$defs/supplier_invoice_status"}
+        issued_from: {type: string, format: date}
+        issued_to: {type: string, format: date}
+        unpaid_only: {type: boolean}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [invoices, total, next_cursor]
+      properties:
+        invoices: {type: array, items: {$ref: "#/$defs/supplier_invoice"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_supplier_invoice
+    access: read
+    description: One supplier invoice by id, with its lines.
+    input: {type: object, additionalProperties: false, required: [invoice_id], properties: {invoice_id: {type: string}}}
+    output: {type: object, required: [invoice], properties: {invoice: {$ref: "#/$defs/supplier_invoice"}}}
+
+  - name: list_suppliers
+    access: read
+    description: Suppliers, by name then id, with their contact e-mail addresses and never a bank detail.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        company_id: {type: string}
+        name: {type: string, maxLength: 200, description: "Substring, case-insensitive."}
+        registration_number: {type: string, maxLength: 64, description: "Exact; spaces, dots and dashes ignored."}
+        include_archived: {type: boolean}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [suppliers, total, next_cursor]
+      properties:
+        suppliers: {type: array, items: {$ref: "#/$defs/supplier"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_supplier
+    access: read
+    description: One supplier by id.
+    input: {type: object, additionalProperties: false, required: [supplier_id], properties: {supplier_id: {type: string}}}
+    output: {type: object, required: [supplier], properties: {supplier: {$ref: "#/$defs/supplier"}}}
+
+$defs:
+  limit: {type: integer, minimum: 1, maximum: 100}
+  cursor: {type: string, maxLength: 512}
+  next_cursor: {type: [string, "null"]}
+  amount: {type: string, pattern: "^-?[0-9]+(\\.[0-9]+)?$", description: "A decimal amount as text, never a float."}
+  customer_invoice_status: {enum: [draft, issued, partially_paid, paid, cancelled]}
+  supplier_invoice_status: {enum: [received, approved, partially_paid, paid, cancelled]}
+  provider:
+    type: object
+    required: [instance, provider, companies]
+    properties:
+      instance: {type: string, description: The name of this instance of the server (its connector name).}
+      provider: {type: string, description: The system behind it.}
+      companies:
+        type: array
+        items:
+          type: object
+          required: [id, name, currency]
+          properties:
+            id: {type: string}
+            name: {type: string}
+            country: {type: [string, "null"], description: ISO 3166-1 alpha-2.}
+            currency: {type: string, description: The currency of the books (ISO 4217).}
+  invoice_line:
+    type: object
+    required: [description, amount]
+    properties:
+      description: {type: string}
+      quantity: {type: [string, "null"]}
+      unit_price: {type: [string, "null"]}
+      amount: {$ref: "#/$defs/amount"}
+      tax_amount: {type: [string, "null"]}
+  customer_invoice:
+    type: object
+    required: [id, company_id, customer_name, status, is_credit_note, currency, amount, tax_amount, amount_incl_tax, remaining_due]
+    properties:
+      id: {type: string}
+      number: {type: [string, "null"]}
+      company_id: {type: string}
+      customer_id: {type: [string, "null"]}
+      customer_name: {type: string}
+      status: {$ref: "#/$defs/customer_invoice_status"}
+      is_credit_note: {type: boolean}
+      issue_date: {type: [string, "null"]}
+      due_date: {type: [string, "null"]}
+      currency: {type: string}
+      amount: {$ref: "#/$defs/amount"}
+      tax_amount: {$ref: "#/$defs/amount"}
+      amount_incl_tax: {$ref: "#/$defs/amount"}
+      remaining_due: {$ref: "#/$defs/amount"}
+      external_reference: {type: [string, "null"], description: "The number another system gave the invoice (a time-and-billing system's), to match the two."}
+      lines: {type: array, items: {$ref: "#/$defs/invoice_line"}}
+  payment:
+    type: object
+    required: [id, date, amount, currency, invoice_ids]
+    properties:
+      id: {type: string}
+      date: {type: string}
+      amount: {$ref: "#/$defs/amount"}
+      currency: {type: string}
+      company_id: {type: [string, "null"]}
+      customer_name: {type: [string, "null"]}
+      invoice_ids: {type: array, items: {type: string}}
+      label: {type: [string, "null"]}
+  transaction:
+    type: object
+    required: [id, date, direction, amount, currency, label]
+    properties:
+      id: {type: string}
+      date: {type: string}
+      direction: {enum: [in, out]}
+      amount: {$ref: "#/$defs/amount"}
+      currency: {type: string}
+      company_id: {type: [string, "null"]}
+      label: {type: string, description: "Third-party text, any bank detail masked."}
+      counterparty_name: {type: [string, "null"]}
+  supplier_invoice:
+    type: object
+    required: [id, company_id, supplier_name, status, currency, amount, tax_amount, amount_incl_tax, remaining_due, has_document]
+    properties:
+      id: {type: string}
+      number: {type: [string, "null"], description: The supplier's own invoice number.}
+      company_id: {type: string}
+      supplier_id: {type: [string, "null"]}
+      supplier_name: {type: string}
+      status: {$ref: "#/$defs/supplier_invoice_status"}
+      is_credit_note: {type: boolean}
+      issue_date: {type: [string, "null"]}
+      due_date: {type: [string, "null"]}
+      currency: {type: string}
+      amount: {$ref: "#/$defs/amount"}
+      tax_amount: {$ref: "#/$defs/amount"}
+      amount_incl_tax: {$ref: "#/$defs/amount"}
+      remaining_due: {$ref: "#/$defs/amount"}
+      label: {type: [string, "null"]}
+      has_document: {type: boolean, description: True when the invoice's file (the PDF) is in the system.}
+      lines: {type: array, items: {$ref: "#/$defs/invoice_line"}}
+  supplier:
+    type: object
+    required: [id, name, status]
+    properties:
+      id: {type: string}
+      name: {type: string}
+      registration_number: {type: [string, "null"]}
+      vat_number: {type: [string, "null"]}
+      country: {type: [string, "null"]}
+      emails: {type: array, items: {type: string}}
+      status: {enum: [active, archived]}

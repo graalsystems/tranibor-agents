@@ -44,7 +44,7 @@ ships two (E3 and C1 of the tool-script matrix).
 
 ### Domain profiles and their providers
 
-An IT domain is split in two (ADR 0224 in the Tranibor repository). A **profile plugin** declares the
+A domain (IT or back office) is split in two (ADR 0224 in the Tranibor repository). A **profile plugin** declares the
 domain's contract, a *profile* (`profiles/<domain>.yaml`: the tools, their access and their governance
 floor), and carries the generic agents, skills, templates, evals and a conformance suite. A **provider
 plugin** runs one MCP server that implements the profile for one product; the installer proves it does
@@ -64,6 +64,9 @@ its providers' setup pages.
 | [`backup`](plugins/backup) | `backup-verifier`: every schedule has a recent good backup, locations are available; a restore test into an allowed target, under approval | [`backup-velero`](plugins/backup-velero) |
 | [`certificates`](plugins/certificates) | `cert-watch` (read-only): what expires or is broken soon, and names issued that no inventory knows | [`certificates-probe`](plugins/certificates-probe), [`certificates-cert-manager`](plugins/certificates-cert-manager), [`certificates-ct`](plugins/certificates-ct) |
 | [`vulnerability`](plugins/vulnerability) | `vuln-triager`, `risk-assessor`, `remediation-planner`, `remediation-applier`, `vuln-verifier` and `posture-reporter`: a periodic posture, each finding triaged, scored deterministically, planned and fixed as code under a person's approval (or a runbook a person runs, or an exception its owner approves), proven gone by the detector's measure; three profiles (`inventory`, `exposure`, `advisories`), all read-only | [`vuln-advisories`](plugins/vuln-advisories) (advisories and the risk score) |
+| [`time-billing`](plugins/time-billing) | none yet: the profile (people, clients, projects, orders and what remains, timesheets, deliveries, invoices, absences, expense lines; draft invoices and expense-report validation under approval) | none yet |
+| [`accounting`](plugins/accounting) | none yet: the profile (customer invoices, payments received, unmatched bank transactions, supplier invoices, suppliers), read only | none yet |
+| [`hr-admin`](plugins/hr-admin) | none yet: the profile (employees, leaves and balances, arrivals and departures), read only and minimised | none yet |
 
 `software-delivery`, `netops`, `authoring` and `mcp-clients` are the core's built-in agent catalogue, moved here unchanged; see
 [MIGRATION-FROM-CORE.md](MIGRATION-FROM-CORE.md).

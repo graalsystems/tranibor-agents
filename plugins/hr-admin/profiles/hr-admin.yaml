@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `hr-admin` profile, version 1 (ADR 0224 of the core): what an MCP server must serve to be "an HR
+# administration system" (an HRIS: employees, leaves and their balances, arrivals and departures) for the agents
+# that prepare payroll inputs and the arrival and departure checklists, whoever sells it. A provider's server
+# declares `implements: [hr-admin/hr-admin@1]` and serves every tool below, with at least this governance.
+#
+# The contract in prose (rules, minimised data, what is left out and why) is PROFILE.md, beside this file;
+# tests/test_profile.py fails when the two drift.
+#
+# Version 1 READS ONLY, and serves the least that payroll preparation needs: no pay, no salary, no bank detail,
+# no national identification number, no birth date, no home address, no medical reason (a sick leave is the
+# kind `sick_leave` and its dates, nothing else).
+#
+# Dates are YYYY-MM-DD; a period is YYYY-MM; days are text with a decimal point. Ids are opaque. Listings are
+# paged: `limit` (1-100) and `cursor`.
+name: hr-admin
+version: 1
+description: >-
+  Employees, leaves and leave balances, arrivals and departures, read from whatever HR administration system
+  holds them, minimised: no pay, no bank detail, no identification number, no medical reason.
+tools:
+  - name: get_provider
+    access: read
+    description: >-
+      Which system and which legal entities this instance serves. An agent reads it on every instance of the
+      profile first, to pick the one that serves the entity it is asked about.
+    input: {type: object, additionalProperties: false, properties: {}}
+    output: {$ref: "#/$defs/provider"}
+
+  - name: list_employees
+    access: read
+    description: Employees, by name then id; those who left only when asked.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 200, description: "Substring of the display name, case-insensitive."}
+        entity_id: {type: string}
+        department: {type: string, maxLength: 200}
+        include_departed: {type: boolean}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [employees, total, next_cursor]
+      properties:
+        employees: {type: array, items: {$ref: "#/$defs/employee"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: get_employee
+    access: read
+    description: One employee by id.
+    input: {type: object, additionalProperties: false, required: [employee_id], properties: {employee_id: {type: string}}}
+    output: {type: object, required: [employee], properties: {employee: {$ref: "#/$defs/employee"}}}
+
+  - name: list_leaves
+    access: read
+    description: >-
+      Leaves that overlap a period, by start date: kind, dates and half days, days counted by the system, state.
+      Never a reason beyond the kind.
+    input:
+      type: object
+      additionalProperties: false
+      required: [period]
+      properties:
+        period: {$ref: "#/$defs/period"}
+        employee_id: {type: string}
+        entity_id: {type: string}
+        kind: {$ref: "#/$defs/leave_kind"}
+        state: {$ref: "#/$defs/leave_state"}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [leaves, total, next_cursor]
+      properties:
+        leaves: {type: array, items: {$ref: "#/$defs/leave"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: list_leave_balances
+    access: read
+    description: What each employee has left of each kind of leave on a day, as the system counts it.
+    input:
+      type: object
+      additionalProperties: false
+      required: [as_of]
+      properties:
+        as_of: {type: string, format: date}
+        employee_id: {type: string}
+        entity_id: {type: string}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [as_of, balances, total, next_cursor]
+      properties:
+        as_of: {type: string}
+        balances: {type: array, items: {$ref: "#/$defs/balance"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+  - name: list_movements
+    access: read
+    description: >-
+      Arrivals and departures dated between two days (both included), by date: who, which entity, which team,
+      which role. Planned ones are included.
+    input:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        entity_id: {type: string}
+        kind: {enum: [arrival, departure]}
+        limit: {$ref: "#/$defs/limit"}
+        cursor: {$ref: "#/$defs/cursor"}
+    output:
+      type: object
+      required: [movements, total, next_cursor]
+      properties:
+        movements: {type: array, items: {$ref: "#/$defs/movement"}}
+        total: {type: integer}
+        next_cursor: {$ref: "#/$defs/next_cursor"}
+
+$defs:
+  limit: {type: integer, minimum: 1, maximum: 100}
+  cursor: {type: string, maxLength: 512}
+  next_cursor: {type: [string, "null"]}
+  period: {type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$", description: "A calendar month, YYYY-MM."}
+  days: {type: string, pattern: "^-?[0-9]+(\\.[0-9]+)?$", description: "A number of days as text; a balance may be negative."}
+  leave_kind: {enum: [paid_leave, reduced_hours, sick_leave, unpaid_leave, parental_leave, other]}
+  leave_state: {enum: [requested, approved, refused, cancelled]}
+  provider:
+    type: object
+    required: [instance, provider, entities]
+    properties:
+      instance: {type: string, description: The name of this instance of the server (its connector name).}
+      provider: {type: string, description: The system behind it.}
+      entities:
+        type: array
+        items:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string}
+            name: {type: string}
+            country: {type: [string, "null"], description: ISO 3166-1 alpha-2.}
+  employee:
+    type: object
+    required: [id, display_name, status]
+    properties:
+      id: {type: string}
+      display_name: {type: string}
+      email: {type: [string, "null"], description: The work address only.}
+      entity_id: {type: [string, "null"]}
+      department: {type: [string, "null"]}
+      job_title: {type: [string, "null"]}
+      manager_employee_id: {type: [string, "null"]}
+      start_date: {type: [string, "null"]}
+      end_date: {type: [string, "null"]}
+      status: {enum: [upcoming, active, departed]}
+  leave:
+    type: object
+    required: [id, employee_id, kind, start_date, end_date, days, state]
+    properties:
+      id: {type: string}
+      employee_id: {type: string}
+      kind: {$ref: "#/$defs/leave_kind"}
+      start_date: {type: string}
+      starts_afternoon: {type: boolean, description: True when the first day is taken from noon.}
+      end_date: {type: string}
+      ends_morning: {type: boolean, description: True when the last day is taken until noon.}
+      days: {$ref: "#/$defs/days"}
+      state: {$ref: "#/$defs/leave_state"}
+  balance:
+    type: object
+    required: [employee_id, kind, balance_days]
+    properties:
+      employee_id: {type: string}
+      kind: {$ref: "#/$defs/leave_kind"}
+      balance_days: {$ref: "#/$defs/days"}
+      accrual_period: {type: [string, "null"], description: "The system's own name for the reference period, as it says it."}
+  movement:
+    type: object
+    required: [employee_id, kind, date]
+    properties:
+      employee_id: {type: string}
+      display_name: {type: [string, "null"]}
+      kind: {enum: [arrival, departure]}
+      date: {type: string}
+      entity_id: {type: [string, "null"]}
+      department: {type: [string, "null"]}
+      job_title: {type: [string, "null"]}
+      manager_employee_id: {type: [string, "null"]}

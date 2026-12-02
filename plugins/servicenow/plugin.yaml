@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: servicenow
-  version: 0.2.23
+  version: 0.2.24
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -21,15 +21,19 @@ metadata:
   # (its `template.schema.json` `defaults` is closed; graalsystems/tranibor#2200).
   # 0.2.23: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
-  core: ">=0.30.0,<1.0.0"
+  # 0.2.24: the template `itsm-incident-triage-builtin` runs on the core's ServiceNow tracker (core ADR 0228)
+  # and writes back through the core effect `tracker.update` (core ADR 0232, graalsystems/tranibor#2449),
+  # which a core before 0.30.2 does not declare (its action would be refused as an unknown effect). The
+  # template `itsm-incident-triage` says `apiVersion: tranibor/v1`, which that core's template conformance requires.
+  core: ">=0.30.2,<1.0.0"
 requires:
   plugins: []
   connectors: {}
 contents:
-  agents: [agents/itsm-triager.yaml]
+  agents: [agents/itsm-triager.yaml, agents/itsm-triager-builtin.yaml]
   skills: [skills/servicenow-triage]
-  templates: [templates/itsm-incident-triage]
-  evals: [evals/itsm-triager.yaml]
+  templates: [templates/itsm-incident-triage, templates/itsm-incident-triage-builtin]
+  evals: [evals/itsm-triager.yaml, evals/itsm-triager-builtin.yaml]
   procedures: ["procedures/*.md"]
   servers: [servers/servicenow.yaml]
   # Cases of the core's eval matrix (its agent-case format), named `plugin:servicenow/<file stem>`: the

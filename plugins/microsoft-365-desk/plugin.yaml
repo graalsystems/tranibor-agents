@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365-desk
-  version: 0.1.4
+  version: 0.1.5
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,6 +19,8 @@ metadata:
   # field, and without the header no Teams delivery could be verified.
   # 0.1.4: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
+  # 0.1.5: the template `access-requests-m365` says `apiVersion: tranibor/v1`, which the core's template
+  # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

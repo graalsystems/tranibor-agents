@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: procurement
-  version: 0.3.1
+  version: 0.3.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -22,6 +22,8 @@ metadata:
   # (core ADR 0201). Correct it to that release's actual version when this plugin is published.
   # 0.3.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
+  # 0.3.2: the template `procurement-sourcing` says `apiVersion: tranibor/v1`, which the core's template
+  # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

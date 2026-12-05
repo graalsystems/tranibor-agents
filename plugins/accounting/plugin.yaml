@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `accounting` plugin (ADR 0224, back-office plan lot C0): the `accounting/accounting@1` profile, version 0 of the contract any
+# accounting server must serve. It brings no server, agent or template yet: a provider plugin brings a server that
+# `implements: [accounting/accounting@1]`, and the agents that use the profile come with the workflows that need them.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: accounting
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of a company's books, read only: customer invoices, receipts, unreconciled bank movements, supplier invoices and suppliers. It has no payment operation and no bank detail. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/accounting.yaml]

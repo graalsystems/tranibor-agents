@@ -12,7 +12,7 @@ One HTTP server on localhost, standard library only, with two doors:
 
 A scene says what the platform does (`Scene`):
 
-- `success`: the run is queued, then running for a few polls, then `succeeded`, with a report and files.
+- `success`: the run is queued, then running for a few polls, then `complete` (the platform's word), with a report and files.
 - `failure`: the same, then `failed`, with a log that ends in an out-of-memory kill.
 - `approval_required`: `create_job` and `run_job` are writes the platform HOLDS: it answers
   `status: pending_approval` with an `approval_id` and runs nothing, until the same call comes back with that id
@@ -68,8 +68,9 @@ class Scene:
     polls_until_done: int = 3
     #: The run never ends (a stuck run): `get_run` answers `running` for ever.
     stuck: bool = False
-    #: The terminal status the run reaches (`succeeded`, `failed`, `killed`, ...).
-    final: str = "succeeded"
+    #: The terminal status the run reaches. The platform's own words (RunStatuses.TERMINAL): `complete` for a run
+    #: that ended well (the proven `sas` run of the platform's dev is `complete`), `failed`, `killed`, ...
+    final: str = "complete"
     #: Writes answer `pending_approval` until replayed with the approval id.
     hold_writes: bool = False
     #: The next `n` broker calls answer HTTP 503 (a platform that blinks).

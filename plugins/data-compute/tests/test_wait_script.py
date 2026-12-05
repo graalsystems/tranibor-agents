@@ -127,7 +127,7 @@ def test_a_slow_run_is_polled_with_backoff_until_it_succeeds(tmp_path: Path) -> 
     assert (
         facts["polls"] == 13
         and facts["run_status"] == "succeeded"
-        and facts["platform_status"] == "succeeded"
+        and facts["platform_status"] == "complete"
     )
     assert facts["duration_s"] == 754.0, (
         "the run's own time, from the platform's timestamps"
@@ -137,6 +137,29 @@ def test_a_slow_run_is_polled_with_backoff_until_it_succeeds(tmp_path: Path) -> 
         "facts are plain values"
     )
     assert "run_0001_1" in written["summary"]
+
+
+@pytest.mark.parametrize("final", ["complete", "completed", "succeeded"])
+def test_every_word_the_platform_has_for_a_run_that_ended_well_is_succeeded(
+    tmp_path: Path, final: str
+) -> None:
+    """The platform's terminal statuses are `complete`, `completed`, `succeeded`, `failed`, `error`, `killed`,
+    `cancelled` (RunStatuses.TERMINAL): a run that is `complete` must end the wait, not time it out."""
+    with FakePlatform(Scene(final=final, polls_until_done=1)) as fake:
+        started(fake)
+        done = play(fake, tmp_path)
+    assert done.returncode == 0, done.stderr
+    written = job_json(tmp_path)
+    assert written["outputs"] == {"run_status": "succeeded"}
+    assert written["facts"]["platform_status"] == final
+
+
+def test_an_errored_run_is_failed(tmp_path: Path) -> None:
+    with FakePlatform(Scene(final="error", polls_until_done=1)) as fake:
+        started(fake)
+        done = play(fake, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert job_json(tmp_path)["outputs"] == {"run_status": "failed"}
 
 
 def test_a_failed_run_is_a_result_not_a_crash(tmp_path: Path) -> None:

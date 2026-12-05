@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: data-compute
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,6 +19,10 @@ metadata:
     report with the key figures and a link to the run (the data stays on the platform), and a person accepts it.
     A platform that asks for a human approval has run nothing: the work item says so and waits.
   homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.1.1: the wait step knows the platform's own terminal statuses (`complete`, `completed`, `error` besides
+  # `succeeded`, `failed`, `killed`, `cancelled`: RunStatuses.TERMINAL of the Lacydon backend). 0.1.0 read only
+  # `succeeded`, a word a Lacydon run never ends with (a finished run is `complete`), so it would have polled
+  # until its deadline and gone to a person.
   # core 0.30.2: the job step's `tools` (the connector operations a command may call with the run's token) are
   # in the core's models, not in `workflow.schema.json` (see README.md, "Known core limits").
   core: ">=0.30.2,<1.0.0"

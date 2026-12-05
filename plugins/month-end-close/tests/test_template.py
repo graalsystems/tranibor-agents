@@ -318,7 +318,8 @@ def test_the_agent_names_no_platform_and_the_plugin_no_former_name() -> None:
         if path.is_file() and path.suffix in {".yaml", ".md"}:
             text = path.read_text(encoding="utf-8").lower()
             assert "choregos" not in text, path
-            if "agents" in path.parts or "skills" in path.parts or "templates" in path.parts:
+            # The plugin's own folders, not the checkout's: CI clones this repository under `agents/`.
+            if path.relative_to(PLUGIN).parts[0] in {"agents", "skills", "templates"}:
                 assert "lacydon" not in text, path
 
 

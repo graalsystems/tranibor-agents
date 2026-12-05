@@ -119,6 +119,9 @@ actors:
         ws = env["TRANIBOR_WORKSPACE"]
         url = "%s/runs/%s/tools/%s" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], tool)
         head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        # The platform's terminal success is `complete` (a run it ends well is never `succeeded`); `succeeded` is kept
+        # for any platform that says it so. Played against a real platform on 2026-12-05: without `complete` the step
+        # polls a finished run until its deadline.
         DONE = {"complete": "succeeded", "completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "error": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
 
 

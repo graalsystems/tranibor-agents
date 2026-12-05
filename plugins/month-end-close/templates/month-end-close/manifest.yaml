@@ -3,7 +3,7 @@ apiVersion: tranibor/v1
 kind: Template
 metadata:
   name: month-end-close
-  version: 0.1.0
+  version: 0.1.1
   display: Month-end close · reconciliation and exceptions
   description: >-
     A work item per month. The data platform runs the reconciliation job; a job step waits for it and keeps the

@@ -27,8 +27,11 @@ once a person approved. So:
 ## 3. Submit once
 
 A computation is paid for each time it starts. Name the job after the work item so that a person finds it, create
-it once, run it once. A retry that cannot tell whether the job exists goes to a person; it does not create
-another.
+it once, run it once. Give `create_job` and `run_job` an `idempotency_key` built from the work item key
+(`tranibor-<key>-job`, `tranibor-<key>-run`) and `run_job` the work item key as `external_ref`: the same call again
+returns the same job and the same run (checked against a real platform), and the run carries the work item's
+reference. A retry that cannot tell whether the job exists replays the call with the same keys; it never changes
+a key to "try again".
 
 ## 4. The data stays where it is
 

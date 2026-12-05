@@ -3,7 +3,7 @@ apiVersion: tranibor/v1
 kind: Template
 metadata:
   name: compute-offload
-  version: 0.1.1
+  version: 0.1.2
   display: Data compute · long computation under a budget
   description: >-
     A request for a long computation becomes a work item. An agent sizes the run inside the budget and starts it

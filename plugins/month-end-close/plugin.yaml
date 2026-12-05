@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: month-end-close
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,6 +19,7 @@ metadata:
     it (reminder, then escalation to the close manager) with a draft explanation from an agent, and a person accepts
     the close once every exception has an answer. The platform computes; every decision is taken here, once.
   homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.1.1: the wait step carries the comment of `data-compute` 0.1.2 (byte-identical copy of its script).
   # core 0.30.2: the job step's `tools` and the `spawn` fan-out are in the core's models (see README.md, "Known core limits").
   core: ">=0.30.2,<1.0.0"
 requires:

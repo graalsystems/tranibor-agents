@@ -149,6 +149,9 @@ class Scene:
             return cls("failure", final="failed")
         if name == "approval_required":
             return cls("approval_required", hold_writes=True)
+        if name == "complete":
+            # What a real Lacydon answers for a run that ended well (measured 2026-12-05): `complete`.
+            return cls("complete", final="complete")
         if name == "slow":
             return cls("slow", polls_until_done=12)
         if name == "sas_unsupported":

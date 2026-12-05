@@ -11,7 +11,7 @@ child's, the decision on the close is the parent's last task. Direction is Trani
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `month-end-close` 0.1.0, core `>=0.30.2,<1.0.0`, `requires.org_connectors: {compute: mcp}` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `month-end-close` 0.1.1, core `>=0.30.2,<1.0.0`, `requires.org_connectors: {compute: mcp}` |
 | Agent | [`agents/exception-explainer.yaml`](agents/exception-explainer.yaml) | drafts the explanation and a proposed entry (text) for one exception; no tool |
 | Skill | [`skills/month-end-reconciliation`](skills/month-end-reconciliation/SKILL.md) | the four classes, a cause is a hypothesis, an entry is text |
 | Template | [`templates/month-end-close`](templates/month-end-close/README.md) | two workflows: `month-end-close` (the month) and `reconciliation-exception` (one exception) |

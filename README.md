@@ -41,6 +41,8 @@ ships two (E3 and C1 of the tool-script matrix).
 | [`authoring`](plugins/authoring) | The agents that draft an organisation's agents and distil its knowledge bases into skills |
 | [`mcp-clients`](plugins/mcp-clients) | The external MCP clients: ChatGPT, Claude (claude.ai, Code, Desktop), Copilot in VS Code, Cursor |
 | [`requests`](plugins/requests) | The agents of the core's `default-request` workflow, for requests from any trade with no repository: `brief-writer` writes the brief a person approves, `assistant` produces the deliverable a person accepts |
+| [`data-compute`](plugins/data-compute) | Offload a long computation (minutes to hours) to a data platform: the `compute-offload` template (an agent sizes the run inside the request's budget and submits it, a `job` step waits for it with no model, an agent writes the report with the key figures and a link to the run, a person accepts; a failed run is triaged), the agents `data-compute` and `data-compute-analyst`, the evals. Reaches the platform through an organisation MCP connector named `compute`; a held approval is reported as held, never as a run. It brings no server |
+| [`data-compute-lacydon`](plugins/data-compute-lacydon) | Lacydon, the open-source core of the graal Data Platform, as the `compute` connector of `data-compute`: the procedure for an OAuth client restricted to one project and the exact tools to open. It brings no server: Lacydon runs its own MCP server |
 
 ### Domain profiles and their providers
 

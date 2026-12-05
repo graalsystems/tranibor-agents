@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: compute-offload
+  version: 0.1.0
+  display: Data compute · long computation under a budget
+  description: >-
+    A request for a long computation becomes a work item. An agent sizes the run inside the budget and starts it
+    on the data platform; a job step waits for it with no model; an agent writes the report (key figures, a link
+    to the run, the data stays on the platform); a person accepts it. A run that fails is triaged and a person
+    decides whether to run it again. A platform that asks for an approval has run nothing, and the work item waits
+    for it.
+requires:
+  connectors: {}
+  # The organisation's MCP connector, by NAME: the agents' tools are `compute__<tool>`, and the wait job calls
+  # `compute__get_run`. The administrator opens only the tools README.md lists.
+  org_connectors:
+    compute: mcp
+defaults:
+  workflows: [./workflows/compute-offload.yaml]
+  default_workflow: compute-offload
+  policy: preset:solo
+  # The agents `data-compute` and `data-compute-analyst` and the skill `compute-offload` come with the plugin.
+inputs: []
+steps: []

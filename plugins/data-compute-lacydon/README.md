@@ -5,7 +5,7 @@ of the [`data-compute`](../data-compute/README.md) plugin: the procedure an admi
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `data-compute-lacydon` 0.1.0, requires `data-compute` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `data-compute-lacydon` 0.1.1, requires `data-compute` |
 | Procedure | [`procedures/connector.mcp.mcp.lacydon.md`](procedures/connector.mcp.mcp.lacydon.md) | `applies_to: {connector: mcp/mcp, preset: lacydon}`: the Application restricted to one project, its agent policy, the connector's fields, the tools to open |
 
 **No server, no agent, no template.** Lacydon runs its own MCP server (streamable HTTP, a bearer token from the tenant's
@@ -20,7 +20,7 @@ This plugin is why the split exists even without a profile: everything that does
 
 ```sh
 tranibor plugin validate plugins/data-compute-lacydon
-tranibor plugin pack plugins/data-compute-lacydon -o data-compute-lacydon-0.1.0.tar.gz   # same bytes every time
+tranibor plugin pack plugins/data-compute-lacydon -o data-compute-lacydon-0.1.1.tar.gz   # same bytes every time
 ```
 
 Not run against a live Lacydon or a live Keycloak: the procedure is written from Lacydon's documentation and tool

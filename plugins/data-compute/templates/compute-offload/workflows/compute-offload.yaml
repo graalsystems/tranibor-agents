@@ -59,6 +59,9 @@ actors:
         ws = env["TRANIBOR_WORKSPACE"]
         url = "%s/runs/%s/tools/%s" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], tool)
         head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        # The platform's terminal success is `complete` (a run it ends well is never `succeeded`); `succeeded` is kept
+        # for any platform that says it so. Played against a real platform on 2026-12-05: without `complete` the step
+        # polls a finished run until its deadline.
         DONE = {"complete": "succeeded", "completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "error": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
 
 
@@ -152,7 +155,10 @@ transitions:
     outputs: [compute_run, approval_pending]
     output_types: { compute_run: json }
     gates:
-      - outputs_present
+      # `approval_pending: false` is the normal answer and the gate counts a falsy output as missing: only the run
+      # record is required here; `output_schema` checks it and its `approval_pending` field.
+      - name: outputs_present
+        params: { keys: [compute_run] }
       - name: output_schema
         params:
           schemas:
@@ -205,7 +211,9 @@ transitions:
     inputs: [compute_run]
     outputs: [compute_run, approval_pending]
     output_types: { compute_run: json }
-    gates: [outputs_present]
+    gates:
+      - name: outputs_present
+        params: { keys: [compute_run] }
     on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
 
   - id: t-wait

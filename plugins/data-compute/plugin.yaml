@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: data-compute
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,6 +19,9 @@ metadata:
     report with the key figures and a link to the run (the data stays on the platform), and a person accepts it.
     A platform that asks for a human approval has run nothing: the work item says so and waits.
   homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.1.2: found by a first real run against Lacydon: `outputs_present` gates name `compute_run` (a falsy
+  # `approval_pending` no longer reads as a missing output), the submission carries an `idempotency_key` and the work
+  # item's key as `external_ref`, and the Lacydon procedure lists the set-up gaps of that run.
   # 0.1.1: the wait step knows the platform's own terminal statuses (`complete`, `completed`, `error` besides
   # `succeeded`, `failed`, `killed`, `cancelled`: RunStatuses.TERMINAL of the Lacydon backend). 0.1.0 read only
   # `succeeded`, a word a Lacydon run never ends with (a finished run is `complete`), so it would have polled

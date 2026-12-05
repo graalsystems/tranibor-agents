@@ -41,7 +41,10 @@ agent:
 
       ## Submit
       1. Name the job `tranibor-<work item key>` so that a person finds it, and give it the request in its
-         description. Call `create_job`, then `run_job` with the job id.
+         description. Call `create_job` with `idempotency_key` `tranibor-<work item key>-job`, then `run_job` with
+         the job id, `idempotency_key` `tranibor-<work item key>-run` and `external_ref` the work item key. The
+         keys make a replay (a retry, a second attempt of this step) return the same job and the same run instead
+         of a second one; `external_ref` is what a person searches the platform's runs and its audit log by.
       2. Both are writes. If either answers `status: pending_approval` (or `pending_approval: true`),
          **nothing ran**: that is not a success. Stop there and write the output with `approval_pending: true`,
          the platform's `approval_id` and `approval_url`, and the tool and the exact arguments you called, in

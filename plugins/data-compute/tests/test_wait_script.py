@@ -113,6 +113,21 @@ def test_the_script_is_an_argv_that_fits_and_ends_before_the_step() -> None:
     )
 
 
+def test_lacydons_own_word_for_a_run_that_ended_well_is_a_success(
+    tmp_path: Path,
+) -> None:
+    """A real Lacydon says `complete`, never `succeeded`: before the map knew it, the step polled a finished
+    run until its deadline (seen on 2026-12-05 against a real Lacydon, a run done after 60 s)."""
+    with FakePlatform(Scene.named("complete")) as fake:
+        started(fake)
+        done = play(fake, tmp_path)
+        assert done.returncode == 0, done.stderr
+    written = job_json(tmp_path)
+    assert written["outputs"] == {"run_status": "succeeded"}
+    assert written["facts"]["platform_status"] == "complete"
+    assert written["facts"]["run_status"] == "succeeded"
+
+
 def test_a_slow_run_is_polled_with_backoff_until_it_succeeds(tmp_path: Path) -> None:
     with FakePlatform(Scene.named("slow")) as fake:
         started(fake)

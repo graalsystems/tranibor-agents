@@ -129,9 +129,24 @@ instance type, with a budget of a dollar.
 - The wait step fails with "get_run refused by the platform": the tool is closed on the connector, or closed for
   this project's groups. Open it.
 
+### Found by a local run against a real Lacydon
+
+Run end to end (connector, broker, MCP server, k3d run, wait step); what a first setup trips on:
+
+- The Application's agent policy must allow `create_job`, `run_job`, `get_run`, `list_runs`, `get_getLogs`,
+  `getRunReport` and `getRunFiles` if the report reads them, and its `allowed_projects`.
+- The tenant needs an identity (`IDENTITY_NOT_USABLE` otherwise) with the Identity User role on it, and the
+  Application needs Infrastructure Reader to run a job (`403 /infrastructure/read`).
+- The run image must not run as root (`runAsNonRoot` error otherwise); the runtime and toolbox images must be set
+  on the API (`501` otherwise).
+- Lacydon names a finished run `complete`, not `succeeded`: the wait step maps both to `succeeded`.
+- `get_run_logs` can answer `400 TENANT_CONFIGURATION_ERROR` when the tenant has no blob-storage bucket; the
+  run's own pod log is then the only log.
+- `external_ref` (the work item key) is on `get_run` and in the audit (`GET /audit/actions?external_ref=`).
+
 ### What is not confirmed
 
-Not run against a live Lacydon, nor against a live Keycloak token endpoint from Tranibor: the answers the plugin
+Run locally against a live Lacydon and Keycloak (see above); not run against a hosted one. The answers the plugin
 reads (a run's `status`, `created` and `updated`; the `pending_approval` result; the instance types' fields and
 whether they carry a price) are Lacydon's documented and tested shapes, played here only against a scripted fake.
 A run's cost is not an MCP answer today, so the report states the run's duration, not its money.

@@ -6,7 +6,7 @@ connects Lacydon (the open-source core of the graal Data Platform) to it.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `data-compute` 0.1.1, core `>=0.30.2,<1.0.0`, `requires.org_connectors: {compute: mcp}` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `data-compute` 0.1.2, core `>=0.30.2,<1.0.0`, `requires.org_connectors: {compute: mcp}` |
 | Agents | [`agents/data-compute.yaml`](agents/data-compute.yaml), [`agents/data-compute-analyst.yaml`](agents/data-compute-analyst.yaml) | the submitter (sizes, submits, says if the platform holds the run) and the analyst (report or triage, reads only) |
 | Skill | [`skills/compute-offload`](skills/compute-offload/SKILL.md) | sizing against a budget, a held approval is not a run, submit once, the data stays |
 | Template | [`templates/compute-offload`](templates/compute-offload/README.md) | the workflow: submit, wait (a job step), report or triage, a person decides |

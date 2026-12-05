@@ -6,6 +6,10 @@
 - `invalid_arguments`: refused before any call to Graph.
 - `forbidden`: Graph refused the person (a permission the tenant has not consented to, a policy).
 - `not_found`, `rate_limited`, `upstream_error`: what Graph answered, or that it could not be reached.
+- `delegation_required`: a write on another person's mailbox or calendar that the connector's `delegations`
+  does not name for this person (refused before any call that could send).
+- `conflict`: the target already holds something else (a file with other content at the same path), or
+  Graph refused for a version conflict.
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ Code = Literal[
     "not_found",
     "rate_limited",
     "upstream_error",
+    "delegation_required",
+    "conflict",
 ]
 
 

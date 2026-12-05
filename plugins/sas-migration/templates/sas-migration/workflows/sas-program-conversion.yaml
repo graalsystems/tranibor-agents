@@ -1,0 +1,789 @@
+# SPDX-License-Identifier: Apache-2.0
+# One SAS program (and one of its output tables), converted to Python or PySpark and proven equal by the data
+# platform's own comparison, then validated by the program's owner, then merged.
+#
+#   queue -t-intake (job: the fields, the reference is chosen)-> intaken
+#   intaken
+#     |- reference_source graal_sas      -t-submit-reference (sas-runner: the original program, as written)->
+#     |                                   reference_submitted -t-wait-reference (job)-> reference_waited
+#     |      |- complete                 -> reference_ready
+#     |      '- failed or cancelled      -> reference_failed -t-triage-reference (sas-analyst)-> reference_triaged
+#     |                                      -t-decide-reference (leads: the client's own outputs) -> reference_ready
+#     '- reference_source client_outputs -t-client-reference (leads load the client's outputs)-> reference_ready
+#   reference_ready -t-convert (sas-converter, tests that run)-> converted
+#   converted -t-submit-candidate (sas-runner)-> candidate_submitted -t-wait-candidate (job)-> candidate_ready
+#       (a failed run: back to candidate_failed -t-fix-candidate-> converted, three times, then a person)
+#   candidate_ready -t-submit-compare (sas-runner)-> compare_submitted -t-wait-compare (job)-> compared_equal
+#       (not `equal`: diverging -t-fix-diverging-> converted, three times, then gap_to_decide: a person
+#        sets a tolerance and the comparison is run again, or drops it)
+#   compared_equal -t-review (reviewer)-> reviewed -t-open-pr-> in_pr -t-report (sas-analyst)-> reported
+#   reported -t-validate (the program's owner)-> validated -t-merge (approved on the forge, checks green)-> merged
+#   merged -t-cutover (the owner: the schedule now calls the new job)-> migrated
+#
+# - The verdict is never written by an agent. `t-wait-compare` is a job step: it reads the `compare` run's own
+#   results (`run.metadata.results.equal`) and the job's definition back from the platform, and the transition
+#   passes only on the measured facts `run_ok`, `job_matches_request` and `equal` (evidence_facts, measured_only).
+#   A comparison that is not `equal`, or that cannot be read, never reaches the owner.
+# - Any change to the code after the proof sends the work item back to `converted`, so the proof is measured
+#   again on the changed code (a review's fix, a CI fix, an owner's rejection).
+# - `reference_source` has no default: `t-intake` refuses a work item without it and a person chooses.
+# - A program graal-sas cannot run has no graal-sas reference: only a person with the client's own SAS outputs
+#   can go on, and the report says which reference was used.
+#
+# The wait script is the `python3 -c` argv below, in two parts joined by `exec` (the contract bounds an argv item
+# at 4096 characters; the program is a little over that), standard library only. tests/test_wait_script.py plays
+# this very text against the fake of the data platform.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: sas-program-conversion
+  version: 1
+  description: One SAS program output converted to Python or PySpark in a pull request, run beside the original on the same frozen inputs, compared by the data platform, validated by the program's owner.
+  inputs:
+    type: object
+    required: [program, repository_url, project_id, frozen_inputs, reference_table, candidate_table]
+    properties:
+      program: { type: string, minLength: 5, maxLength: 300, pattern: "^[A-Za-z0-9_][A-Za-z0-9._/ -]*[.][sS][aA][sS]$", title: SAS program, description: Path of the program in the repository, relative to its root }
+      output_name: { type: string, maxLength: 128, title: Output table, description: The table of the program whose equivalence is measured }
+      owner: { type: string, maxLength: 200, title: Owner, description: "The person or team that validates this program" }
+      repository_url: { type: string, pattern: "^https://", maxLength: 500, title: Repository, description: "https URL of the repository the platform clones to run the original program (never a credential in it)" }
+      revision: { type: string, maxLength: 200, title: Revision, description: Branch, tag or commit of the SAS code the reference is run from }
+      project_id: { type: string, minLength: 1, title: Project on the data platform, description: "The acceptance project every run happens in (the one the connector's client is restricted to)" }
+      frozen_inputs: { type: string, minLength: 1, maxLength: 1000, title: Frozen inputs, description: "Where the frozen input set is and how it is frozen (an Iceberg snapshot, a Parquet prefix): both programs read exactly this" }
+      reference_source:
+        type: string
+        enum: ["", graal_sas, client_outputs]
+        title: Reference
+        description: "OPEN DECISION, no default. graal_sas: the output of the original program run by graal-sas. client_outputs: the outputs of the client's own SAS on the same frozen inputs"
+      reference_table: { type: string, minLength: 1, maxLength: 500, title: Reference table, description: "graal:<namespace>.<table>, or parquet:|orc:s3a://<bucket>/<prefix>: where the original program writes its result, or where the client's outputs were loaded" }
+      candidate_table: { type: string, minLength: 1, maxLength: 500, title: Candidate table, description: Where the conversion writes its result, in the same forms }
+      key_columns: { type: array, items: { type: string, minLength: 1 }, maxItems: 50, title: Key columns, description: "Columns that identify a row; empty: rows are compared as a multiset" }
+      tolerance: { type: number, minimum: 0, maximum: 1, default: 0, title: Tolerance, description: "Relative difference accepted on numeric sums, minima and maxima; 0 is exact. A person's decision" }
+      decision_note: { type: string, title: Why, maxLength: 2000 }
+      client_reference_note: { type: string, title: Where the client's outputs come from, maxLength: 2000 }
+      cutover_on: { type: string, format: date, title: Switched on }
+initial: queue
+actors:
+  intake:
+    type: job
+    role: intake
+    max_minutes: 5
+    command:
+      - python3
+      - -c
+      - |
+        import json, os, sys
+
+        ws = os.environ["TRANIBOR_WORKSPACE"]
+        fields = json.load(open(ws + "/.tranibor/fields.json"))
+        text = lambda k: isinstance(fields.get(k), str) and fields[k].strip() != ""
+        missing = [k for k in ("program", "repository_url", "project_id", "frozen_inputs", "reference_table", "candidate_table") if not text(k)]
+        source = fields.get("reference_source")
+        if source not in ("graal_sas", "client_outputs"):
+            print("intake: reference_source is %r: the reference is a decision, it has no default (graal_sas or client_outputs)" % (source,), file=sys.stderr)
+            sys.exit(2)
+        if missing:
+            print("intake: missing or empty field(s): " + ", ".join(missing), file=sys.stderr)
+            sys.exit(4)
+        if not fields["repository_url"].startswith("https://") or not fields["program"].lower().endswith(".sas") or ".." in fields["program"].split("/") or fields["program"].startswith("/"):
+            print("intake: repository_url must be https:// and program a relative path ending in .sas", file=sys.stderr)
+            sys.exit(4)
+        tolerance = fields.get("tolerance", 0)
+        keys = fields.get("key_columns", [])
+        if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not 0 <= tolerance <= 1 or not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+            print("intake: tolerance must be a number from 0 to 1 and key_columns a list of names", file=sys.stderr)
+            sys.exit(4)
+        os.makedirs(ws + "/.tranibor", exist_ok=True)
+        with open(ws + "/.tranibor/job.json", "w") as out:
+            json.dump({"summary": "fields checked, reference %s, tolerance %s" % (source, tolerance), "facts": {"fields_ok": True, "tolerance": tolerance, "key_count": len(keys)}, "outputs": {"reference_source": source}}, out)
+  runner_reference: { type: agent, role: sas_reference, agent: sas-runner, model: "profile:standard", max_turns: 30, max_minutes: 15, needs: [scm] }
+  runner_candidate: { type: agent, role: sas_candidate, agent: sas-runner, model: "profile:standard", max_turns: 30, max_minutes: 15, needs: [scm] }
+  runner_compare: { type: agent, role: sas_compare, agent: sas-runner, model: "profile:standard", max_turns: 30, max_minutes: 15, needs: [scm] }
+  waiter:
+    type: job
+    role: wait
+    max_minutes: 480
+    command:
+      - python3
+      - -c
+      - |
+        import sys
+        exec(sys.argv[1] + sys.argv[2])
+      - |
+        import glob, json, os, sys, time, urllib.error, urllib.request
+        from datetime import datetime
+
+        # argv: <this program, in two parts> deadline_s first_interval_s max_interval_s connector
+        limit, step, cap = (float(a) for a in sys.argv[3:6])
+        conn = sys.argv[6]
+        env = os.environ
+        ws = env["TRANIBOR_WORKSPACE"]
+        base = "%s/runs/%s/tools/%s__" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], conn)
+        head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        DONE = {"complete": "succeeded", "completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "error": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
+        NUM = ("left_rows", "right_rows", "only_left", "only_right", "different")
+
+
+        def stop(code, why):
+            print("wait: " + why, file=sys.stderr)
+            sys.exit(code)
+
+
+        def call(tool, args):
+            req = urllib.request.Request(base + tool, json.dumps(args).encode(), head)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                reply = json.load(r)
+            res = reply.get("result") or {}
+            data = res.get("structuredContent")
+            if data is None:
+                data = json.loads(res["content"][0]["text"])
+            if res.get("isError") or int(reply.get("status_code", 200)) >= 400:
+                raise ValueError("the tool answered an error")
+            return data
+
+
+        def seconds(a, b):
+            try:
+                f = lambda t: datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+                return round((f(b) - f(a)).total_seconds(), 1)
+            except (TypeError, ValueError):
+                return None
+
+
+        def load(path):
+            value = json.load(open(path))
+            return json.loads(value) if isinstance(value, str) else value
+      - |
+        found = sorted(glob.glob(ws + "/.tranibor/inputs/compute_run*"))
+        if not found:
+            stop(2, "no compute_run input: the submit step did not leave one")
+        ref = load(found[0])
+        job_id, run_id, phase = ref.get("job_id"), ref.get("run_id"), ref.get("phase")
+        if not job_id or not run_id or phase not in ("reference", "candidate", "compare"):
+            stop(2, "compute_run has no job_id/run_id/phase: nothing was submitted")
+        fields = load(ws + "/.tranibor/fields.json")
+        t0, polls, bad = time.monotonic(), 0, 0
+        while True:
+            polls += 1
+            run = None
+            try:
+                run = call("get_run", {"job_id": job_id, "run_id": run_id})["run"]
+                status = str(run["status"]).lower()
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 401, 403, 404, 409):
+                    stop(4, "get_run refused by the platform (HTTP %d): the tool is not open to this run" % e.code)
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                pass
+            bad = 0 if run is not None else bad + 1
+            if bad >= 8:
+                stop(4, "get_run failed %d times in a row" % bad)
+            if run is not None and status in DONE:
+                break
+            waited = time.monotonic() - t0
+            if waited + step > limit:
+                stop(3, "run %s still %s after %d s: re-running this step only polls again" % (run_id, status if run else "unreachable", waited))
+            time.sleep(step)
+            step = min(step * 2, cap)
+        final = DONE[status]
+        facts = {"run_status": final, "platform_status": status, "phase": phase, "run_ok": final == "succeeded", "polls": polls, "wait_s": round(time.monotonic() - t0, 1), "job_id": job_id, "run_id": run_id}
+        took = seconds(run.get("created"), run.get("updated"))
+        if took is not None and took >= 0:
+            facts["duration_s"] = took
+        # Is this the job the work item asked for? Read back from the platform, never from the submitting agent.
+        try:
+            options = call("get_job", {"job_id": job_id})["job"]["options"]
+        except (urllib.error.HTTPError, OSError, ValueError, KeyError, TypeError):
+            options = {}
+        def number(value):
+            try:
+                return float(value or 0)
+            except (TypeError, ValueError):
+                return None
+
+
+        asked = {"reference": options.get("type") == "sas" and options.get("program") == fields.get("program") and (options.get("repository") or {}).get("url") == fields.get("repository_url"),
+                 "candidate": options.get("type") in ("python", "spark"),
+                 "compare": options.get("type") == "compare" and options.get("left") == fields.get("reference_table") and options.get("right") == fields.get("candidate_table")
+                 and number(options.get("tolerance")) == number(fields.get("tolerance")) and list(options.get("keys") or []) == list(fields.get("key_columns") or [])}
+        facts["job_matches_request"] = asked[phase] is True
+        comparison = "not_compared"
+        if phase == "compare" and final == "succeeded":
+            results = (run.get("metadata") or {}).get("results")
+            results = results if isinstance(results, dict) else {}
+            if isinstance(results.get("equal"), bool):
+                facts["equal"] = results["equal"]
+                for key in NUM:
+                    if isinstance(results.get(key), int) and not isinstance(results.get(key), bool):
+                        facts[key] = results[key]
+                if isinstance(results.get("columns_mismatch"), list):
+                    facts["columns_mismatch"] = len(results["columns_mismatch"])
+            comparison = "unknown" if "equal" not in facts else "different" if not facts["equal"] else "equal" if facts["job_matches_request"] else "unknown"
+        os.makedirs(ws + "/.tranibor", exist_ok=True)
+        outcome = phase + "_" + final
+        with open(ws + "/.tranibor/job.json", "w") as out:
+            json.dump({"summary": "%s run %s %s (%s), comparison %s" % (phase, run_id, final, status, comparison), "facts": facts, "outputs": {"run_status": final, "phase": phase, "outcome": outcome, "comparison": comparison}}, out)
+      - "28200"
+      - "5"
+      - "120"
+      - compute
+    # The only way out of the sandbox: two reads of the connector, with the run's token, metered and recorded.
+    tools: [{ connector: compute, tools: [get_run, get_job] }]
+  triager: { type: agent, role: sas_triage, agent: sas-analyst, model: "profile:standard", max_turns: 30, max_minutes: 15 }
+  reporter: { type: agent, role: sas_report, agent: sas-analyst, model: "profile:standard", max_turns: 30, max_minutes: 15 }
+  converter: { type: agent, role: convert, agent: sas-converter, model: "profile:standard", needs: [scm] }
+  reviewer: { type: agent, role: review, agent: reviewer, model: "profile:standard", fresh_context: true, needs: [scm] }
+  responder: { type: agent, role: address_review, agent: review-responder, model: "profile:standard", needs: [scm] }
+  ci_fixer: { type: agent, role: fix_ci, agent: ci-fixer, model: "profile:standard", needs: [scm] }
+  platform: { type: system }
+  migration_leads: { type: human, group: migration-leads, sla_hours: 24 }
+  program_owners: { type: human, group: program-owners, sla_hours: 48 }
+states:
+  queue: { display: Program to convert, kind: wait }
+  reference_to_decide: { display: Reference to choose, kind: wait }
+  intaken: { display: Fields checked }
+  reference_submitted: { display: Original program started }
+  candidate_submitted: { display: Converted program started }
+  compare_submitted: { display: Comparison started }
+  approval_pending: { display: Waiting for the platform's approval, kind: wait }
+  approval_granted: { display: Approved on the platform }
+  reference_waited: { display: Original program finished }
+  reference_failed: { display: Original program did not complete }
+  reference_triaged: { display: "The platform cannot produce the reference", kind: wait }
+  reference_ready: { display: Reference available }
+  converted: { display: "Converted, tests pass" }
+  candidate_failed: { display: Converted program did not complete }
+  candidate_ready: { display: Both programs ran }
+  diverging: { display: Outputs differ or comparison not read }
+  gap_to_decide: { display: "Differences remain, a person decides", kind: wait }
+  compared_equal: { display: "Outputs equal (measured)" }
+  reviewed: { display: Reviewed by an agent }
+  addressing_review: { display: Addressing the review }
+  in_pr: { display: Pull request open }
+  reported: { display: Comparison report to validate, kind: wait }
+  validated: { display: "Validated by the owner, waiting for approval and checks" }
+  fixing_ci: { display: Fixing the CI }
+  merged: { display: "Merged, waiting for the switch", kind: wait }
+  migrated: { display: Migrated, terminal: true }
+  not_migrated: { display: Not migrated, terminal: true, outcome: declined }
+  needs_human: { display: Needs a human, kind: wait }
+  abandoned: { display: Dropped, terminal: true, outcome: cancelled }
+transitions:
+  # The reference is chosen by a person: a work item without it does not start (exit 2, no default).
+  - id: t-intake
+    from: queue
+    to: intaken
+    by: intake
+    outputs: [reference_source]
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { reference_source: [graal_sas, client_outputs] } } }
+    on_fail: { to: reference_to_decide, max_attempts: 1, escalate_to: needs_human }
+
+  - id: t-decide-source
+    from: reference_to_decide
+    to: queue
+    by: migration_leads
+    task:
+      title: Choose the reference this program is compared with
+      instructions: >-
+        The work item has no usable reference, or its fields are incomplete (the intake step's reason is in the
+        run). The reference is a decision with no default: graal_sas compares the conversion with the output of
+        the original program run by graal-sas (not shown identical to a real SAS's output); client_outputs
+        compares it with the outputs the client's own SAS produced on the same frozen inputs, which you
+        provide next. Choose, and complete the fields if they were incomplete. Reject to drop the program.
+      form:
+        type: object
+        required: [reference_source]
+        properties:
+          reference_source: { type: string, enum: [graal_sas, client_outputs], title: Reference }
+          decision_note: { type: string, title: Why, maxLength: 2000 }
+      attest: I chose the reference this program is measured against
+    on_reject: not_migrated
+
+  - id: t-client-reference
+    from: intaken
+    to: reference_ready
+    by: migration_leads
+    when: { reference_source: client_outputs }
+    task:
+      title: Load the client's own SAS outputs as the reference
+      instructions: >-
+        The reference is the output of the client's own SAS on the frozen inputs. Load it where the comparison
+        reads it (a graal: Iceberg table, or parquet: or orc: files on s3a://) and write that location as the
+        reference table. The platform does not check that the outputs come from the same frozen inputs: you do,
+        and the report says it is your word.
+      form:
+        type: object
+        required: [reference_table, client_reference_note]
+        properties:
+          reference_table: { type: string, minLength: 1, title: Reference table }
+          client_reference_note: { type: string, minLength: 1, title: "Where the outputs come from, and that they were produced on the frozen inputs", maxLength: 2000 }
+      attest: These are the outputs of the client's SAS on the frozen inputs
+    on_reject: not_migrated
+
+  - id: t-submit-reference
+    from: intaken
+    to: reference_submitted
+    by: runner_reference
+    outputs: [compute_run, approval_pending, phase]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [reference] } } }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, phase, instance_type, runtime, submitted_at, approval_pending]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                phase: { const: reference }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+
+  - id: t-held-reference
+    from: reference_submitted
+    to: approval_pending
+    by: platform
+    when: { approval_pending: true }
+
+  - id: t-wait-reference
+    from: reference_submitted
+    to: reference_waited
+    by: waiter
+    inputs: [compute_run]
+    outputs: [run_status, phase, outcome, comparison]
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [reference] } } }
+      - { name: evidence_facts, params: { keys: [polls, wait_s, job_matches_request], measured_only: true, must_be_true: [job_matches_request] } }
+    on_fail: { to: reference_submitted, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-reference-ready
+    from: reference_waited
+    to: reference_ready
+    by: platform
+    when: { outcome: reference_succeeded }
+
+  # A run that failed or was cancelled: the platform could not produce the reference. A person reads why.
+  - id: t-reference-failed
+    from: reference_waited
+    to: reference_failed
+    by: platform
+
+  - id: t-triage-reference
+    from: reference_failed
+    to: reference_triaged
+    by: triager
+    inputs: [compute_run]
+    outputs: [reference_triage, cause]
+    output_types: { reference_triage: markdown }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { cause: [unsupported_construct, program_error, input_missing, platform, unknown] } } }
+    on_fail: { to: reference_failed, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-decide-reference
+    from: reference_triaged
+    to: reference_ready
+    by: migration_leads
+    task:
+      title: The platform could not run the original program - go on with the client's own outputs?
+      instructions: >-
+        Read the triage: the original program did not complete on the platform, so there is no graal-sas
+        reference. Approve only if you can load the outputs the client's own SAS produced on the same frozen
+        inputs and give their location; the comparison then measures the conversion against those outputs, and
+        the report says so. Reject to leave the program unmigrated by this workflow.
+      form:
+        type: object
+        required: [reference_source, reference_table, client_reference_note]
+        properties:
+          reference_source: { type: string, enum: [client_outputs], title: Reference }
+          reference_table: { type: string, minLength: 1, title: Reference table }
+          client_reference_note: { type: string, minLength: 1, title: "Where the outputs come from, and that they were produced on the frozen inputs", maxLength: 2000 }
+      attest: I have the client's SAS outputs on the frozen inputs and loaded them as the reference
+    on_reject: not_migrated
+
+  - id: t-convert
+    from: reference_ready
+    to: converted
+    by: converter
+    inputs: [reference_triage, human_feedback]
+    outputs: [conversion_markdown, runtime, candidate_module]
+    output_types: { conversion_markdown: markdown }
+    gates: [outputs_present, { name: outputs_in, params: { values: { runtime: [python, spark] } } }, evidence_present, scope_respected, no_secrets, { name: diff_size_max, params: { files: 20, lines: 3000 } }]
+    on_fail: { to: reference_ready, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-submit-candidate
+    from: converted
+    to: candidate_submitted
+    by: runner_candidate
+    inputs: [conversion_markdown, runtime, candidate_module]
+    outputs: [compute_run, approval_pending, phase]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [candidate] } } }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, phase, instance_type, runtime, submitted_at, approval_pending]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                phase: { const: candidate }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+
+  - id: t-held-candidate
+    from: candidate_submitted
+    to: approval_pending
+    by: platform
+    when: { approval_pending: true }
+
+  - id: t-wait-candidate
+    from: candidate_submitted
+    to: candidate_ready
+    by: waiter
+    inputs: [compute_run]
+    outputs: [run_status, phase, outcome, comparison]
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [candidate] } } }
+      - { name: evidence_facts, params: { keys: [polls, wait_s, run_ok, job_matches_request], measured_only: true, must_be_true: [run_ok, job_matches_request] } }
+    on_fail: { to: candidate_failed, max_attempts: 3, escalate_to: needs_human }
+
+  - id: t-fix-candidate
+    from: candidate_failed
+    to: converted
+    by: converter
+    inputs: [conversion_markdown, compute_run, human_feedback]
+    outputs: [conversion_markdown, runtime, candidate_module]
+    output_types: { conversion_markdown: markdown }
+    gates: [outputs_present, { name: outputs_in, params: { values: { runtime: [python, spark] } } }, evidence_present, scope_respected, no_secrets, { name: diff_size_max, params: { files: 20, lines: 3000 } }]
+    on_fail: { to: candidate_failed, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-submit-compare
+    from: candidate_ready
+    to: compare_submitted
+    by: runner_compare
+    outputs: [compute_run, approval_pending, phase]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [compare] } } }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, phase, instance_type, runtime, submitted_at, approval_pending]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                phase: { const: compare }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+
+  - id: t-held-compare
+    from: compare_submitted
+    to: approval_pending
+    by: platform
+    when: { approval_pending: true }
+
+  - id: t-wait-compare
+    from: compare_submitted
+    to: compared_equal
+    by: waiter
+    inputs: [compute_run]
+    outputs: [run_status, phase, outcome, comparison]
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [compare] } } }
+      - { name: evidence_facts, params: { keys: [polls, wait_s, run_ok, job_matches_request, equal], measured_only: true, must_be_true: [run_ok, job_matches_request, equal] } }
+    on_fail: { to: diverging, max_attempts: 3, escalate_to: gap_to_decide }
+
+  - id: t-fix-diverging
+    from: diverging
+    to: converted
+    by: converter
+    inputs: [conversion_markdown, compute_run, human_feedback]
+    outputs: [conversion_markdown, runtime, candidate_module]
+    output_types: { conversion_markdown: markdown }
+    gates: [outputs_present, { name: outputs_in, params: { values: { runtime: [python, spark] } } }, evidence_present, scope_respected, no_secrets, { name: diff_size_max, params: { files: 20, lines: 3000 } }]
+    on_fail: { to: diverging, max_attempts: 2, escalate_to: needs_human }
+
+  # Three comparisons that are not equal: a person may set a tolerance (a decision, written in the work item) and
+  # the comparison is run again on the same outputs, or drop the program. Nobody declares the outputs equal.
+  - id: t-set-tolerance
+    from: gap_to_decide
+    to: candidate_ready
+    by: migration_leads
+    task:
+      title: The outputs still differ - accept a tolerance and compare again?
+      instructions: >-
+        Read the differences (the comparison run's report, the conversion's notes). The comparison is run again
+        with the tolerance you set, on the same two outputs: it measures the outputs equal within it or it does
+        not, and the report names the tolerance. A rounding or a date convention you accept is a tolerance; a
+        wrong number is not. Reject to drop the program.
+      form:
+        type: object
+        required: [tolerance, decision_note]
+        properties:
+          tolerance: { type: number, minimum: 0, maximum: 1, title: Relative tolerance on numeric sums, minima and maxima }
+          decision_note: { type: string, minLength: 1, title: Why this tolerance is acceptable, maxLength: 2000 }
+      attest: I accept differences within this tolerance, and the report will say it
+    on_reject: not_migrated
+
+  - id: t-review
+    from: compared_equal
+    to: reviewed
+    by: reviewer
+    inputs: [conversion_markdown]
+    outputs: [review_markdown, verdict]
+    output_types: { review_markdown: markdown }
+    gates: [outputs_present, { name: outputs_in, params: { values: { verdict: [approve] } } }]
+    on_changes_requested: { to: addressing_review, max_attempts: 2, escalate_to: needs_human }
+
+  # The code changes after the proof: the proof is measured again on the changed code.
+  - id: t-address-review
+    from: addressing_review
+    to: converted
+    by: responder
+    repairs: changes_requested
+    inputs: [review_markdown, human_feedback]
+    outputs: [review_markdown]
+    output_types: { review_markdown: markdown }
+    gates: [outputs_present, scope_respected, no_secrets]
+    on_fail: { to: addressing_review, max_attempts: 1, escalate_to: needs_human }
+
+  - id: t-open-pr
+    from: reviewed
+    to: in_pr
+    by: platform
+    does: open_pr
+    on_fail: { to: reviewed, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-report
+    from: in_pr
+    to: reported
+    by: reporter
+    inputs: [compute_run, conversion_markdown, review_markdown]
+    outputs: [comparison_report]
+    output_types: { comparison_report: markdown }
+    gates: [outputs_present]
+    on_fail: { to: in_pr, max_attempts: 2, escalate_to: needs_human }
+
+  # One program at a time, by the program's owner: there is no validation in a batch.
+  - id: t-validate
+    from: reported
+    to: validated
+    by: program_owners
+    task:
+      title: Validate this program's conversion
+      instructions: >-
+        Read the comparison report: the verdict the platform measured, what was compared, WHICH REFERENCE it was
+        compared with (the output of graal-sas, or the client's own SAS outputs), the differences, and what is
+        not proven. Read the pull request. Validate only if you, who own this program, accept it as the
+        replacement: the measure covers the frozen inputs and the compared columns, nothing else. Reject to
+        send it back to the converter with your note, and the proof will be measured again.
+      form:
+        type: object
+        required: [decision_note]
+        properties:
+          decision_note: { type: string, minLength: 1, title: Why, maxLength: 2000 }
+      attest: I read the comparison report and the pull request, I know which reference was used, and I validate this program
+    on_reject: diverging
+
+  - id: t-merge
+    from: validated
+    to: merged
+    by: platform
+    does: merge_pr
+    gates: [review_approved, ci_green, no_secrets, { name: scope_respected, params: { over: work_item } }]
+    timeout_hours: 168
+    on_fail: { to: fixing_ci, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-fix-ci
+    from: fixing_ci
+    to: converted
+    by: ci_fixer
+    repairs: ci_failed
+    gates: [scope_respected, no_secrets]
+    on_fail: { to: fixing_ci, max_attempts: 1, escalate_to: needs_human }
+
+  # Outside this tool: scheduling the new job and stopping the calls to the SAS program is the owner's gesture.
+  - id: t-cutover
+    from: merged
+    to: migrated
+    by: program_owners
+    task:
+      title: Switch the program over, then confirm
+      instructions: >-
+        The conversion is merged. This workflow does not schedule the new job nor stop the calls to the SAS
+        program: do it where the program is run today, then confirm the date. Keep the comparison report with
+        the work item.
+      form:
+        type: object
+        required: [cutover_on]
+        properties:
+          cutover_on: { type: string, format: date, title: Switched on }
+          decision_note: { type: string, title: Note, maxLength: 2000 }
+      attest: The schedule calls the new job and the SAS program is no longer called
+    on_reject: not_migrated
+
+  - id: t-approved
+    from: approval_pending
+    to: approval_granted
+    by: migration_leads
+    task:
+      title: Approve the run on the data platform, then confirm
+      instructions: >-
+        The platform did not start the run: it waits for a person to approve it there (its approvals screen).
+        Read what it asks to run (the job and its arguments are in the previous step's output), approve or
+        refuse it on the platform, then confirm here. The same call is then replayed with the approval id.
+        Rejecting drops the program.
+      form:
+        type: object
+        required: [decision_note]
+        properties:
+          decision_note: { type: string, minLength: 1, title: Approved on the platform, maxLength: 2000 }
+      attest: I read what the platform asks to run and approved it there
+    on_reject: not_migrated
+
+  - id: t-replay-reference
+    from: approval_granted
+    to: reference_submitted
+    by: runner_reference
+    when: { phase: reference }
+    inputs: [compute_run]
+    outputs: [compute_run, approval_pending, phase]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [reference] } } }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, phase, instance_type, runtime, submitted_at, approval_pending]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                phase: { const: reference }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+
+  - id: t-replay-candidate
+    from: approval_granted
+    to: candidate_submitted
+    by: runner_candidate
+    when: { phase: candidate }
+    inputs: [compute_run]
+    outputs: [compute_run, approval_pending, phase]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [candidate] } } }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, phase, instance_type, runtime, submitted_at, approval_pending]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                phase: { const: candidate }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+
+  - id: t-replay-compare
+    from: approval_granted
+    to: compare_submitted
+    by: runner_compare
+    inputs: [compute_run]
+    outputs: [compute_run, approval_pending, phase]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - { name: outputs_in, params: { values: { phase: [compare] } } }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, phase, instance_type, runtime, submitted_at, approval_pending]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                phase: { const: compare }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+
+  - id: t-abandon
+    from: needs_human
+    to: abandoned
+    by: migration_leads
+    timeout_hours: 168
+defaults:
+  from_any_agent_state:
+    on_question: needs_human
+    on_budget_exceeded: needs_human
+    on_timeout: needs_human
+  needs_human:
+    on_answer: resume
+    on_abandon: abandoned

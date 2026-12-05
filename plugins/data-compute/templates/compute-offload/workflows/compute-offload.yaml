@@ -59,7 +59,7 @@ actors:
         ws = env["TRANIBOR_WORKSPACE"]
         url = "%s/runs/%s/tools/%s" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], tool)
         head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
-        DONE = {"succeeded": "succeeded", "failed": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
+        DONE = {"complete": "succeeded", "completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "error": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
 
 
         def stop(code, why):

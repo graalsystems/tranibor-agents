@@ -6,7 +6,7 @@ connects Lacydon (the open-source core of the graal Data Platform) to it.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `data-compute` 0.1.0, core `>=0.30.2,<1.0.0`, `requires.org_connectors: {compute: mcp}` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `data-compute` 0.1.1, core `>=0.30.2,<1.0.0`, `requires.org_connectors: {compute: mcp}` |
 | Agents | [`agents/data-compute.yaml`](agents/data-compute.yaml), [`agents/data-compute-analyst.yaml`](agents/data-compute-analyst.yaml) | the submitter (sizes, submits, says if the platform holds the run) and the analyst (report or triage, reads only) |
 | Skill | [`skills/compute-offload`](skills/compute-offload/SKILL.md) | sizing against a budget, a held approval is not a run, submit once, the data stays |
 | Template | [`templates/compute-offload`](templates/compute-offload/README.md) | the workflow: submit, wait (a job step), report or triage, a person decides |
@@ -56,7 +56,7 @@ Behaviour, each case played by a test:
 
 | Case | Result |
 |:--|:--|
-| the run succeeds, fails or is cancelled / killed / skipped | **exit 0**, `run_status` `succeeded`, `failed` or `cancelled`, the platform's own word kept in the fact `platform_status`. A finished run is a result: a non-zero exit would drop the outputs and the workflow could not branch on it |
+| the run ends: `complete` / `completed` / `succeeded`, `failed` / `error`, or `cancelled` / `killed` / `skipped` | **exit 0**, `run_status` `succeeded`, `failed` or `cancelled`, the platform's own word kept in the fact `platform_status` (a Lacydon run that ended well is `complete`). A finished run is a result: a non-zero exit would drop the outputs and the workflow could not branch on it |
 | the run does not end before the deadline (`28200` s, under the step's 480 minutes) | exit 3, no verdict claimed; the step goes back to `submitted` (twice), then to a person |
 | the platform fails or blinks | polling goes on; 8 failures in a row exit 4 |
 | the broker refuses the tool (closed, or not named by the step), or the token is wrong | exit 4 at once |

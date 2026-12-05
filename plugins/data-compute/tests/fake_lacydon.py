@@ -1,0 +1,444 @@
+# SPDX-License-Identifier: Apache-2.0
+"""A scriptable fake of the data platform's MCP server, and of the Tranibor internal API's tool broker in front of it.
+
+One HTTP server on localhost, standard library only, with two doors:
+
+- `POST /mcp`: a streamable-HTTP MCP endpoint (JSON-RPC: `initialize`, `tools/list`, `tools/call`) that serves
+  the tools the plugin opens, with the answers the platform gives. What a connector named `compute` reaches.
+- `POST /internal/runs/<run id>/tools/<connector>__<tool>`: the route a job step reaches with its run token
+  (`TRANIBOR_API_URL` is `<base>/internal`). It checks the bearer token, refuses a tool the step did not name in
+  its `tools`, relays the call to the MCP door and answers the way the broker does:
+  `{"status_code": 200, "result": {"content": [...], "structuredContent": {...}, "isError": false}}`.
+
+A scene says what the platform does (`Scene`):
+
+- `success`: the run is queued, then running for a few polls, then `succeeded`, with a report and files.
+- `failure`: the same, then `failed`, with a log that ends in an out-of-memory kill.
+- `approval_required`: `create_job` and `run_job` are writes the platform HOLDS: it answers
+  `status: pending_approval` with an `approval_id` and runs nothing, until the same call comes back with that id
+  (and exactly the same arguments, else `409 APPROVAL_MISMATCH`, as the platform does).
+- `slow`: the run stays `running` for many polls (set `polls_until_done`), or forever (`stuck`).
+
+The statuses and the answer shapes are those of the platform's MCP server (web/apps/mcp of the Lacydon
+repository): a run has `id`, `job_id`, `status`, `created`, `updated`; a pending approval is
+`{status: pending_approval, pending_approval: true, approval_id, ...}`. Nothing here calls a real platform.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+PROJECT = "prj_demo"
+TOKEN = "rt-fake-run-token-0123456789abcdef"
+INSTANCE_TYPES = [
+    {"id": "cpu-8", "cpus": 8, "memory": "32G", "price_usd_per_hour": 0.8},
+    {"id": "cpu-64", "cpus": 64, "memory": "256G", "price_usd_per_hour": 6.4},
+    {
+        "id": "gpu-a10",
+        "cpus": 16,
+        "memory": "64G",
+        "gpu": "A10",
+        "price_usd_per_hour": 3.0,
+    },
+]
+RUNTIMES = [
+    {"id": "rt_python", "technical_name": "python", "status": "ready"},
+    {"id": "rt_pytorch", "technical_name": "pytorch", "status": "ready"},
+]
+WRITES = ("create_job", "run_job", "cancel_run")
+LOG_OOM = [
+    "step 1/3 sampling",
+    "step 2/3 aggregating",
+    "Killed: out of memory (limit 32G)",
+    "exit code 137",
+]
+
+
+@dataclass
+class Scene:
+    """What the fake platform does for one test."""
+
+    name: str = "success"
+    #: `get_run` answers `queued` first, `running` after, and the final status once this many polls were made.
+    polls_until_done: int = 3
+    #: The run never ends (a stuck run): `get_run` answers `running` for ever.
+    stuck: bool = False
+    #: The terminal status the run reaches (`succeeded`, `failed`, `killed`, ...).
+    final: str = "succeeded"
+    #: Writes answer `pending_approval` until replayed with the approval id.
+    hold_writes: bool = False
+    #: The next `n` broker calls answer HTTP 503 (a platform that blinks).
+    blink: int = 0
+    #: Tools the broker refuses (404, as for a tool the connector does not open).
+    closed: tuple[str, ...] = ()
+    #: How long the run lasted, in seconds (`updated - created`).
+    run_seconds: int = 754
+
+    @classmethod
+    def named(cls, name: str) -> Scene:
+        if name == "success":
+            return cls("success")
+        if name == "failure":
+            return cls("failure", final="failed")
+        if name == "approval_required":
+            return cls("approval_required", hold_writes=True)
+        if name == "slow":
+            return cls("slow", polls_until_done=12)
+        raise ValueError(f"unknown scene {name}")
+
+
+@dataclass
+class Call:
+    tool: str
+    arguments: dict[str, Any]
+    door: str  # "mcp" or "broker"
+
+
+@dataclass
+class State:
+    scene: Scene
+    jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    runs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    polls: dict[str, int] = field(default_factory=dict)
+    approvals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    calls: list[Call] = field(default_factory=list)
+    #: The tools the broker lets a job step call (the step's `tools:`), by connector.
+    job_tools: dict[str, list[str]] = field(
+        default_factory=lambda: {"compute": ["get_run"]}
+    )
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Refused(Exception):
+    def __init__(self, status: int, body: dict[str, Any]) -> None:
+        super().__init__(str(body))
+        self.status = status
+        self.body = body
+
+
+def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """The platform's answer to one tool (its structured result), or `Refused` with an HTTP-like status."""
+    scene = state.scene
+    approval_id = args.pop("approval_id", None)
+    if name in WRITES and scene.hold_writes:
+        key = json.dumps([name, args], sort_keys=True)
+        if approval_id is None:
+            new = f"apr_{len(state.approvals) + 1:04d}"
+            state.approvals[new] = {"key": key, "used": False}
+            return {
+                "status": "pending_approval",
+                "pending_approval": True,
+                "tool": name,
+                "approval_id": new,
+                "approval_url": f"https://platform.example/approvals/{new}",
+                "replay_header": "X-Approval",
+                "operation": f"POST /{name}",
+                "message": "A human must approve this action: nothing was executed.",
+            }
+        held = state.approvals.get(str(approval_id))
+        if held is None or held["used"]:
+            raise Refused(
+                409,
+                {"error": True, "code": "APPROVAL_UNKNOWN", "approval_id": approval_id},
+            )
+        if held["key"] != key:
+            raise Refused(
+                409,
+                {
+                    "error": True,
+                    "code": "APPROVAL_MISMATCH",
+                    "approval_id": approval_id,
+                },
+            )
+        held["used"] = True
+    if name == "list_instance_types":
+        return {"total": len(INSTANCE_TYPES), "instance_types": INSTANCE_TYPES}
+    if name == "list_runtimes":
+        return {"total": len(RUNTIMES), "runtimes": RUNTIMES}
+    if name == "create_job":
+        if args.get("project_id") != PROJECT:
+            raise Refused(403, {"error": True, "code": "PROJECT_NOT_ALLOWED"})
+        job_id = f"job_{len(state.jobs) + 1:04d}"
+        state.jobs[job_id] = {
+            "id": job_id,
+            "name": args.get("name"),
+            "project_id": PROJECT,
+            "options": args,
+        }
+        return {
+            "job": state.jobs[job_id],
+            "job_id": job_id,
+            "instance_type": args.get("instance_type", "cpu-8"),
+        }
+    if name == "get_job":
+        return {"job": state.jobs[str(args["job_id"])]}
+    if name == "run_job":
+        job_id = str(args["job_id"])
+        if job_id not in state.jobs:
+            raise Refused(404, {"error": True, "code": "JOB_NOT_FOUND"})
+        run_id = f"run_{job_id[4:]}_{len(state.runs) + 1}"
+        now = datetime(2026, 12, 1, 9, 0, 0, tzinfo=timezone.utc)
+        state.runs[run_id] = {
+            "id": run_id,
+            "job_id": job_id,
+            "project_id": PROJECT,
+            "status": "queued",
+            "initiator": "agent-mcp",
+            "created": _iso(now),
+            "updated": _iso(now),
+        }
+        return {"run": state.runs[run_id], "run_id": run_id, "status": "queued"}
+    if name == "get_run":
+        run = state.runs.get(str(args.get("run_id")))
+        if run is None:
+            raise Refused(404, {"error": True, "code": "RUN_NOT_FOUND"})
+        seen = state.polls.get(run["id"], 0) + 1
+        state.polls[run["id"]] = seen
+        created = datetime.strptime(run["created"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
+        if run["status"] in ("queued", "running"):
+            if not scene.stuck and seen > scene.polls_until_done:
+                run["status"] = scene.final
+                run["updated"] = _iso(created + timedelta(seconds=scene.run_seconds))
+            elif seen > 1:
+                run["status"] = "running"
+                run["updated"] = _iso(created + timedelta(seconds=seen))
+        return {"run": dict(run)}
+    if name == "get_run_logs":
+        lines = (
+            LOG_OOM
+            if scene.final == "failed"
+            else ["step 1/3 sampling", "step 2/3 aggregating", "done"]
+        )
+        return {
+            "entries": lines,
+            "next_cursor": None,
+            "ended": True,
+            "status": scene.final,
+        }
+    if name == "get_run_report":
+        steps = [
+            {
+                "name": "aggregate",
+                "outcome": "failure" if scene.final == "failed" else "success",
+            }
+        ]
+        return {
+            "available": True,
+            "producer": "script",
+            "counts": {steps[0]["outcome"]: 1},
+            "steps": steps,
+        }
+    if name == "list_run_files":
+        files = (
+            [] if scene.final == "failed" else [{"name": "summary.csv", "size": 412}]
+        )
+        return {"total": len(files), "files": files}
+    if name == "read_run_file":
+        return {
+            "filename": args["filename"],
+            "text": "region,revenue_2027_eur_m,p05,p95\nnorth,41.2,38.9,43.6\nsouth,28.7,26.1,31.2\n",
+        }
+    if name == "cancel_run":
+        run = state.runs.get(str(args.get("run_id")))
+        if run is None:
+            raise Refused(404, {"error": True, "code": "RUN_NOT_FOUND"})
+        run["status"] = "killed"
+        return {"run_id": run["id"], "cancelled": True, "status": "killed"}
+    if name == "query_sql":
+        return {"columns": ["region", "revenue"], "rows": [["north", 41.2]]}
+    raise Refused(404, {"error": True, "code": "UNKNOWN_TOOL", "tool": name})
+
+
+def _result(structured: dict[str, Any], error: bool = False) -> dict[str, Any]:
+    return {
+        "content": [{"type": "text", "text": json.dumps(structured)}],
+        "structuredContent": structured,
+        "isError": error,
+    }
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: "FakePlatform"  # type: ignore[assignment]
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the base class's signature
+        return
+
+    def _send(self, status: int, body: Any) -> None:
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_POST(self) -> None:  # noqa: N802 - the base class's name
+        length = int(self.headers.get("Content-Length") or 0)
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        state = self.server.state
+        with state.lock:
+            if self.path == "/mcp":
+                self._mcp(state, payload)
+            elif self.path.startswith("/internal/runs/") and "/tools/" in self.path:
+                self._broker(state, payload)
+            else:
+                self._send(404, {"error": "not found"})
+
+    def _mcp(self, state: State, message: dict[str, Any]) -> None:
+        method, ident = message.get("method"), message.get("id")
+        if self.headers.get("Authorization") != f"Bearer {self.server.mcp_token}":
+            self._send(401, {"error": "unauthorized"})
+        elif method == "initialize":
+            self._send(
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": ident,
+                    "result": {
+                        "protocolVersion": "2025-06-18",
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "fake-platform", "version": "0"},
+                    },
+                },
+            )
+        elif method == "tools/list":
+            self._send(
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": ident,
+                    "result": {
+                        "tools": [
+                            {
+                                "name": n,
+                                "inputSchema": {"type": "object"},
+                                "annotations": {"readOnlyHint": n not in WRITES},
+                            }
+                            for n in TOOL_NAMES
+                        ]
+                    },
+                },
+            )
+        elif method == "tools/call":
+            params = message.get("params") or {}
+            state.calls.append(
+                Call(params.get("name", ""), dict(params.get("arguments") or {}), "mcp")
+            )
+            try:
+                answer = _result(
+                    run_tool(state, params["name"], dict(params.get("arguments") or {}))
+                )
+            except Refused as refused:
+                answer = _result(refused.body, error=True)
+            self._send(200, {"jsonrpc": "2.0", "id": ident, "result": answer})
+        else:
+            self._send(202, {})
+
+    def _broker(self, state: State, arguments: dict[str, Any]) -> None:
+        _, _, rest = self.path.partition("/internal/runs/")
+        run_id, _, name = rest.partition("/tools/")
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            self._send(401, {"title": "invalid run token"})
+            return
+        if state.scene.blink > 0:
+            state.scene.blink -= 1
+            self._send(503, {"title": "try again"})
+            return
+        connector, _, tool = name.partition("__")
+        if tool not in state.job_tools.get(connector, []) or tool in state.scene.closed:
+            # The broker does not tell "unknown" from "not allowed".
+            self._send(404, {"title": "Tool not found", "detail": name})
+            return
+        state.calls.append(Call(tool, dict(arguments), "broker"))
+        try:
+            result = _result(run_tool(state, tool, dict(arguments)))
+            code = 200
+        except Refused as refused:
+            result, code = _result(refused.body, error=True), 422
+        self._send(
+            200,
+            {
+                "status_code": code,
+                "result": result,
+                "remaining": 100,
+                "result_max_bytes": None,
+            },
+        )
+
+
+TOOL_NAMES = [
+    "list_instance_types",
+    "list_runtimes",
+    "create_job",
+    "get_job",
+    "run_job",
+    "get_run",
+    "get_run_logs",
+    "get_run_report",
+    "list_run_files",
+    "read_run_file",
+    "cancel_run",
+    "query_sql",
+]
+
+
+class FakePlatform(ThreadingHTTPServer):
+    """`with FakePlatform(Scene.named("slow")) as fake:` then `fake.base` is the server's address."""
+
+    def __init__(self, scene: Scene, mcp_token: str = "mcp-fake-token") -> None:
+        super().__init__(("127.0.0.1", 0), _Handler)
+        self.state = State(scene)
+        self.mcp_token = mcp_token
+        self._thread = threading.Thread(target=self.serve_forever, daemon=True)
+
+    @property
+    def base(self) -> str:
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+    @property
+    def api_url(self) -> str:
+        """What a job step sees as `TRANIBOR_API_URL`."""
+        return f"{self.base}/internal"
+
+    def __enter__(self) -> "FakePlatform":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.shutdown()
+        self.server_close()
+
+    def mcp_call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """A tool call as a connector makes it (JSON-RPC over HTTP), answered as its structured result."""
+        import urllib.request
+
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            }
+        ).encode()
+        request = urllib.request.Request(
+            f"{self.base}/mcp",
+            body,
+            {
+                "Authorization": f"Bearer {self.mcp_token}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            result = json.load(reply)["result"]
+        structured: dict[str, Any] = result["structuredContent"]
+        return {"is_error": result["isError"], **structured}

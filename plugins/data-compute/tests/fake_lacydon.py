@@ -23,6 +23,10 @@ A scene says what the platform does (`Scene`):
 - `non_equivalent`: the `compare` job finishes and publishes `equal: false` with 37 different rows in its
   results (`run.metadata.results`, where `get_run` reads them).
 - `candidate_fails`: the converted program's job (`python`, `spark`) fails.
+- `reconcile`, `reconcile_none`, `reconcile_failure` (the `month-end-close` plugin's): the job `job_recon` exists
+  from the start (the data team owns it, nobody creates it), `run_job` takes its `parameters`, and the run's files
+  hold `exceptions.csv` (mixed amounts, none at all, or no file because the run failed). A scene may also give
+  `files` of its own and a `read_cap`.
 
 The statuses and the answer shapes are those of the platform's MCP server (web/apps/mcp of the Lacydon
 repository): a run has `id`, `job_id`, `status`, `created`, `updated`; a pending approval is
@@ -80,6 +84,18 @@ NOT_EQUAL = {
 }
 
 
+RECON_JOB = "job_recon"
+EXCEPTIONS_HEADER = "exception_id,class,counterparty,reference,amount,currency,age_days,owner\n"
+#: Five exceptions, one currency; at a threshold of 500 three are retained (one negative) and two are below.
+EXCEPTIONS_MIXED = EXCEPTIONS_HEADER + (
+    "EX-1,amount_mismatch,Acme Fournitures,INV-2026-1187,1250.00,EUR,34,anne@example.org\n"
+    "EX-2,missing_in_ledger,Globex,INV-2026-1190,-980.50,EUR,12,\n"
+    "EX-3,duplicate,Initech,INV-2026-1201,80.00,EUR,61,\n"
+    "EX-4,missing_in_invoices,Umbrella,BANK-7781,500.00,EUR,5,paul@example.org\n"
+    "EX-5,amount_mismatch,Hooli,INV-2026-1230,499.99,EUR,9,\n"
+)
+
+
 @dataclass
 class Scene:
     """What the fake platform does for one test."""
@@ -117,6 +133,13 @@ class Scene:
     )
     #: The log of a SAS run that fails (graal-sas names the construct it does not support and exits with 3).
     sas_log: list[str] = field(default_factory=lambda: list(LOG_SAS_UNSUPPORTED))
+    #: The files a run leaves, by name (`read_run_file`, `list_run_files`); `None`: the default `summary.csv`.
+    files: dict[str, str] | None = None
+    #: Jobs that exist before anybody creates one (a job the data team owns), by id.
+    seed_jobs: tuple[str, ...] = ()
+    #: `read_run_file` returns at most this many bytes when the caller asks for more (the real tool's default
+    #: is 64 KiB and its ceiling 1 MiB; a file above `max_bytes` comes back `truncated`).
+    read_cap: int | None = None
 
     @classmethod
     def named(cls, name: str) -> Scene:
@@ -136,6 +159,16 @@ class Scene:
             return cls("non_equivalent", compare_results=dict(NOT_EQUAL))
         if name == "candidate_fails":
             return cls("candidate_fails", final_by_type={"python": "failed", "spark": "failed"})
+        if name == "reconcile":
+            return cls("reconcile", files={"exceptions.csv": EXCEPTIONS_MIXED}, seed_jobs=(RECON_JOB,))
+        if name == "reconcile_none":
+            return cls(
+                "reconcile_none",
+                files={"exceptions.csv": EXCEPTIONS_HEADER + "EX-9,duplicate,Initech,INV-9,12.50,EUR,3,\n"},
+                seed_jobs=(RECON_JOB,),
+            )
+        if name == "reconcile_failure":
+            return cls("reconcile_failure", final="failed", files={}, seed_jobs=(RECON_JOB,))
         raise ValueError(f"unknown scene {name}")
 
 
@@ -155,9 +188,7 @@ class State:
     approvals: dict[str, dict[str, Any]] = field(default_factory=dict)
     calls: list[Call] = field(default_factory=list)
     #: The tools the broker lets a job step call (the step's `tools:`), by connector.
-    job_tools: dict[str, list[str]] = field(
-        default_factory=lambda: {"compute": ["get_run"]}
-    )
+    job_tools: dict[str, list[str]] = field(default_factory=lambda: {"compute": ["get_run"]})
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -259,6 +290,7 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
         if job_id not in state.jobs:
             raise Refused(404, {"error": True, "code": "JOB_NOT_FOUND"})
         run_id = f"run_{job_id[4:]}_{len(state.runs) + 1}"
+        parameters = args.get("parameters")
         now = datetime(2026, 12, 1, 9, 0, 0, tzinfo=timezone.utc)
         state.runs[run_id] = {
             "id": run_id,
@@ -266,6 +298,7 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
             "project_id": PROJECT,
             "status": "queued",
             "initiator": "agent-mcp",
+            **({"parameters": parameters} if parameters else {}),
             "created": _iso(now),
             "updated": _iso(now),
         }
@@ -276,19 +309,13 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
             raise Refused(404, {"error": True, "code": "RUN_NOT_FOUND"})
         seen = state.polls.get(run["id"], 0) + 1
         state.polls[run["id"]] = seen
-        created = datetime.strptime(run["created"], "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc
-        )
+        created = datetime.strptime(run["created"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         if run["status"] in ("queued", "running"):
             if not scene.stuck and seen > scene.polls_until_done:
                 kind = job_type(state, run["job_id"])
                 run["status"] = scene.final_by_type.get(kind or "", scene.final)
                 run["updated"] = _iso(created + timedelta(seconds=scene.run_seconds))
-                if (
-                    kind == "compare"
-                    and run["status"] == "complete"
-                    and scene.compare_results is not None
-                ):
+                if kind == "compare" and run["status"] == "complete" and scene.compare_results is not None:
                     run["metadata"] = {"results": dict(scene.compare_results)}
             elif seen > 1:
                 run["status"] = "running"
@@ -345,12 +372,24 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
         run = state.runs.get(str(args.get("run_id"))) or {}
         kind = job_type(state, str(run.get("job_id") or args.get("job_id")))
         failed = scene.final_by_type.get(kind or "", scene.final) == "failed"
-        files = [] if failed else [{"name": "summary.csv", "size": 412}]
-        return {"total": len(files), "files": files}
+        files = {} if failed else _files(scene)
+        listed = [{"name": n, "size": len(t.encode())} for n, t in files.items()]
+        return {"total": len(listed), "files": listed}
     if name == "read_run_file":
+        files = _files(scene)
+        if str(args.get("filename")) not in files:
+            raise Refused(404, {"error": True, "code": "FILE_NOT_FOUND"})
+        raw = files[str(args["filename"])].encode()
+        # The real tool's answer: `{filename, size_bytes, returned_bytes, truncated, encoding, content}`.
+        limit = min(int(args.get("max_bytes") or 65536), scene.read_cap or 1_048_576)
+        part = raw[:limit]
         return {
             "filename": args["filename"],
-            "text": "region,revenue_2027_eur_m,p05,p95\nnorth,41.2,38.9,43.6\nsouth,28.7,26.1,31.2\n",
+            "size_bytes": len(raw),
+            "returned_bytes": len(part),
+            "truncated": len(raw) > limit,
+            "encoding": "utf-8",
+            "content": part.decode("utf-8", errors="ignore"),
         }
     if name == "cancel_run":
         run = state.runs.get(str(args.get("run_id")))
@@ -361,6 +400,14 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "query_sql":
         return {"columns": ["region", "revenue"], "rows": [["north", 41.2]]}
     raise Refused(404, {"error": True, "code": "UNKNOWN_TOOL", "tool": name})
+
+
+def _files(scene: Scene) -> dict[str, str]:
+    if scene.files is not None:
+        return scene.files
+    if scene.final == "failed":
+        return {}
+    return {"summary.csv": "region,revenue_2027_eur_m,p05,p95\nnorth,41.2,38.9,43.6\nsouth,28.7,26.1,31.2\n"}
 
 
 def _result(structured: dict[str, Any], error: bool = False) -> dict[str, Any]:
@@ -434,13 +481,9 @@ class _Handler(BaseHTTPRequestHandler):
             )
         elif method == "tools/call":
             params = message.get("params") or {}
-            state.calls.append(
-                Call(params.get("name", ""), dict(params.get("arguments") or {}), "mcp")
-            )
+            state.calls.append(Call(params.get("name", ""), dict(params.get("arguments") or {}), "mcp"))
             try:
-                answer = _result(
-                    run_tool(state, params["name"], dict(params.get("arguments") or {}))
-                )
+                answer = _result(run_tool(state, params["name"], dict(params.get("arguments") or {})))
             except Refused as refused:
                 answer = _result(refused.body, error=True)
             self._send(200, {"jsonrpc": "2.0", "id": ident, "result": answer})
@@ -501,6 +544,8 @@ class FakePlatform(ThreadingHTTPServer):
     def __init__(self, scene: Scene, mcp_token: str = "mcp-fake-token") -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
         self.state = State(scene)
+        for job_id in scene.seed_jobs:
+            self.state.jobs[job_id] = {"id": job_id, "name": "reconciliation", "project_id": PROJECT}
         self.mcp_token = mcp_token
         self._thread = threading.Thread(target=self.serve_forever, daemon=True)
 

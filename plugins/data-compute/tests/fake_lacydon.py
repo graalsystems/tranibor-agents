@@ -18,6 +18,11 @@ A scene says what the platform does (`Scene`):
   `status: pending_approval` with an `approval_id` and runs nothing, until the same call comes back with that id
   (and exactly the same arguments, else `409 APPROVAL_MISMATCH`, as the platform does).
 - `slow`: the run stays `running` for many polls (set `polls_until_done`), or forever (`stuck`).
+- `sas_unsupported`: the `sas` job (the original program) fails: graal-sas names a construct it does not support
+  and exits with 3 (`final_by_type`, `sas_log`).
+- `non_equivalent`: the `compare` job finishes and publishes `equal: false` with 37 different rows in its
+  results (`run.metadata.results`, where `get_run` reads them).
+- `candidate_fails`: the converted program's job (`python`, `spark`) fails.
 
 The statuses and the answer shapes are those of the platform's MCP server (web/apps/mcp of the Lacydon
 repository): a run has `id`, `job_id`, `status`, `created`, `updated`; a pending approval is
@@ -59,6 +64,22 @@ LOG_OOM = [
 ]
 
 
+LOG_SAS_UNSUPPORTED = [
+    "graal-sas 1 : DATA step ok (12 observations read)",
+    "ERROR: PROC SURVEYREG n'est pas prise en charge par graal-sas",
+    "exit code 3",
+]
+NOT_EQUAL = {
+    "equal": False,
+    "left_rows": 1200,
+    "right_rows": 1200,
+    "only_left": 0,
+    "only_right": 0,
+    "different": 37,
+    "columns_mismatch": [],
+}
+
+
 @dataclass
 class Scene:
     """What the fake platform does for one test."""
@@ -79,6 +100,23 @@ class Scene:
     closed: tuple[str, ...] = ()
     #: How long the run lasted, in seconds (`updated - created`).
     run_seconds: int = 754
+    #: The terminal status by job type, over `final` (`{"sas": "failed"}`: the SAS program cannot run).
+    final_by_type: dict[str, str] = field(default_factory=dict)
+    #: What a finished `compare` run publishes as its results (GRAAL_RUN_RESULTS, read back by `get_run` under
+    #: `run.metadata.results`): the verdict `equal` and the counts. `None`: the run publishes nothing.
+    compare_results: dict[str, Any] | None = field(
+        default_factory=lambda: {
+            "equal": True,
+            "left_rows": 1200,
+            "right_rows": 1200,
+            "only_left": 0,
+            "only_right": 0,
+            "different": 0,
+            "columns_mismatch": [],
+        }
+    )
+    #: The log of a SAS run that fails (graal-sas names the construct it does not support and exits with 3).
+    sas_log: list[str] = field(default_factory=lambda: list(LOG_SAS_UNSUPPORTED))
 
     @classmethod
     def named(cls, name: str) -> Scene:
@@ -90,6 +128,14 @@ class Scene:
             return cls("approval_required", hold_writes=True)
         if name == "slow":
             return cls("slow", polls_until_done=12)
+        if name == "sas_unsupported":
+            # The original SAS program uses a construct graal-sas does not support: its run fails with exit 3.
+            return cls("sas_unsupported", final_by_type={"sas": "failed"})
+        if name == "non_equivalent":
+            # Both programs run; the comparison finishes and says the outputs differ (37 rows).
+            return cls("non_equivalent", compare_results=dict(NOT_EQUAL))
+        if name == "candidate_fails":
+            return cls("candidate_fails", final_by_type={"python": "failed", "spark": "failed"})
         raise ValueError(f"unknown scene {name}")
 
 
@@ -124,6 +170,32 @@ class Refused(Exception):
         super().__init__(str(body))
         self.status = status
         self.body = body
+
+
+def options_of(args: dict[str, Any]) -> dict[str, Any]:
+    """A job's `options` as the platform's `create_job` writes them (web/apps/mcp/src/tools/write.ts): the type, and
+    by type the program and its git repository (sas), the two sides and the tolerance spread flat (compare), the
+    module (python)."""
+    kind = args.get("type")
+    options: dict[str, Any] = {"type": kind}
+    for key in ("instance_type", "module", "gpu"):
+        if key in args:
+            options[key] = args[key]
+    if kind == "sas":
+        for key in ("program", "lines", "output"):
+            if key in args:
+                options[key] = args[key]
+        if args.get("repository"):
+            options["repository"] = {"type": "git", **args["repository"]}
+    if kind == "compare" and args.get("compare"):
+        options.update(args["compare"])
+    return options
+
+
+def job_type(state: State, job_id: str) -> str | None:
+    options = state.jobs.get(job_id, {}).get("options") or {}
+    kind = options.get("type")
+    return str(kind) if kind else None
 
 
 def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -173,7 +245,7 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
             "id": job_id,
             "name": args.get("name"),
             "project_id": PROJECT,
-            "options": args,
+            "options": options_of(args),
         }
         return {
             "job": state.jobs[job_id],
@@ -209,41 +281,71 @@ def run_tool(state: State, name: str, args: dict[str, Any]) -> dict[str, Any]:
         )
         if run["status"] in ("queued", "running"):
             if not scene.stuck and seen > scene.polls_until_done:
-                run["status"] = scene.final
+                kind = job_type(state, run["job_id"])
+                run["status"] = scene.final_by_type.get(kind or "", scene.final)
                 run["updated"] = _iso(created + timedelta(seconds=scene.run_seconds))
+                if (
+                    kind == "compare"
+                    and run["status"] == "complete"
+                    and scene.compare_results is not None
+                ):
+                    run["metadata"] = {"results": dict(scene.compare_results)}
             elif seen > 1:
                 run["status"] = "running"
                 run["updated"] = _iso(created + timedelta(seconds=seen))
         return {"run": dict(run)}
     if name == "get_run_logs":
-        lines = (
-            LOG_OOM
-            if scene.final == "failed"
-            else ["step 1/3 sampling", "step 2/3 aggregating", "done"]
-        )
+        run = state.runs.get(str(args.get("run_id"))) or {}
+        kind = job_type(state, str(run.get("job_id") or args.get("job_id")))
+        ended = scene.final_by_type.get(kind or "", scene.final)
+        if kind == "sas" and ended == "failed":
+            lines = list(scene.sas_log)
+        elif ended == "failed":
+            lines = LOG_OOM
+        else:
+            lines = ["step 1/3 sampling", "step 2/3 aggregating", "done"]
         return {
             "entries": lines,
             "next_cursor": None,
             "ended": True,
-            "status": scene.final,
+            "status": ended,
         }
     if name == "get_run_report":
-        steps = [
-            {
-                "name": "aggregate",
-                "outcome": "failure" if scene.final == "failed" else "success",
-            }
-        ]
+        run = state.runs.get(str(args.get("run_id"))) or {}
+        kind = job_type(state, str(run.get("job_id") or args.get("job_id")))
+        ended = scene.final_by_type.get(kind or "", scene.final)
+        if kind == "compare" and scene.compare_results is not None:
+            same = bool(scene.compare_results.get("equal"))
+            steps = [
+                {"name": "row counts", "outcome": "success"},
+                {"name": "rows present on one side only", "outcome": "success"},
+                {
+                    "name": "different rows",
+                    "outcome": "success" if same else "failure",
+                    "failing_rows": scene.compare_results.get("different", 0),
+                },
+            ]
+        else:
+            steps = [
+                {
+                    "name": "aggregate",
+                    "outcome": "failure" if ended == "failed" else "success",
+                }
+            ]
+        counts: dict[str, int] = {}
+        for step in steps:
+            counts[step["outcome"]] = counts.get(step["outcome"], 0) + 1  # type: ignore[type-var]
         return {
             "available": True,
             "producer": "script",
-            "counts": {steps[0]["outcome"]: 1},
+            "counts": counts,
             "steps": steps,
         }
     if name == "list_run_files":
-        files = (
-            [] if scene.final == "failed" else [{"name": "summary.csv", "size": 412}]
-        )
+        run = state.runs.get(str(args.get("run_id"))) or {}
+        kind = job_type(state, str(run.get("job_id") or args.get("job_id")))
+        failed = scene.final_by_type.get(kind or "", scene.final) == "failed"
+        files = [] if failed else [{"name": "summary.csv", "size": 412}]
         return {"total": len(files), "files": files}
     if name == "read_run_file":
         return {

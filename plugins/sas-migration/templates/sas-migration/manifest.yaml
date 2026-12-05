@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: sas-migration
+  version: 0.1.0
+  display: SAS migration · convert, compare on the data platform, validate
+  description: >-
+    A client's SAS estate converted to Python and PySpark with proof of equivalence. An agent inventories the
+    programs; a migration lead confirms the list and chooses the reference (the output of the original program
+    run by graal-sas, or the client's own SAS outputs: no default); then one work item per program output. The
+    data platform runs the original program and the conversion on the same frozen inputs and its own comparison
+    job measures the two outputs; nothing but that measure lets a conversion reach the program's owner, who
+    validates it alone. A conversion that differs goes back to the converter, three times, then to a person who may
+    set a tolerance; a program the platform cannot run has no graal-sas reference.
+requires:
+  # Work items are opened by the inventory's fan-out, which the internal tracker provides.
+  connectors:
+    tracker: internal
+  # The organisation's MCP connector, by NAME: the agents' tools are `compute__<tool>`, and the wait job calls
+  # `compute__get_run` and `compute__get_job`. The administrator opens only the tools README.md lists.
+  org_connectors:
+    compute: mcp
+defaults:
+  workflows:
+    - ./workflows/sas-migration.yaml
+    - ./workflows/sas-program-conversion.yaml
+  default_workflow: sas-migration
+  policy: ./policy.yaml
+  # The agents `sas-*` and the skills come with the plugin; `reviewer`, `review-responder` and `ci-fixer` with
+  # `software-delivery`, which the plugin requires.
+inputs: []
+steps: []

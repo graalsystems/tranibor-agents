@@ -2,7 +2,7 @@
 
 The profile `time-billing/time-billing@1` of a services company's time and billing system: what any provider's MCP server must serve, version 0 of the back-office
 connectors. This plugin holds only the profile; a provider plugin brings the server that `implements:
-[time-billing/time-billing@1]`, and the agents that use it come with the workflows that need them. No provider exists yet.
+[time-billing/time-billing@1]`, and the agents that use it come with the workflows that need them. The first provider is `boondmanager`.
 
 | Part | Path | What it is |
 |:--|:--|:--|

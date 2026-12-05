@@ -313,11 +313,11 @@ def test_the_parent_s_inputs_declare_the_threshold_and_what_the_jobs_read() -> N
         assert "fields.json" in script
 
 
-def test_the_agent_names_no_platform_and_the_plugin_no_former_name() -> None:
+def test_the_agent_names_no_platform() -> None:
+    # The former product name is the repository's own guard (`tests/`), not this plugin's.
     for path in PLUGIN.rglob("*"):
         if path.is_file() and path.suffix in {".yaml", ".md"}:
             text = path.read_text(encoding="utf-8").lower()
-            assert "choregos" not in text, path
             # The plugin's own folders, not the checkout's: CI clones this repository under `agents/`.
             if path.relative_to(PLUGIN).parts[0] in {"agents", "skills", "templates"}:
                 assert "lacydon" not in text, path

@@ -49,12 +49,54 @@ def errors(config: dict[str, Any]) -> list[str]:
     return [e.message for e in validator.iter_errors(config)]
 
 
-def test_every_served_tool_is_declared_a_read_and_nothing_else(mcp: Mcp) -> None:
+#: The reads, and the writes of stage 4 with the approval floor each one keeps.
+READS = {"list_events_with", "search_mail_with", "search_chats_with", "list_events", "list_attachments"}
+WRITES = {
+    "create_draft": False,
+    "send_draft": True,
+    "create_event": True,
+    "update_event": True,
+    "delete_event": True,
+    "save_attachment_to_site": False,
+}
+
+
+def test_every_served_tool_is_declared_with_its_access(mcp: Mcp) -> None:
     served = {tool["name"] for tool in mcp.rpc("tools/list", {})["tools"]}
-    assert served == set(operations()) == {"list_events_with", "search_mail_with", "search_chats_with"}
+    assert (
+        served
+        == set(operations())
+        == {
+            "list_events_with",
+            "search_mail_with",
+            "search_chats_with",
+            "list_events",
+            "list_attachments",
+            "create_draft",
+            "send_draft",
+            "create_event",
+            "update_event",
+            "delete_event",
+            "save_attachment_to_site",
+        }
+    )
     for name, op in operations().items():
-        assert op["access"] == "read", name
-        assert not {"human_approval", "compensation", "platform_arguments"} & set(op), name
+        if name in READS:
+            assert op["access"] == "read", name
+            assert not {"human_approval", "compensation", "platform_arguments"} & set(op), name
+            continue
+        assert op["access"] == "write", name
+        assert op.get("platform_arguments") == ["action_key"], f"{name}: a write takes the platform's action_key"
+        assert op.get("human_approval", False) is WRITES[name], f"{name}: its approval floor"
+
+
+def test_a_write_others_see_is_compensated_or_final() -> None:
+    ops = operations()
+    assert ops["create_event"]["compensation"]["operation"] == "delete_event"
+    assert ops["update_event"]["compensation"]["operation"] == "update_event"
+    assert "previous" in ops["update_event"]["compensation"]["arguments"]["changes"]
+    # a mail sent cannot be unsent: no compensation, and always a person's approval
+    assert "compensation" not in ops["send_draft"] and ops["send_draft"]["human_approval"] is True
 
 
 def test_the_rest_of_the_descriptor() -> None:
@@ -84,7 +126,8 @@ def test_the_consent_configuration_is_accepted_for_both_stages() -> None:
     [
         (("identity_modes",), ["service"]),
         (("identity_modes",), ["user_consent", "service"]),
-        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Mail.ReadWrite"]),
+        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Files.ReadWrite.All"]),
+        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Sites.ReadWrite.All"]),
         (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "https://graph.microsoft.com/.default"]),
         (("user_consent", "scopes"), ["offline_access", "Mail.Read"]),
         (("user_consent", "scopes"), ["Calendars.Read"]),

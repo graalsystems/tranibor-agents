@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from tranibor_microsoft_365.entra import GRAPH_APP_ID, SCOPES, main, problems
+from tranibor_microsoft_365.entra import GRAPH_APP_ID, SCOPES, STAGES, main, problems
 
 ENTRA = Path(__file__).resolve().parents[1] / "entra"
 
@@ -27,9 +27,25 @@ def scopes(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return accesses
 
 
-@pytest.mark.parametrize("stage", [2, 3])
+@pytest.mark.parametrize("stage", [2, 3, 4])
 def test_the_shipped_applications_are_exactly_their_stage(stage: int) -> None:
     assert problems(app(stage), stage) == []
+
+
+def test_stage_4_adds_the_writes_and_nothing_wider() -> None:
+    writes = sorted(STAGES[4] - STAGES[3])
+    assert writes == [
+        "Calendars.ReadWrite",
+        "Calendars.ReadWrite.Shared",
+        "Mail.ReadWrite",
+        "Mail.ReadWrite.Shared",
+        "Mail.Send",
+        "Sites.Selected",
+    ]
+    assert problems(app(3), 4) == [f"{name}: missing for stage 4" for name in writes]
+    assert problems(app(4), 3) == [f"{name}: not a permission of stage 3" for name in writes]
+    # a shared mailbox's draft is sent by a person; no permission reaches every site or file
+    assert not {"Mail.Send.Shared", "Sites.ReadWrite.All", "Files.ReadWrite.All"} & set(SCOPES)
 
 
 def test_stage_3_is_too_wide_for_stage_2_and_stage_2_too_narrow_for_3() -> None:
@@ -81,7 +97,7 @@ def test_the_application_s_other_rules(change: Any, says: str) -> None:
 
 
 def test_the_shipped_files_name_graph_s_delegated_ids() -> None:
-    for stage in (2, 3):
+    for stage in (2, 3, 4):
         (resource,) = app(stage)["requiredResourceAccess"]
         assert resource["resourceAppId"] == GRAPH_APP_ID
         assert {a["id"] for a in resource["resourceAccess"]} <= set(SCOPES.values())

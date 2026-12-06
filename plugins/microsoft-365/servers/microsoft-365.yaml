@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # The Microsoft 365 MCP server, as the platform runs and governs it (ADR 0096). Source: ../server.
-# It reads Microsoft Graph as the person a call is made for, with that person's token only (a
-# `user_consent` connected account, the core's ADR 0135, sent in X-Tranibor-User-Token, X-Choregos-User-Token
-# from a core before 0.30.0), and refuses a
-# call without one: it holds no credential and no identity of its own, and stores nothing.
+# It reads, and from stage 4 writes, Microsoft Graph as the person a call is made for, with that person's
+# token only (a `user_consent` connected account, the core's ADR 0135, sent in X-Tranibor-User-Token,
+# X-Choregos-User-Token from a core before 0.30.0), and refuses a call without one: it holds no credential
+# and no identity of its own, and stores nothing but, in its process, the result of each governed write
+# (idempotence, `action_key`).
 name: microsoft-365
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/microsoft-365-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -54,9 +55,23 @@ config_schema:
           pattern: "^(env|store):[A-Za-z0-9_./-]{1,200}$"
         scopes:
           type: array
-          description: The delegated permissions asked; offline_access and Calendars.Read always, Mail.Read and Chat.Read for the mail and chat reads.
+          description: >-
+            The delegated permissions asked; offline_access and Calendars.Read always, Mail.Read and Chat.Read for
+            the mail and chat reads (stage 3), and for the writes (stage 4) Mail.ReadWrite, Mail.Send,
+            Calendars.ReadWrite, Mail.ReadWrite.Shared, Calendars.ReadWrite.Shared and Sites.Selected.
           uniqueItems: true
-          items: {enum: [offline_access, Calendars.Read, Mail.Read, Chat.Read]}
+          items:
+            enum:
+              - offline_access
+              - Calendars.Read
+              - Mail.Read
+              - Chat.Read
+              - Mail.ReadWrite
+              - Mail.Send
+              - Calendars.ReadWrite
+              - Mail.ReadWrite.Shared
+              - Calendars.ReadWrite.Shared
+              - Sites.Selected
           allOf:
             - contains: {const: offline_access}
             - contains: {const: Calendars.Read}
@@ -66,7 +81,15 @@ config_schema:
 egress:
   hosts: [graph.microsoft.com]
 
-# Reads only. Graph decides what the person may read; the server minimises what it returns.
+# Graph decides what the person may read or write; the server minimises what it returns. A read is allowed;
+# a write waits for a person's approval unless the organisation lowers it, and `human_approval: true` is a
+# floor it can never lower. The floor is on every write someone else sees: a mail sent, an event (its
+# attendees, who may be outside the organisation, receive an invitation, an update or a cancellation; the
+# platform cannot yet condition an approval on the arguments, the core's ADR 0250). A draft is seen by no one
+# but the people who can open that mailbox, and a file copied to a site by its members: both stay under the
+# platform's default approval, which an organisation may lower. `platform_arguments: [action_key]` is the
+# idempotency key the platform fills, never the agent: the same key twice writes once. No operation takes,
+# writes or sends a bank detail.
 operations:
   - name: list_events_with
     access: read
@@ -77,11 +100,59 @@ operations:
   - name: search_chats_with
     access: read
     description: The person's Teams one-to-one and group chats with another person, since a date; the latest message's snippet only (Chat.Read).
+  - name: list_events
+    access: read
+    description: Every event of the person's calendar, or of one delegated to them, in a window of at most 14 days; a snippet, never a body nor an attachment (Calendars.Read; a delegated calendar, Calendars.ReadWrite.Shared, stage 4).
+  - name: list_attachments
+    access: read
+    description: A message's attachments, name, size and type, never their content; the person's mailbox (Mail.Read) or a shared one (Mail.ReadWrite.Shared, stage 4).
+
+  # Stage 4: the writes, still as the person.
+  - name: create_draft
+    access: write
+    description: A draft mail, never sent, in the person's mailbox or a shared or delegated one; a new mail or a reply in a thread. Sanitised HTML, no bank detail (Mail.ReadWrite, Mail.ReadWrite.Shared).
+    platform_arguments: [action_key]
+  - name: send_draft
+    access: write
+    human_approval: true
+    description: Sends a draft of the person's own mailbox, once; never a draft carrying a bank detail. Always approved by a person (Mail.Send).
+    platform_arguments: [action_key]
+  - name: create_event
+    access: write
+    human_approval: true
+    description: An event in the person's calendar or a delegated one; its attendees receive an invitation. Undone by deleting it (Calendars.ReadWrite, Calendars.ReadWrite.Shared).
+    platform_arguments: [action_key]
+    compensation:
+      operation: delete_event
+      arguments:
+        event_id: "{{ result.event_id }}"
+        calendar_owner: "{{ result.calendar_owner }}"
+  - name: update_event
+    access: write
+    human_approval: true
+    description: Changes an event's subject, times, location, body or attendees; answers the values it replaced, which written back undo it (Calendars.ReadWrite, Calendars.ReadWrite.Shared).
+    platform_arguments: [action_key]
+    compensation:
+      operation: update_event
+      arguments:
+        event_id: "{{ result.event_id }}"
+        changes: "{{ result.previous | tojson }}"
+        calendar_owner: "{{ result.calendar_owner }}"
+  - name: delete_event
+    access: write
+    human_approval: true
+    description: Deletes an event this server created, create_event's compensation; any other event is refused. Its attendees receive a cancellation.
+    platform_arguments: [action_key]
+  - name: save_attachment_to_site
+    access: write
+    description: Copies a mail's attached file into a folder of a SharePoint site's library, never over an existing file; the person's rights, on a site the application was granted (Sites.Selected).
+    platform_arguments: [action_key]
 
 # How the platform runs this server on its fake for the eval matrix (core #1372): the variable that
 # switches it to its seeded in-memory tenant (server/src/tranibor_microsoft_365/fake.py), which no
 # configuration field reaches. The platform adds its own token (TRANIBOR_SERVER_TOKEN) and nothing of the
-# configuration. A call still needs a person's token: the fake reads Camille's mailbox for any token.
+# configuration. A call still needs a person's token: the fake reads and writes Camille's mailbox for any
+# token.
 fake:
   env: {M365_FAKE: "1"}
   scenes: [default]

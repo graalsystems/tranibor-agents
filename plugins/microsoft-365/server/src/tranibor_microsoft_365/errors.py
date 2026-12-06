@@ -5,6 +5,8 @@
   revoked). The server has no identity of its own and never calls Graph without the person's token.
 - `invalid_arguments`: refused before any call to Graph.
 - `forbidden`: Graph refused the person (a permission the tenant has not consented to, a policy).
+- `conflict`: the call is well formed but the state forbids it: an `action_key` already used for another
+  call, a draft already sent, a file of that name already in the folder, an event this server did not create.
 - `not_found`, `rate_limited`, `upstream_error`: what Graph answered, or that it could not be reached.
 """
 
@@ -16,6 +18,7 @@ Code = Literal[
     "identity_unavailable",
     "invalid_arguments",
     "forbidden",
+    "conflict",
     "not_found",
     "rate_limited",
     "upstream_error",

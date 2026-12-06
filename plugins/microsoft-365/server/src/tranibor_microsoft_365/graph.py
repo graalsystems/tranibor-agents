@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A thin read-only client of Microsoft Graph, called with the person's token for one call.
+"""A thin client of Microsoft Graph, called with the person's token for one call.
+
+Reads go through `get` and `pages`; the stage-4 writes through `send` (POST, PATCH, PUT, DELETE), which
+answers the JSON Graph returned, or an empty dict for a 202 or a 204.
 
 The token is sent to `GRAPH_URL` only: a next page (`@odata.nextLink`) outside it is refused, so a
 response can never steer the person's token to another host. No redirect is followed. Nothing is
@@ -9,7 +12,7 @@ cached or stored, and neither the token nor a response body is ever logged or pu
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -17,6 +20,9 @@ from .config import GRAPH_URL
 from .errors import Failure
 
 TIMEOUT_S = 15.0
+#: An attachment copied to a site travels in one request: a longer timeout than a read's.
+UPLOAD_TIMEOUT_S = 120.0
+Method = Literal["POST", "PATCH", "PUT", "DELETE"]
 
 
 class Graph:
@@ -32,6 +38,43 @@ class Graph:
     ) -> dict[str, Any]:
         async with self._client() as client:
             return await self._get(client, token, f"{self.base_url}{path}", params, headers)
+
+    async def send(
+        self,
+        method: Method,
+        token: str,
+        path: str,
+        *,
+        json: Mapping[str, Any] | None = None,
+        content: bytes | None = None,
+        params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """A write to `path` under `GRAPH_URL`: the JSON Graph answered, `{}` for a 202 or a 204."""
+        sent = {"Authorization": f"Bearer {token}", "Accept": "application/json", **(headers or {})}
+        timeout = UPLOAD_TIMEOUT_S if content is not None else TIMEOUT_S
+        async with httpx.AsyncClient(transport=self.transport, timeout=timeout, follow_redirects=False) as client:
+            try:
+                response = await client.request(
+                    method, f"{self.base_url}{path}", params=params, json=json, content=content, headers=sent
+                )
+            except httpx.HTTPError as error:
+                raise Failure(
+                    "upstream_error", f"Microsoft Graph could not be reached ({type(error).__name__})"
+                ) from None
+        if response.status_code in (202, 204):
+            return {}
+        if response.status_code in (200, 201):
+            try:
+                body = response.json()
+            except ValueError:
+                raise Failure(
+                    "upstream_error", "Microsoft Graph answered something that is not JSON", response.status_code
+                ) from None
+            if not isinstance(body, dict):
+                raise Failure("upstream_error", "Microsoft Graph answered an unexpected shape", response.status_code)
+            return body
+        raise _failure(response)
 
     async def pages(
         self,
@@ -107,6 +150,8 @@ def _failure(response: httpx.Response) -> Failure:
         )
     if status == 404:
         return Failure("not_found", f"Microsoft Graph found nothing there ({code})", status)
+    if status in (409, 412):
+        return Failure("conflict", f"Microsoft Graph refused the change in the current state ({code})", status)
     if status == 429:
         retry = response.headers.get("Retry-After", "")
         after = f", retry after {retry} s" if retry.isdigit() else ""

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The three reads, over Graph with the person's token, minimised on the server.
+"""The reads, over Graph with the person's token, minimised on the server.
 
 Minimisation, whatever Graph returns:
 
-- at most `MAX_ITEMS` (20) items per call, and at most `MAX_ATTENDEES` people listed per event;
+- at most `MAX_ITEMS` (20) items per call (`MAX_CALENDAR_ITEMS`, 50, for `list_events`, a calendar of up to
+  two weeks), and at most `MAX_ATTENDEES` people listed per event;
 - never a full body: a snippet of at most `SNIPPET_CHARS` (300) characters, as plain text;
 - never an attachment, nor whether there is one: attachments are never asked of Graph;
 - a message or a chat is returned only when the other person takes part in it (sender or recipient of
@@ -33,6 +34,10 @@ MAX_ATTENDEES = 20
 SNIPPET_CHARS = 300
 #: The widest calendar window one call reads, and how far back mail and chats are searched.
 MAX_WINDOW = timedelta(days=92)
+#: The widest window of `list_events`, which returns more of each event.
+MAX_CALENDAR_WINDOW = timedelta(days=14)
+MAX_CALENDAR_ITEMS = 50
+MAX_CATEGORIES = 10
 MAX_LOOKBACK = timedelta(days=366)
 PAGE = 50
 MAX_PAGES = 4
@@ -73,6 +78,38 @@ class Event(BaseModel):
     is_cancelled: bool
 
 
+class CalendarEvent(BaseModel):
+    id: str | None
+    subject: str | None
+    start: str | None
+    end: str | None
+    is_all_day: bool
+    location: str | None
+    organizer: Person | None
+    attendees: list[Attendee]
+    attendee_count: int
+    is_online_meeting: bool
+    is_cancelled: bool
+    #: free, tentative, busy, oof, workingElsewhere or unknown, as Graph says.
+    show_as: str | None
+    categories: list[str]
+    #: At most 300 characters of the event's text, as plain text; never its full body.
+    snippet: str
+    #: Where a person opens the event in Outlook on the web.
+    web_link: str | None
+
+
+class CalendarEvents(BaseModel):
+    source: str = SOURCE
+    as_of: str
+    #: `me`, or the delegated calendar's owner.
+    mailbox: str
+    start: str
+    end: str
+    events: list[CalendarEvent]
+    truncated: bool
+
+
 class Events(BaseModel):
     source: str = SOURCE
     as_of: str
@@ -85,6 +122,8 @@ class Events(BaseModel):
 
 
 class MailThread(BaseModel):
+    #: Graph's immutable id of the latest message: what `list_attachments` and `save_attachment_to_site` take.
+    message_id: str | None
     subject: str | None
     #: When the latest message of the thread the two share was received.
     date: str | None
@@ -157,6 +196,17 @@ def address_of(value: str, name: str = "with_upn") -> str:
     if not _ADDRESS.match(text):
         raise invalid(f"`{name}` is a user principal name or an e-mail address (name@domain)")
     return text.lower()
+
+
+def owner_of(value: str | None, name: str) -> str:
+    """`me`, or the address of a shared or delegated mailbox or calendar."""
+    if value is None or not value.strip() or value.strip().lower() == "me":
+        return "me"
+    return address_of(value, name)
+
+
+def base_of(owner: str) -> str:
+    return "/me" if owner == "me" else f"/users/{quote(owner, safe='')}"
 
 
 def snippet(text: Any, *, markup: bool = False) -> str:
@@ -264,6 +314,67 @@ class Tools:
             truncated=len(matched) > limit,
         )
 
+    async def list_events(
+        self, token: str, start: str, end: str, mailbox: str | None = None, limit: int = MAX_CALENDAR_ITEMS
+    ) -> CalendarEvents:
+        """Every event of a calendar in a window of at most 14 days: the person's, or one delegated to them."""
+        now = self.clock()
+        owner = owner_of(mailbox, "mailbox")
+        if not 1 <= limit <= MAX_CALENDAR_ITEMS:
+            raise invalid(f"`limit` is between 1 and {MAX_CALENDAR_ITEMS}")
+        low, high = parse_moment(start, "start"), parse_moment(end, "end")
+        if high <= low:
+            raise invalid("`end` is after `start`")
+        if high - low > MAX_CALENDAR_WINDOW:
+            raise invalid(f"the window spans at most {MAX_CALENDAR_WINDOW.days} days")
+        params = {
+            "startDateTime": iso(low),
+            "endDateTime": iso(high),
+            "$top": str(PAGE),
+            "$select": "id,subject,start,end,isAllDay,location,organizer,attendees,isOnlineMeeting,isCancelled,"
+            "showAs,categories,bodyPreview,webLink",
+            "$orderby": "start/dateTime",
+        }
+        found: list[CalendarEvent] = []
+        async for page in self.graph.pages(
+            token, f"{base_of(owner)}/calendarView", params, max_pages=EVENT_PAGES, headers=UTC_PREFERENCE
+        ):
+            for raw in page:
+                event = _event(raw)
+                place = raw.get("location")
+                location = place.get("displayName") if isinstance(place, dict) else None
+                categories = [c for c in _list(raw, "categories") if isinstance(c, str)][:MAX_CATEGORIES]
+                show_as = raw.get("showAs")
+                link = raw.get("webLink")
+                found.append(
+                    CalendarEvent(
+                        id=event.id,
+                        subject=event.subject,
+                        start=event.start,
+                        end=event.end,
+                        is_all_day=event.is_all_day,
+                        location=location if isinstance(location, str) and location else None,
+                        organizer=event.organizer,
+                        attendees=event.all_attendees[:MAX_ATTENDEES],
+                        attendee_count=len(event.all_attendees),
+                        is_online_meeting=event.is_online_meeting,
+                        is_cancelled=event.is_cancelled,
+                        show_as=show_as if isinstance(show_as, str) else None,
+                        categories=categories,
+                        snippet=snippet(raw.get("bodyPreview")),
+                        web_link=link if isinstance(link, str) and link.startswith("https://") else None,
+                    )
+                )
+        found.sort(key=lambda e: e.start or "")
+        return CalendarEvents(
+            as_of=iso(now),
+            mailbox=owner,
+            start=iso(low),
+            end=iso(high),
+            events=found[:limit],
+            truncated=len(found) > limit,
+        )
+
     # ─────────────────────────── mail ───────────────────────────
 
     async def search_mail_with(self, token: str, with_upn: str, since: str, limit: int = 10) -> Mail:
@@ -273,12 +384,14 @@ class Tools:
         limit = _limit(limit)
         params = {
             "$search": f'"participants:{other}"',
-            "$select": "subject,receivedDateTime,from,sender,toRecipients,ccRecipients,bccRecipients,"
+            "$select": "id,subject,receivedDateTime,from,sender,toRecipients,ccRecipients,bccRecipients,"
             "bodyPreview,conversationId,isDraft",
             "$top": str(PAGE),
         }
         threads: dict[str, list[tuple[datetime, dict[str, Any]]]] = {}
-        async for page in self.graph.pages(token, "/me/messages", params, max_pages=MAX_PAGES):
+        async for page in self.graph.pages(
+            token, "/me/messages", params, max_pages=MAX_PAGES, headers={"Prefer": 'IdType="ImmutableId"'}
+        ):
             older = 0
             for raw in page:
                 received = graph_moment(raw.get("receivedDateTime"))
@@ -309,6 +422,7 @@ class Tools:
             since=iso(floor),
             threads=[
                 MailThread(
+                    message_id=raw.get("id") if isinstance(raw.get("id"), str) else None,
                     subject=raw.get("subject") if isinstance(raw.get("subject"), str) else None,
                     date=iso(received),
                     sender=_person(raw.get("from")) or _person(raw.get("sender")),

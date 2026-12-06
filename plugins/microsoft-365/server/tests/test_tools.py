@@ -172,7 +172,7 @@ def test_mail_is_minimised(mcp: Mcp) -> None:
     selected = mcp.fake.requests[0].url.params["$select"].split(",")
     assert "body" not in selected and "hasAttachments" not in selected and "attachments" not in selected
     (thread,) = result["threads"]
-    assert set(thread) == {"subject", "date", "sender", "snippet", "message_count"}
+    assert set(thread) == {"message_id", "subject", "date", "sender", "snippet", "message_count"}
 
 
 def test_a_long_preview_is_cut_at_300_characters(mcp: Mcp) -> None:

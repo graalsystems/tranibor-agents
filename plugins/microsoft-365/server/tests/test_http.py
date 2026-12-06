@@ -16,7 +16,7 @@ def test_healthz(http: TestClient) -> None:
     assert http.get("/healthz", headers={"Authorization": ""}).json() == {
         "status": "ok",
         "fake": True,
-        "version": "0.1.2",
+        "version": "0.2.0",
     }
 
 
@@ -43,7 +43,19 @@ def test_a_persons_token_does_not_replace_the_platforms(http: TestClient) -> Non
 def test_the_tools_are_listed_without_a_person(mcp: Mcp) -> None:
     """The platform discovers the tools with its own token: no person is needed to list them."""
     tools = mcp.rpc("tools/list", {})["tools"]
-    assert {t["name"] for t in tools} == {"list_events_with", "search_mail_with", "search_chats_with"}
+    assert {t["name"] for t in tools} == {
+        "list_events_with",
+        "search_mail_with",
+        "search_chats_with",
+        "list_events",
+        "list_attachments",
+        "create_draft",
+        "send_draft",
+        "create_event",
+        "update_event",
+        "delete_event",
+        "save_attachment_to_site",
+    }
     for tool in tools:
         assert tool["outputSchema"]["properties"]["source"]
         assert "as_of" in tool["outputSchema"]["required"]

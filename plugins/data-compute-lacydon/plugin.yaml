@@ -8,7 +8,9 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: data-compute-lacydon
-  version: 0.1.1
+  version: 0.1.2
+  # 0.1.2: the procedure says what `get_run_logs` needs (the tenant's storage) and that `cancel_run` exists only on a
+  # server that is not exposed.
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-

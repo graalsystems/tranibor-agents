@@ -60,7 +60,12 @@ thing: run computations in **one project**.
    the write then answers *pending approval*, runs nothing, and the work item waits (see "Permissions").
 4. **`cancel_run` is off unless the operator turned it on.** Lacydon registers its destructive tools only when
    the MCP server starts with `GRAAL_MCP_ALLOW_DESTRUCTIVE=1`. Without it `cancel_run` is not served, and the
-   submit agent simply cannot cancel (a person stops a run in the console).
+   submit agent simply cannot cancel (a person stops a run in the console). The server **refuses to start** with
+   that variable when it is exposed (SEC-14: it listens off the loopback, or a public name is in
+   `GRAAL_MCP_ALLOWED_HOSTS`), so a server deployed under its own domain never serves `cancel_run`: leave it closed
+   in Tranibor, and the budget check of the submit agent can only stop at saying so in its notes. Proven on a
+   local, non-exposed server (loopback listener behind a raw TCP forwarder, the `Host` header untouched): the
+   run was stopped (status `killed`, which the wait step reads as `cancelled`).
 
 ## Permissions
 
@@ -140,8 +145,9 @@ Run end to end (connector, broker, MCP server, k3d run, wait step); what a first
 - The run image must not run as root (`runAsNonRoot` error otherwise); the runtime and toolbox images must be set
   on the API (`501` otherwise).
 - Lacydon names a finished run `complete`, not `succeeded`: the wait step maps both to `succeeded`.
-- `get_run_logs` can answer `400 TENANT_CONFIGURATION_ERROR` when the tenant has no blob-storage bucket; the
-  run's own pod log is then the only log.
+- `get_run_logs` answers `400 TENANT_CONFIGURATION_ERROR` while the tenant has no object storage (no `projects`
+  bucket): provision it (`POST /tenants/{id}/storage`, platform administrator); the logs then read through the
+  connector (247 lines of a 60 s run, read by the report step).
 - `external_ref` (the work item key) is on `get_run` and in the audit (`GET /audit/actions?external_ref=`).
 
 ### What is not confirmed

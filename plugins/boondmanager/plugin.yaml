@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# The BoondManager server of the `time-billing` profile (ADR 0224): it serves time-billing/time-billing@1 from a
+# BoondManager tenant (external API, JWT client authentication), and the procedure an administrator follows to
+# create a dedicated API user with minimal rights. The profile, its documentation and its tests live in the
+# `time-billing` plugin, which this one requires.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: boondmanager
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Serve a BoondManager tenant to the agents that use the `time-billing` profile: people, clients, projects,
+    orders and what remains on them, timesheets, deliveries, invoices, absences and expense lines, read; draft
+    invoices and expense-report validation, each under approval. Nothing is issued, sent or paid.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: [{name: time-billing, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/boondmanager.yaml]

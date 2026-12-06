@@ -3,7 +3,7 @@ title: "Time and billing: the time-billing plugin"
 sidebar_label: Time and billing
 description: "The time-billing plugin: the time-billing/time-billing@1 profile (people, clients, projects, orders, timesheets, deliveries, invoices, absences, expense lines; draft invoices and expense-report validation under approval) and how a provider implements it."
 profile: time-billing/time-billing@1
-provider_labels: ""
+provider_labels: "boondmanager: BoondManager"
 ---
 
 # Time and billing: the time-billing plugin
@@ -14,7 +14,7 @@ close a month of billable work and check the month's expenses. The work is split
 - **`time-billing`, the profile plugin.** It declares the profile `time-billing/time-billing@1`: nineteen tools,
   their schemas and their governance floor. It runs no server and reaches no system on its own.
 - **A provider plugin per system.** Each one runs one MCP server that implements `time-billing/time-billing@1` for
-  one product, and ships the setup page of its connector. **No provider is published yet.**
+  one product, and ships the setup page of its connector. The first is `boondmanager`, for BoondManager.
 
 ## What the profile serves
 

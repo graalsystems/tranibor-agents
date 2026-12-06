@@ -69,11 +69,8 @@ Input: `{"key": "mail:<id>"}`
 ```
 
 - `title` is the subject (at most 300 characters); `body` the body as plain text (HTML reduced to text:
-  no tag, style, script or image, entities decoded; at most 8000 characters). An attachment's content is never read:
-  `fields.has_attachments` says there are some (`classify_attachments` lists names, types and sizes).
-  A mail item also carries `fields.fraud_risk` (`{flagged, reasons}`), `fields.category` (a suggestion, or `null`)
-  and `fields.categories` (the configured names); a flagged mail's `labels` is `["fraud-risk"]`, without the
-  start label.
+  no tag, style, script or image, entities decoded; at most 8000 characters). Attachments are never read:
+  `fields.has_attachments` says there are some.
 - `state` is the `Tranibor: <state>` category (or the former `Choregos: <state>`, which a server before
   0.1.3 wrote), `New` without one; `labels` is `[start label]`
   (`M365_DESK_START_LABEL`, `agent-ready` by default) while the message has no such category, `[]`

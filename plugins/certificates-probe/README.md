@@ -7,7 +7,7 @@ no provider. **Read-only**: it sends no application data and writes nothing.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `certificates-probe` 0.1.3, requires `certificates` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `certificates-probe` 0.1.2, requires `certificates` |
 | Server | [`servers/certificates-probe.yaml`](servers/certificates-probe.yaml), [`server/`](server) | `implements: [certificates/certificates@1]`, over a TLS handshake, and its `fake` |
 | Procedure | [`procedures/connector.mcp.certificates-probe.md`](procedures/connector.mcp.certificates-probe.md) | what to list, what it reports, revoking |
 

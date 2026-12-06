@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: Apache-2.0
+# The feed server of the `vulnerability` plugin, as the platform runs and governs it (ADR 0094, ADR 0224).
+# READ-ONLY: it reads one JSON document a detector publishes over HTTPS (`vulnerability-feed/1`,
+# ../feed.schema.json) and writes nothing anywhere. Source: ../server. A tool not listed in `operations` is
+# refused by the platform.
+name: vuln-feed
+# The profiles this server serves (declared by the `vulnerability` plugin, which this plugin requires). The tools
+# below are both profiles', with their governance; `get_provider` is the same tool in both and is served once.
+# Both profiles' conformance suites run in ../server/tests.
+implements: [vulnerability/inventory@1, vulnerability/exposure@1]
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/vuln-feed-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+
+# What an administrator types when installing the plugin. Each property reaches the server as the environment
+# variable named in `x-env`; `secret_fields` are sealed and never shown again.
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [feed_url]
+  properties:
+    feed_url:
+      type: string
+      title: Feed URL
+      format: uri
+      pattern: "^https://"
+      description: The HTTPS address of the detector's vulnerability-feed/1 document, e.g. https://detector.example.com/feed/vulnerability.
+      x-env: VULN_FEED_URL
+      x-help: The detector's team gives it. It must be reachable from the platform; the server reaches no other host.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-feed/docs/feed.md
+    token:
+      type: string
+      title: Feed token
+      minLength: 1
+      description: The bearer token the feed asks for (sent as Authorization Bearer), when it asks for one.
+      x-env: VULN_FEED_TOKEN
+      x-help: A token the detector's team issues for this connector alone, read-only on the feed. Leave it empty for a feed without authentication.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-feed/README.md#the-feed
+    ca_cert:
+      type: string
+      title: CA certificate
+      description: PEM text of the CA that signed the feed's certificate, when it is a private one.
+      x-env: VULN_FEED_CA_CERT
+      x-help: Leave it empty when the feed's certificate is signed by a public CA.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-feed/README.md#the-feed
+    max_age_hours:
+      type: integer
+      title: Maximum age (hours)
+      minimum: 1
+      maximum: 8760
+      default: 48
+      description: A feed observed longer ago than this is stale; its findings are still listed, never taken as a measure.
+      x-env: VULN_FEED_MAX_AGE_HOURS
+      x-help: About twice the detector's period (a daily detector, 48). A stale feed is named in every list, and verify_finding answers not_measured.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-feed/README.md#staleness
+    timeout_s:
+      type: integer
+      title: Timeout (seconds)
+      minimum: 1
+      maximum: 25
+      default: 20
+      description: How long one fetch of the feed may take; the platform cuts a call at 30 seconds.
+      x-env: VULN_FEED_TIMEOUT_S
+      x-help: Raise it only for a large feed on a slow link, never above 25.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-feed/README.md#the-feed
+secret_fields: [token]
+
+# The only host the server may reach: the feed's.
+egress:
+  from_fields: [feed_url]
+
+# Everything this server does is a read; none needs approval and none has an undo. The schemas are the
+# profiles', each with the definitions it points to.
+operations:
+  - name: get_provider
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {}}
+    output_schema: {"$ref": "#/$defs/provider", "$defs": {"provider": {"type": "object", "required": ["instance", "provider", "scope"], "properties": {"instance": {"type": "string", "description": "The name of this instance (its connector's name in the platform)."}, "provider": {"type": "string", "description": "The source behind this instance."}, "scope": {"type": "array", "items": {"type": "string"}, "description": "What this instance is allowed to look at. Nothing else is ever named."}, "sources": {"type": "array", "items": {"type": "string"}, "description": "The systems this instance reads."}, "sees": {"type": "string", "description": "One sentence on what this source can and cannot tell."}}}}}
+  - name: list_assets
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {"kind": {"type": "string", "enum": ["host", "node", "cluster", "image", "repository", "appliance", "service"]}, "env": {"type": "string", "maxLength": 64, "description": "Keep the assets of this environment (e.g. prod)."}, "limit": {"type": "integer", "minimum": 1, "maximum": 500, "description": "At most this many, 200 by default."}}}
+    output_schema: {"type": "object", "required": ["total", "truncated", "assets"], "properties": {"total": {"type": "integer", "description": "How many match, before `limit`."}, "truncated": {"type": "boolean"}, "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}}, "unavailable": {"type": "array", "items": {"$ref": "#/$defs/unavailable"}}}, "$defs": {"asset": {"type": "object", "required": ["id", "kind", "name", "exposure", "criticality"], "properties": {"id": {"type": "string"}, "kind": {"type": "string", "enum": ["host", "node", "cluster", "image", "repository", "appliance", "service"]}, "name": {"type": "string"}, "env": {"type": "string", "description": "The environment, as the source names it (prod, dev, build...)."}, "exposure": {"type": "string", "enum": ["public", "internal", "vpn", "unknown"]}, "criticality": {"type": "string", "enum": ["high", "medium", "low", "unknown"]}, "tags": {"type": "array", "items": {"type": "string"}}, "os": {"type": "string", "description": "Operating system and release, e.g. ubuntu 24.04."}, "address": {"type": "string", "description": "Where the asset answers, when the source says."}, "owner": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}, "description": "The sources that know this asset."}, "last_seen": {"type": "string"}, "relations": {"type": "array", "items": {"type": "object", "required": ["kind", "asset"], "properties": {"kind": {"type": "string", "description": "e.g. \"member_of\", \"runs_on\", \"built_from\"."}, "asset": {"type": "string", "description": "The related asset's id."}}}}}}, "unavailable": {"type": "object", "required": ["id", "reason"], "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}}}}
+  - name: get_asset
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 256}}}
+    output_schema: {"type": "object", "required": ["asset", "notes"], "properties": {"asset": {"$ref": "#/$defs/asset"}, "notes": {"type": "array", "items": {"type": "string"}}}, "$defs": {"asset": {"type": "object", "required": ["id", "kind", "name", "exposure", "criticality"], "properties": {"id": {"type": "string"}, "kind": {"type": "string", "enum": ["host", "node", "cluster", "image", "repository", "appliance", "service"]}, "name": {"type": "string"}, "env": {"type": "string", "description": "The environment, as the source names it (prod, dev, build...)."}, "exposure": {"type": "string", "enum": ["public", "internal", "vpn", "unknown"]}, "criticality": {"type": "string", "enum": ["high", "medium", "low", "unknown"]}, "tags": {"type": "array", "items": {"type": "string"}}, "os": {"type": "string", "description": "Operating system and release, e.g. ubuntu 24.04."}, "address": {"type": "string", "description": "Where the asset answers, when the source says."}, "owner": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}, "description": "The sources that know this asset."}, "last_seen": {"type": "string"}, "relations": {"type": "array", "items": {"type": "object", "required": ["kind", "asset"], "properties": {"kind": {"type": "string", "description": "e.g. \"member_of\", \"runs_on\", \"built_from\"."}, "asset": {"type": "string", "description": "The related asset's id."}}}}}}}}
+  - name: list_inventory_drift
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {}}
+    output_schema: {"type": "object", "required": ["total", "drift"], "properties": {"total": {"type": "integer"}, "drift": {"type": "array", "items": {"$ref": "#/$defs/drift"}}, "unavailable": {"type": "array", "items": {"$ref": "#/$defs/unavailable"}}}, "$defs": {"drift": {"type": "object", "required": ["id", "name", "present_in", "missing_from", "evidence"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "kind": {"type": "string"}, "present_in": {"type": "array", "items": {"type": "string"}}, "missing_from": {"type": "array", "items": {"type": "string"}}, "first_seen": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}}}}, "unavailable": {"type": "object", "required": ["id", "reason"], "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}}}}
+  - name: list_findings
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {"class": {"type": "string", "enum": ["package", "os", "image", "dependency", "config", "eol", "inventory"]}, "asset": {"type": "string", "maxLength": 256}, "fixable": {"type": "boolean"}, "min_severity": {"type": "string", "enum": ["critical", "high", "medium", "low"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 500, "description": "At most this many, 100 by default."}}}
+    output_schema: {"type": "object", "required": ["total", "truncated", "findings"], "properties": {"total": {"type": "integer"}, "truncated": {"type": "boolean"}, "observed_at": {"type": "string", "description": "When the detector last observed, as a whole."}, "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}, "unavailable": {"type": "array", "items": {"$ref": "#/$defs/unavailable"}}}, "$defs": {"vulnerability": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "description": "CVE, GHSA, USN or the detector's identifier."}, "aliases": {"type": "array", "items": {"type": "string"}}, "package": {"type": "string"}, "installed_version": {"type": "string"}, "fixed_version": {"type": "string", "description": "Left out when no fix is published."}, "severity": {"type": "string", "description": "The detector's severity for this vulnerability."}}}, "finding": {"type": "object", "required": ["id", "class", "title", "severity", "asset_ids", "fixable", "excepted", "evidence"], "properties": {"id": {"type": "string"}, "class": {"type": "string", "enum": ["package", "os", "image", "dependency", "config", "eol", "inventory"]}, "title": {"type": "string"}, "severity": {"type": "string", "enum": ["critical", "high", "medium", "low", "unknown"]}, "asset_ids": {"type": "array", "items": {"type": "string"}, "description": "The assets it is observed on (ids of the same source)."}, "fixable": {"type": "boolean"}, "excepted": {"type": "boolean"}, "exception_id": {"type": "string"}, "vulnerabilities": {"type": "array", "items": {"$ref": "#/$defs/vulnerability"}}, "first_seen": {"type": "string"}, "last_seen": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}, "description": "Short facts from the detector, data only."}, "remediation_hint": {"type": "string", "description": "What the detector itself says would fix it (e.g. a target version)."}, "repository": {"type": "string", "description": "Where the fix lives, when the detector knows it."}}}, "unavailable": {"type": "object", "required": ["id", "reason"], "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}}}}
+  - name: get_finding
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 256}}}
+    output_schema: {"type": "object", "required": ["finding", "notes"], "properties": {"finding": {"$ref": "#/$defs/finding"}, "notes": {"type": "array", "items": {"type": "string"}}}, "$defs": {"vulnerability": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "description": "CVE, GHSA, USN or the detector's identifier."}, "aliases": {"type": "array", "items": {"type": "string"}}, "package": {"type": "string"}, "installed_version": {"type": "string"}, "fixed_version": {"type": "string", "description": "Left out when no fix is published."}, "severity": {"type": "string", "description": "The detector's severity for this vulnerability."}}}, "finding": {"type": "object", "required": ["id", "class", "title", "severity", "asset_ids", "fixable", "excepted", "evidence"], "properties": {"id": {"type": "string"}, "class": {"type": "string", "enum": ["package", "os", "image", "dependency", "config", "eol", "inventory"]}, "title": {"type": "string"}, "severity": {"type": "string", "enum": ["critical", "high", "medium", "low", "unknown"]}, "asset_ids": {"type": "array", "items": {"type": "string"}, "description": "The assets it is observed on (ids of the same source)."}, "fixable": {"type": "boolean"}, "excepted": {"type": "boolean"}, "exception_id": {"type": "string"}, "vulnerabilities": {"type": "array", "items": {"$ref": "#/$defs/vulnerability"}}, "first_seen": {"type": "string"}, "last_seen": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}, "description": "Short facts from the detector, data only."}, "remediation_hint": {"type": "string", "description": "What the detector itself says would fix it (e.g. a target version)."}, "repository": {"type": "string", "description": "Where the fix lives, when the detector knows it."}}}}}
+  - name: list_components
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["asset"], "properties": {"asset": {"type": "string", "minLength": 1, "maxLength": 256}, "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "At most this many, 500 by default."}}}
+    output_schema: {"type": "object", "required": ["asset", "partial", "total", "truncated", "components"], "properties": {"asset": {"type": "string"}, "partial": {"type": "boolean"}, "total": {"type": "integer"}, "truncated": {"type": "boolean"}, "components": {"type": "array", "items": {"$ref": "#/$defs/component"}}, "notes": {"type": "array", "items": {"type": "string"}}}, "$defs": {"component": {"type": "object", "required": ["name", "version"], "properties": {"name": {"type": "string"}, "version": {"type": "string"}, "ecosystem": {"type": "string", "description": "e.g. deb, apk, PyPI, npm, Go."}, "purl": {"type": "string"}, "update_available": {"type": "string", "description": "The version an update would install, when known."}}}}}
+  - name: list_exceptions
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {}}
+    output_schema: {"type": "object", "required": ["exceptions"], "properties": {"exceptions": {"type": "array", "items": {"$ref": "#/$defs/exception"}}}, "$defs": {"exception": {"type": "object", "required": ["id", "reason", "owner", "expires", "expired"], "properties": {"id": {"type": "string"}, "finding_id": {"type": "string"}, "vulnerability": {"type": "string"}, "reason": {"type": "string"}, "owner": {"type": "string"}, "expires": {"type": "string", "description": "The date it ends, YYYY-MM-DD."}, "expired": {"type": "boolean"}}}}}
+  - name: verify_finding
+    access: read
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 256}}}
+    output_schema: {"type": "object", "required": ["id", "absent", "measured", "reason", "evidence"], "properties": {"id": {"type": "string"}, "absent": {"type": "boolean"}, "measured": {"type": "boolean"}, "reason": {"type": "string", "enum": ["measured_ok", "absent_from_run", "present", "unreachable", "not_measured", "timeout"]}, "measured_at": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}}}}
+
+# The platform runs an eval instance of the image with exactly these variables (core #1372): the seeded feed, no
+# network, nothing of the configuration.
+fake:
+  env: {VULN_FEED_FAKE: "1"}
+  scenes: [default]

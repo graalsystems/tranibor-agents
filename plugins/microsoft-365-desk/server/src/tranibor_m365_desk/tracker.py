@@ -23,7 +23,7 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 import structlog
@@ -221,7 +221,7 @@ class Desk:
         sender = message.get("from") or message.get("sender") or {}
         address = (sender.get("emailAddress") or {}).get("address") if isinstance(sender, dict) else None
         has_attachments = bool(message.get("hasAttachments"))
-        item: dict[str, Any] = {
+        return {
             "key": key.key,
             "title": clip(str(message.get("subject") or "(no subject)"), TITLE_MAX),
             "body": clip(body_text(str(body.get("content") or ""), body.get("contentType")), BODY_MAX),
@@ -243,11 +243,6 @@ class Desk:
             },
             "comments": [],
         }
-        await self._enrich_mail(key, message, item)
-        return item
-
-    async def _enrich_mail(self, key: MailKey, message: dict[str, Any], item: dict[str, Any]) -> None:
-        """A hook for a desk that reads more of a mail than an IT desk does (`finance.py`)."""
 
     async def _fetch_teams(self, key: TeamsKey) -> dict[str, Any]:
         channel = self._channel(key)
@@ -561,8 +556,18 @@ class Desk:
         cut short) is sent instead of a new one. The reply goes to the original's sender (`from`) and to
         no one else: not its Reply-To, no Cc, no Bcc."""
         mailbox = self._mailbox()
-
-        async def create() -> dict[str, Any]:
+        # Under the property's name, or its former one: a reply a server before 0.1.3 sent is the reply made.
+        carries_action = [
+            f"singleValueExtendedProperties/Any(ep: ep/id eq '{prop}' and ep/value eq '{_odata(action)}')"
+            for prop in ACTION_PROPERTIES
+        ]
+        stable_id = f"reply:{reference(action)}"
+        sent = await self._first_of(f"{mailbox}/mailFolders/sentitems/messages", carries_action)
+        if sent is not None:
+            log.info("reply_already_sent", work_item=key.key, channel="mail")
+            return {"key": key.key, "channel": "mail", "id": stable_id, "message_id": sent.get("id"), "sent": False}
+        draft = await self._first_of(f"{mailbox}/mailFolders/drafts/messages", carries_action)
+        if draft is None:
             original = await self._mail_if_there(key, "id,from")
             if original is None:
                 raise Refused(f"no message {key.key} in the shared mailbox: no thread to reply in")
@@ -577,58 +582,23 @@ class Desk:
                 "body": {"contentType": "text", "content": text},
                 "singleValueExtendedProperties": [{"id": ACTION_PROPERTY, "value": action}],
             }
-            return await self._create_draft(
-                f"{mailbox}/messages/{segment(key.message_id)}/createReply", {"message": message}, {}, message, key
-            )
-
-        stable_id = f"reply:{reference(action)}"
-        message_id, sent = await self._send_marked(key, action, create)
-        return {"key": key.key, "channel": "mail", "id": stable_id, "message_id": message_id, "sent": sent}
-
-    async def _create_draft(
-        self, create: str, payload: dict[str, Any], bare: dict[str, Any], message: dict[str, Any], key: MailKey
-    ) -> dict[str, Any]:
-        """A draft born from `create` (createReply, createForward) with `payload`. Graph documents the
-        endpoints' `message` for little more than a body: a tenant refusing the rest gets the documented
-        sequence, a bare draft (with `bare`) and then an update of its writable properties. A cut between
-        the two leaves an unmarked draft, never sent: the next attempt makes another."""
-        try:
-            return await self.graph.request("POST", create, json=payload, headers=IMMUTABLE_IDS)
-        except Failure as failure:
-            if failure.status != 400:
-                raise
-            log.info("draft_create_fallback", work_item=key.key)
-            draft = await self.graph.request("POST", create, json=bare or None, headers=IMMUTABLE_IDS)
-            await self.graph.request(
-                "PATCH",
-                f"{self._mailbox()}/messages/{segment(str(draft['id']))}",
-                json=message,
-                headers=IMMUTABLE_IDS,
-            )
-            return draft
-
-    async def _send_marked(
-        self, key: MailKey, mark: str, create: Callable[[], Awaitable[dict[str, Any]]]
-    ) -> tuple[Any, bool]:
-        """Sends the draft `create` makes, once per `mark`: a sent message carrying the mark is the send
-        already made, a draft carrying it (an attempt cut short) is sent instead of a new one. Returns the
-        message's id and whether this call sent it."""
-        mailbox = self._mailbox()
-        # Under the property's name, or its former one: a send a server before 0.1.3 made is the send made.
-        carries_mark = [
-            f"singleValueExtendedProperties/Any(ep: ep/id eq '{prop}' and ep/value eq '{_odata(mark)}')"
-            for prop in ACTION_PROPERTIES
-        ]
-        sent = await self._first_of(f"{mailbox}/mailFolders/sentitems/messages", carries_mark)
-        if sent is not None:
-            log.info("mail_already_sent", work_item=key.key, channel="mail")
-            return sent.get("id"), False
-        draft = await self._first_of(f"{mailbox}/mailFolders/drafts/messages", carries_mark)
-        if draft is None:
-            draft = await create()
+            create = f"{mailbox}/messages/{segment(key.message_id)}/createReply"
+            try:
+                draft = await self.graph.request("POST", create, json={"message": message}, headers=IMMUTABLE_IDS)
+            except Failure as failure:
+                if failure.status != 400:
+                    raise
+                # Graph documents createReply's `message` for its body only: a tenant refusing the rest gets
+                # the documented sequence — a bare draft, then an update of its writable properties. A cut
+                # between the two leaves an unmarked draft, never sent: the next attempt makes another.
+                log.info("reply_create_fallback", work_item=key.key)
+                draft = await self.graph.request("POST", create, headers=IMMUTABLE_IDS)
+                await self.graph.request(
+                    "PATCH", f"{mailbox}/messages/{segment(str(draft['id']))}", json=message, headers=IMMUTABLE_IDS
+                )
         await self.graph.request("POST", f"{mailbox}/messages/{segment(str(draft['id']))}/send", headers=IMMUTABLE_IDS)
-        log.info("mail_sent", work_item=key.key, channel="mail")
-        return draft.get("id"), True
+        log.info("reply_sent", work_item=key.key, channel="mail")
+        return {"key": key.key, "channel": "mail", "id": stable_id, "message_id": draft.get("id"), "sent": True}
 
     async def _reply_teams(self, key: TeamsKey, text: str, action: str) -> dict[str, Any]:
         """A reply in the thread through the Bot Connector, carrying a visible reference of the action

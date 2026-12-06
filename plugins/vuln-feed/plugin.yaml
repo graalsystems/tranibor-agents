@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# The feed provider of the `vulnerability` plugin (ADR 0224): it serves vulnerability/inventory@1 and
+# vulnerability/exposure@1 from one JSON document a detector publishes over HTTPS (`vulnerability-feed/1`,
+# feed.schema.json), whatever the detector is. The agents, skills, templates and evals live in the
+# `vulnerability` plugin, which this one requires.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: vuln-feed
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Tell the `vulnerability` plugin's agents which assets run, what is vulnerable, misconfigured or out of support
+    on them, and whether a finding is gone, from the feed your own detector publishes: one JSON document
+    (vulnerability-feed/1) read over HTTPS, with a bearer token and a private CA when it needs them. Read-only:
+    it reads the feed and nothing else, and never says a finding is gone unless the detector measured it.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # Profiles (`implements`) and named instances: the core 0.30.x (ADR 0224, stories S86-01 to S86-06).
+  core: ">=0.30.0,<1.0.0"
+requires:
+  # 0.1.1: the profiles' plugin as the core 0.30.2 validates it (its template says `apiVersion: tranibor/v1`).
+  plugins: [{name: vulnerability, version: ">=0.1.1,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/vuln-feed.yaml]

@@ -1,12 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # The Microsoft 365 desk MCP server, as the platform runs and governs it (ADR 0094, ADR 0096). Source:
-# ../server. A Tranibor tracker (the core's tracker profile) over two intake channels of a desk, an IT
-# desk's or a finance mailbox's: a shared mailbox read and answered with Microsoft Graph application
-# permissions (restricted to that one mailbox by Exchange RBAC for Applications), and Teams channels through
-# a bot whose deliveries it verifies. For a finance mailbox: configurable categories, the sorting of a mail's
-# attachments, `forward` to a named target under a person's approval, and the fraud rule (a mail that asks to
-# change bank details is never replied to, forwarded nor filed). A tool not listed in `operations` is
-# refused by the platform.
+# ../server. A Tranibor tracker (the core's tracker profile) over two intake channels of an IT desk: a
+# shared mailbox read and answered with Microsoft Graph application permissions (restricted to that one
+# mailbox by Exchange RBAC for Applications), and Teams channels through a bot whose deliveries it verifies.
+# A tool not listed in `operations` is refused by the platform.
 name: desk
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/microsoft-365-desk-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -61,50 +58,6 @@ config_schema:
             pattern: "^19:[A-Za-z0-9_-]{1,64}@thread\\.(tacv2|skype)$"
             description: The channel id, 19:…@thread.tacv2.
       x-env: M365_DESK_TEAMS
-    categories:
-      type: array
-      maxItems: 30
-      description: >-
-        The kinds of request this mailbox sorts its mail into (a finance mailbox: supplier invoices, credit notes,
-        claims…), each with the keywords that suggest it in a subject, a body or an attachment's name. A
-        suggestion only: nothing acts on a category without a workflow's or a person's say.
-      items:
-        type: object
-        additionalProperties: false
-        required: [name, keywords]
-        properties:
-          name:
-            type: string
-            pattern: "^[a-z0-9][a-z0-9-]{0,39}$"
-            description: A slug, e.g. supplier-invoice (never fraud-risk nor other, which the server uses itself).
-          description:
-            type: string
-            maxLength: 200
-          keywords:
-            type: array
-            maxItems: 30
-            items: {type: string, minLength: 2, maxLength: 40}
-      x-env: M365_DESK_CATEGORIES
-      x-help: 'For example [{"name": "supplier-invoice", "keywords": ["invoice", "facture", "factuur"]}].'
-    forward_targets:
-      type: array
-      maxItems: 10
-      description: >-
-        The mailboxes `forward` may send to, each by a name the agent says (never an address it types): e.g. the
-        accounting software's collection mailbox. Empty by default: `forward` refuses everything.
-      items:
-        type: object
-        additionalProperties: false
-        required: [name, address]
-        properties:
-          name:
-            type: string
-            pattern: "^[a-z0-9][a-z0-9-]{0,39}$"
-          address:
-            type: string
-            pattern: "^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,190}\\.[A-Za-z]{2,63}$"
-      x-env: M365_DESK_FORWARD_TARGETS
-      x-help: 'For example [{"name": "collection", "address": "supplier-invoices@collect.boreal-conseil.example"}].'
     bot_app_id:
       type: string
       pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -173,40 +126,6 @@ operations:
       thread), plain text, once per governed action; only in the thread of the action's own work item or of
       its fan-out parent (work_item_key is the key or key.<n>…), refused without a work item.
     platform_arguments: [action_key, work_item_key]
-
-  # A finance mailbox (0.2.0). Their schemas are written in the profile subset the core's validator reads
-  # (no oneOf, anyOf, uniqueItems, minItems or maxItems), and describe what the AGENT passes: the platform's
-  # arguments are not in `input_schema`.
-  - name: classify_attachments
-    access: read
-    description: >-
-      What each attachment of a mail is (a PDF, an image, a spreadsheet, an archive, a mail, a link; unsafe or
-      not), its suggested category from the configured keywords and the folder it would be filed in. Names, types
-      and sizes only, never an attachment's content. Refused with `fraud_risk` for a mail that asks to change bank
-      details.
-    input_schema: {"type": "object", "additionalProperties": false, "required": ["key"], "properties": {"key": {"type": "string", "minLength": 1, "maxLength": 128, "description": "The work item's key, mail:<message id>."}}}
-    output_schema: {"type": "object", "required": ["key", "folder", "attachments", "truncated"], "properties": {"key": {"type": "string"}, "category": {"type": ["string", "null"], "description": "The configured category the message suggests, or null."}, "folder": {"type": "string", "description": "<category or unsorted>/<year>/<month> of the message's reception."}, "attachments": {"type": "array", "items": {"$ref": "#/$defs/attachment"}}, "truncated": {"type": "boolean", "description": "True when the mail has more attachments than were read (50)."}}, "$defs": {"attachment": {"type": "object", "required": ["id", "name", "content_type", "size", "inline", "kind", "unsafe"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "content_type": {"type": "string"}, "size": {"type": "integer", "minimum": 0}, "inline": {"type": "boolean"}, "kind": {"type": "string", "enum": ["pdf", "image", "spreadsheet", "document", "archive", "mail", "data", "link", "other"]}, "unsafe": {"type": "boolean", "description": "A program, a script, a page, a macro workbook or a link: never filed nor opened."}, "category": {"type": ["string", "null"]}}}}}
-  - name: forward
-    access: write
-    human_approval: true
-    platform_arguments: [action_key, work_item_key]
-    description: >-
-      Forwards a mail of the shared mailbox, with its attachments, to a configured target by name (never an
-      address), once per governed action (the action's key marks the forwarded draft, so a replay sends nothing),
-      for the action's own work item only. A floor no organisation lowers. Refused with `fraud_risk` for a mail
-      that asks to change bank details, whatever was approved (Application Mail.ReadWrite and Application
-      Mail.Send, on the mailbox's RBAC scope).
-    input_schema: {"type": "object", "additionalProperties": false, "required": ["key", "target"], "properties": {"key": {"type": "string", "minLength": 1, "maxLength": 128, "description": "The work item's key, mail:<message id>."}, "target": {"type": "string", "minLength": 1, "maxLength": 40, "description": "A configured forward target's name."}, "comment": {"type": "string", "maxLength": 1000, "description": "Plain text put above the forwarded mail."}}}
-    output_schema: {"type": "object", "required": ["key", "target", "channel", "id", "sent"], "properties": {"key": {"type": "string"}, "target": {"type": "string"}, "channel": {"type": "string", "const": "mail"}, "id": {"type": "string", "description": "Stable for one governed action: forward:<reference>."}, "message_id": {"type": ["string", "null"]}, "sent": {"type": "boolean", "description": "False when this action had already forwarded the mail."}}}
-  - name: flag_fraud_risk
-    access: write
-    human_approval: true
-    platform_arguments: [action_key]
-    description: >-
-      Marks a mail `Tranibor: Fraud risk` in the shared mailbox, where a person sees it; from then on `reply`,
-      `forward` and `classify_attachments` refuse it. Idempotent (Application Mail.ReadWrite).
-    input_schema: {"type": "object", "additionalProperties": false, "required": ["key"], "properties": {"key": {"type": "string", "minLength": 1, "maxLength": 128, "description": "The work item's key, mail:<message id>."}}}
-    output_schema: {"type": "object", "required": ["key", "id", "flagged", "state", "changed"], "properties": {"key": {"type": "string"}, "id": {"type": "string"}, "flagged": {"type": "boolean", "const": true}, "state": {"type": "string"}, "changed": {"type": "boolean"}}}
 
 implements: [tracker]
 

@@ -1,30 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
-# The Microsoft 365 plugin: one MCP server that reads, and from stage 4 writes, Microsoft Graph as the person a
-# call is made for (delegated permissions only, a `user_consent` connected account), and the procedure to
-# register its Entra application. Any assistant can bind a need to it; it ships no agent of its own.
+# The Microsoft 365 plugin: one MCP server that reads Microsoft Graph as the person a call is made for
+# (delegated permissions only, a `user_consent` connected account), and the procedure to register its
+# Entra application. Any assistant can bind a need to it; it ships no agent of its own.
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365
-  version: 0.2.0
+  version: 0.1.7
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
-    Microsoft 365 as each person, with their delegated permissions only: read their calendar, mail and Teams
-    chats with another person (minimised); write, each under a person's approval, a mail draft, its send, a
-    calendar event and a mail attachment saved to a SharePoint site. Never a send as someone else without an
-    explicit delegation.
+    Read Microsoft 365 as each person, with their delegated permissions only: their calendar events with
+    another person, and the mail threads and Teams chats they share with them. No storage, minimised
+    results (20 items, 300-character snippets, never a body nor an attachment), refused without the
+    person's connected account.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.26.0: the first core that sends a plugin's server the person's token of a `user_consent` connected
   # account, in X-Choregos-User-Token (S63-08, ADR 0135; X-Tranibor-User-Token beside it from 0.30.0, ADR 0226). An older core would call it without one, and
   # every call would be refused.
   # 0.1.7: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
-  # 0.2.0: stage 4, the writes: `create_draft`, `send_draft`, `create_event`, `update_event`, `save_attachment_to_site`, each
-  # `human_approval: true` with the platform's `action_key` (the floor and the platform argument the core has
-  # served since 0.2x, well under the floor below); a `delegations` field on the connector; the seven
-  # permissions of `server/entra/stage-4.json`. A connector already configured at stage 2 or 3 keeps working
-  # unchanged: its scopes are a subset of the enum and `delegations` is optional.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

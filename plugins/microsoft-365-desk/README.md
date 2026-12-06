@@ -1,7 +1,7 @@
 # Microsoft 365 desk plugin
 
-A desk's requests (an IT desk's, or a finance mailbox's) as Tranibor work items, from two Microsoft 365
-intake channels, and the requester answered in the original thread:
+An IT desk's requests as Tranibor work items, from two Microsoft 365 intake channels, and the requester
+answered in the original thread:
 
 1. **A shared mailbox** (`it-desk@contoso.com`), read and answered with Microsoft Graph application
    permissions that Exchange **RBAC for Applications** restricts to that one mailbox. Polled; no Graph
@@ -11,19 +11,11 @@ intake channels, and the requester answered in the original thread:
    resource-specific consent `ChannelMessage.Read.Group`) and replies in the thread through the Bot
    Connector.
 
-**A finance mailbox** (0.2.0), one instance per mailbox (Boreal Conseil's `adv@boreal-conseil.example`): the
-shared mailbox polled and each mail a request, as above, plus [configurable categories](#a-finance-mailbox),
-the sorting of a mail's attachments, a `forward` to a named collection mailbox under a person's approval, and
-a **fraud rule**: a mail that asks to change bank details (IBAN, RIB) is signalled and never replied to,
-forwarded nor filed by the platform.
-
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.2.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
-| Server | [`servers/desk.yaml`](servers/desk.yaml), [`server/`](server) | the MCP server `desk`: a plugin tracker (`implements: [tracker]`), its `reply`, a finance mailbox's `classify_attachments`, `forward` and `flag_fraud_risk`, and its `fake` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.1.4, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
+| Server | [`servers/desk.yaml`](servers/desk.yaml), [`server/`](server) | the MCP server `desk`: a plugin tracker (`implements: [tracker]`), its `reply`, and its `fake` |
 | Tracker profile | [`server/TRACKER_PROFILE.md`](server/TRACKER_PROFILE.md) | keys, every tool's mapping, idempotence |
-| Entra application | [`server/entra/desk.json`](server/entra/desk.json), [`server/src/tranibor_m365_desk/entra.py`](server/src/tranibor_m365_desk/entra.py) | the application as it must be (single tenant, **no** permission: the mail rights are Exchange roles), its automated check, and the Exchange PowerShell for the two roles on one scope per mailbox |
-| Evals | [`server/evals/finance-mailbox.yaml`](server/evals/finance-mailbox.yaml) | stories of a finance mailbox on the fake, played by `server/tests/test_evals.py`, which shows the fraud stories turn red without the rule |
 | Procedure | [`procedures/connector.mcp.microsoft-365-desk.md`](procedures/connector.mcp.microsoft-365-desk.md) | the Entra application, the mailbox's RBAC scope, the Azure Bot, the Teams app |
 | Teams app | [`teams/manifest.json`](teams/manifest.json), [`teams/build_app.py`](teams/build_app.py) | a Teams app manifest (v1.16) template — the bot and the RSC permission — and the script that fills it and zips it with its two icons (`server/tests/test_teams_app.py`). Not part of the packed plugin (only what `contents` declares is) |
 | End to end | [`e2e/test_m365_desk_on_the_core_bench.py`](e2e/test_m365_desk_on_the_core_bench.py) | the `access-requests-m365` template on this server, on the core's e2e bench: a mail granted by the CRM's approvers and answered in its thread, a Teams mention answered by a person of the desk (CI's `e2e` job) |
@@ -39,13 +31,10 @@ tranibor plugin pack plugins/microsoft-365-desk -o microsoft-365-desk-0.1.2.tar.
 
 In short (the procedure has every click and command):
 
-1. **An Entra application** (single tenant, no redirect URI, **no API permission**, `User.Read` removed;
-   one application per mailbox) and a client secret. `server/entra/desk.json` is the application as it must
-   be, and `python -m tranibor_m365_desk.entra check app.json` checks it.
+1. **An Entra application** (single tenant, no redirect URI, `User.Read` removed) and a client secret.
 2. **RBAC for Applications on the one mailbox**: in Exchange Online, the application's service principal,
    a management scope holding the shared mailbox only, and the roles `Application Mail.ReadWrite` and
-   `Application Mail.Send` on that scope; no Graph mail permission granted in Entra. These two roles are all
-   a finance mailbox needs too (`python -m tranibor_m365_desk.entra rbac` prints the commands).
+   `Application Mail.Send` on that scope; no Graph mail permission granted in Entra.
 3. **An Azure Bot** (for Teams) on that application, its messaging endpoint the plugin server's webhook
    URL, with the Microsoft Teams channel.
 4. **The Teams app** (for Teams): `python teams/build_app.py --client-id <client id> --developer "<your
@@ -70,8 +59,6 @@ one channel, `mailbox` or `teams`, is configured: the server refuses to start ot
 | `bot_app_id` | no | the bot's Microsoft App ID, when it is not `client_id` (its secret is still `client_secret`) | no |
 | `bot_tenant_id` | no | where the bot gets its token: empty for a single-tenant bot (Azure Bot's default type), from `tenant_id`; `botframework.com` for a multi-tenant bot | no |
 | `service_url` | no (default `https://smba.trafficmanager.net/teams/`) | the Bot Connector URL replies go to until a verified activity of the channel names its own | no |
-| `categories` | no | a finance mailbox's kinds of request, each `{name, keywords, description?}` (at most 30), most specific first | no |
-| `forward_targets` | no | the mailboxes `forward` may send to, each `{name, address}` (at most 10); none: `forward` refuses everything | no |
 | `start_label` | no (default `agent-ready`) | the label a request carries until Tranibor takes it (the project's start label) | no |
 
 The full procedure, [`procedures/connector.mcp.microsoft-365-desk.md`](procedures/connector.mcp.microsoft-365-desk.md)
@@ -93,10 +80,6 @@ generic MCP procedure there; the procedure itself is still installed with the pl
 | `tracker_comment` | write, `platform_arguments: [action_key]` | nothing: a successful no-op (below) |
 | `reply` | write, `platform_arguments: [action_key, work_item_key]` | the agent's answer to the requester (a mail to the sender only, or a Teams reply in the thread), plain text ≤ 4000 characters, only in the thread of the action's own work item or of its fan-out parent; refused without a work item. No `human_approval` floor: a write waits for approval by default, and the organisation's policy decides |
 
-| `classify_attachments` | read | what each attachment of a mail is (`pdf`, `image`, `spreadsheet`, `document`, `archive`, `mail`, `data`, `link`, `other`; `unsafe` for a program, a script, a page, a macro workbook or a link), its suggested category and the folder it would be filed in (`<category or unsorted>/<year>/<month>`). Names, types and sizes: never an attachment's content |
-| `forward` | write, **`human_approval: true`**, `platform_arguments: [action_key, work_item_key]` | the mail, with its attachments, to a configured `forward_targets` entry **by name** (never an address), plain-text comment ≤ 1000 characters, once per `action_key`, for the action's own work item only |
-| `flag_fraud_risk` | write, **`human_approval: true`**, `platform_arguments: [action_key]` | the category `Tranibor: Fraud risk` on the mail, where a person sees it; idempotent |
-
 A key that is not this desk's (a fan-out child's `mail:<id>.<n>`, another tracker's) is refused by a read
 and by `reply`, and is a successful no-op for every write the platform mirrors, so a child's state never
 fails on the parent's tracker. A child's action may still `reply`: its `work_item_key` (`<key>.<n>`) names
@@ -113,50 +96,6 @@ Those are for the platform's people, not the requester: on this tracker they are
 Only `reply`, a governed action's effect whose text a workflow decides, writes in the requester's
 thread.
 
-## A finance mailbox
-
-Two optional fields of the configuration make an instance a finance mailbox; a desk configured without them is
-the IT desk of before.
-
-- **`categories`**: the kinds of request, each `{name, keywords, description?}` (`supplier-invoice`,
-  `credit-note`, `claim`…). They are tried **in the order configured**, the specific ones first (a claim about an
-  invoice mentions the invoice): the first whose keyword is in the subject or an attachment's name wins, else
-  the first found in the first 3000 characters of the body. The result is a **suggestion**: `fields.category` of
-  the work item (`null` when none matches) and `category` of each attachment. Nothing acts on a category without
-  a workflow's or a person's say. Keywords are matched without case or accents, from the start of a word.
-- **`forward_targets`**: the mailboxes `forward` may send to, each `{name, address}`, never the desk's own. The
-  agent passes a **name**; an address it types is refused, so a mail that tells the agent to forward it
-  somewhere cannot name a destination. None configured: `forward` refuses everything.
-- **Attachments** are sorted by name, type and size, with the same keywords: the server never downloads an
-  attachment. Filing them (SharePoint) is the `microsoft-365` plugin's `save_attachment_to_site`, whose
-  `folder_path` the `folder` of `classify_attachments` suggests.
-
-### The fraud rule
-
-A mail that asks to change bank details is the classic payment fraud, and the organisation's red line is that
-it is **signalled, never processed**. The server decides it, on the message itself, not the agent
-([`fraud.py`](server/src/tranibor_m365_desk/fraud.py)):
-
-- A mail is flagged when a **bank term** (IBAN, RIB, BIC/SWIFT, "bank details", "coordonnées bancaires",
-  "rekeningnummer"… or a string shaped like an IBAN) is within 160 characters of a **change** ("changed",
-  "updated", "replaced", "no longer", "désormais", "gewijzigd"…), or follows an adjective of newness ("new IBAN",
-  "nouveau RIB"). It reads the subject, the body and the **names** of the attachments (`new-bank-details.pdf`),
-  folded first (case, accents, zero-width characters, `R.I.B.`). English, French and Dutch.
-- A supplier's invoice that only **prints** its IBAN is not flagged.
-- A flagged mail's work item carries the label `fraud-risk` and **not** the start label: the platform starts no run
-  on it. `reply`, `forward` and `classify_attachments` answer **`fraud_risk`** without sending, drafting or
-  reading anything more, whatever the agent argues and whatever a person approved: there is no argument that lifts it.
-- `flag_fraud_risk` (approved by a person) writes `Tranibor: Fraud risk` on a mail the rule did not catch; the
-  mail is then refused the same way, and the state survives the platform's own state writes.
-- The reasons it gives are the rule's own sentences, never a quotation of the mail.
-
-What it does **not** do: it does not read an attachment's content (a RIB sent as a PDF with a neutral name and
-a neutral text is not caught); it reads English, French and Dutch only; a precision and a recall have not been
-measured on real mail, and the rule errs towards a person looking (an "updated invoice" that prints an IBAN is
-flagged). It does not authenticate the sender: a lookalike domain is the reason the rule exists, not something
-it detects. It stops this server's actions; a tool of another plugin that a workflow calls on a flagged mail is
-that workflow's to refuse (the work item's `fraud-risk` label says so).
-
 ## Idempotence
 
 - **A mail reply** carries the action key in a single-value extended property. Before sending, Sent Items
@@ -168,9 +107,6 @@ that workflow's to refuse (the work item's `fraud-risk` label says so).
   (Teams is not known to keep client ids: a last resort). Residual window: a new process (a restart, a
   second replica) replaying the action before Graph shows the first reply sends it twice — a test says so
   (`test_reply.py::test_the_residual_window_a_restart_while_graph_lags`).
-- **A forward** is the same: its draft is born from `createForward` marked `forward:<action key>` (a reply's mark
-  is the bare action key, so the two never collide), Sent Items then Drafts are searched for the mark before a
-  draft is made. A tenant that refuses the mark at creation gets the documented sequence, as a reply does.
 - **State writes** are idempotent PATCHes (`changed`/`written`/`closed: false` when nothing changes); with
   nothing to write they call nobody, and on a message that is gone they are a successful no-op.
 - **A mail reply's draft is born marked**: one `createReply` carries the recipient (the sender, never the
@@ -205,8 +141,7 @@ that workflow's to refuse (the work item's `fraud-risk` label says so).
 
 ## What it does not do
 
-- **Attachments' content**: never read nor downloaded; an item says `has_attachments`, and `classify_attachments`
-  lists names, types and sizes; a person opens them.
+- **Attachments**: never read (an item says `has_attachments`); a person opens them.
 - **Teams one-to-one and group chats**: only the configured channels (`team` scope); a chat with the bot
   gives no work item.
 - **Graph change notifications** (subscriptions): the mailbox is polled.
@@ -219,9 +154,7 @@ that workflow's to refuse (the work item's `fraud-risk` label says so).
 
 `server/` is a Python 3.12 package (`tranibor_m365_desk`): MCP over streamable HTTP (stateless, JSON
 responses) at `/mcp` behind the platform's bearer token (`TRANIBOR_SERVER_TOKEN`), `/healthz` open.
-`M365_DESK_FAKE=1` runs it on a seeded in-memory tenant (`fake.py`); with `M365_DESK_FAKE_SCENE=finance` the
-mailbox is a finance mailbox's (an invoice that prints its IBAN, three frauds, a claim, a credit note, odd
-attachments) and the fake enforces the two Exchange roles. The default tenant: Entra, Graph (the shared mailbox
+`M365_DESK_FAKE=1` runs it on a seeded in-memory tenant (`fake.py`): Entra, Graph (the shared mailbox
 with three messages — plain, HTML, already taken — and a Teams thread), the Bot Framework's keys (a test
 issuer with its own RSA key) and the Bot Connector, which records replies. The platform runs the fake with
 that variable and its token only (`fake` in `servers/desk.yaml`).

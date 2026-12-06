@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: software-delivery
-  version: 1.4.3
+  version: 1.4.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -40,10 +40,6 @@ metadata:
   # before; the agents name both (each one's catalogue version is one higher).
   # 1.4.2: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0. The agents name the run directory and the knowledge bases under `.tranibor/` only (each changed agent's catalogue version is one higher).
-  # 1.4.3: the `code-review` skill is a method with references the reviewer opens when the diff calls for them
-  # (`references/`: scoping a diff, checklists for correctness, security, API and data, tests, performance and
-  # operability, Python, TypeScript, Java and Go pitfalls, a severity rubric with examples, the review's output
-  # template). The skill gate rates it `medium` (text files beside `SKILL.md`), not `high`. No agent changed.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

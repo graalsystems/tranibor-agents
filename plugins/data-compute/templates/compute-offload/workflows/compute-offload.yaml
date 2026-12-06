@@ -140,6 +140,7 @@ states:
   approval_pending: { display: Waiting for the platform's approval, kind: wait }
   approval_granted: { display: Approved on the platform }
   waited: { display: Run finished }
+  rewrite: { display: Report to rewrite }
   reported: { display: Report to accept, kind: wait }
   triaged: { display: Failure to decide, kind: wait }
   done: { display: Done, terminal: true }
@@ -240,6 +241,20 @@ transitions:
     gates: [outputs_present]
     on_fail: { to: waited, max_attempts: 2, escalate_to: needs_human }
 
+  # A rejected report is written again from the same run. It does NOT go back to `waited`: the next exit is chosen
+  # by `when` on the last stage's outputs, which are then the report's, not the wait's `run_status`, so a rejected
+  # report of a succeeded run fell to the default exit and was triaged as a failure (found 2026-12-06 on a local
+  # data platform). `rewrite` has one exit, with no `when`.
+  - id: t-rewrite
+    from: rewrite
+    to: reported
+    by: reporter
+    inputs: [compute_run, run_status]
+    outputs: [compute_report]
+    output_types: { compute_report: markdown }
+    gates: [outputs_present]
+    on_fail: { to: rewrite, max_attempts: 2, escalate_to: needs_human }
+
   # The default: a failed or cancelled run is read, not hidden.
   - id: t-triage
     from: waited
@@ -267,7 +282,7 @@ transitions:
         properties:
           decision_note: { type: string, title: Why }
       attest: I read the report and its assumptions; the figures are the run's
-    on_reject: waited
+    on_reject: rewrite
 
   - id: t-resubmit
     from: triaged

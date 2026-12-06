@@ -10,7 +10,9 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: data-compute
-  version: 0.1.2
+  version: 0.1.3
+  # 0.1.3: a rejected report is rewritten from the same run (`rewrite`), no longer routed again from `waited`, where
+  # `when` read the report's outputs and sent it to the failure triage.
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-

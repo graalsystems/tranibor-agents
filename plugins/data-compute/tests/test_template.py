@@ -208,8 +208,12 @@ def test_the_flow_submits_waits_reports_and_triages() -> None:
         and "when" not in steps["t-triage"]
     )
     assert (
-        steps["t-accept"]["to"] == "done" and steps["t-accept"]["on_reject"] == "waited"
+        steps["t-accept"]["to"] == "done" and steps["t-accept"]["on_reject"] == "rewrite"
     )
+    # A rejected report is rewritten, never routed again from `waited`: `when` reads the LAST stage's outputs
+    # (the report's), so a rejected report of a succeeded run was triaged as a failure.
+    assert steps["t-rewrite"]["from"] == "rewrite" and steps["t-rewrite"]["to"] == "reported"
+    assert steps["t-rewrite"]["by"] == "reporter" and "when" not in steps["t-rewrite"]
     assert steps["t-resubmit"]["to"] == "queue", "a new run is a person's decision"
     for state in {t["from"] for t in workflow["transitions"]}:
         exits = [t for t in workflow["transitions"] if t["from"] == state]

@@ -63,14 +63,25 @@ Input: `{"key": "mail:<id>"}`
   "created_at": "2026-11-18T10:00:00Z",
   "updated_at": "2026-11-18T10:00:00Z",
   "closed_at": null,
-  "fields": {"channel": "mail", "mailbox": "it-desk@contoso.com", "conversation_id": "…", "has_attachments": true},
+  "fields": {
+    "channel": "mail",
+    "mailbox": "it-desk@contoso.com",
+    "conversation_id": "…",
+    "has_attachments": true,
+    "category": null,
+    "fraud_signals": []
+  },
   "comments": []
 }
 ```
 
 - `title` is the subject (at most 300 characters); `body` the body as plain text (HTML reduced to text:
   no tag, style, script or image, entities decoded; at most 8000 characters). Attachments are never read:
-  `fields.has_attachments` says there are some.
+  `fields.has_attachments` says there are some. IBAN-shaped text in either is replaced by
+  `[bank detail removed]`.
+- `fields.category` is the configured category the message is in (`M365_DESK_CATEGORIES`), or `null`.
+  `fields.fraud_signals` is `["bank_details_change"]` when the subject or the body asks to change bank
+  details (read before masking), else `[]`: such a message is never replied to, forwarded nor filed.
 - `state` is the `Tranibor: <state>` category (or the former `Choregos: <state>`, which a server before
   0.1.3 wrote), `New` without one; `labels` is `[start label]`
   (`M365_DESK_START_LABEL`, `agent-ready` by default) while the message has no such category, `[]`
@@ -78,7 +89,8 @@ Input: `{"key": "mail:<id>"}`
 - A Teams item: `title` the message's subject or its first line, `body` its text without the bot's
   mention, `author` the sender's display name (Graph gives no UPN here), `url` its `webUrl`, `item_type`
   `teams`, `state` always `New` and `labels` always the start label (Teams keeps no state of ours),
-  `fields` `{channel, team_id, channel_id, conversation_id, activity_id, root_id, has_attachments}`.
+  `fields` `{channel, team_id, channel_id, conversation_id, activity_id, root_id, has_attachments,
+  fraud_signals}`.
 
 ## `tracker_list_candidates`
 

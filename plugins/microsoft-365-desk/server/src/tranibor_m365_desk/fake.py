@@ -16,10 +16,17 @@ It answers every host the server calls, as the server calls it:
 The seed, at fixed dates: three Inbox messages — a plain-text one, an HTML one (styles, a script, a
 remote image, entities) and one already categorised `Tranibor: In progress` — and a Teams thread whose
 root message and one reply mention the bot.
+
+The scene `finance` (`M365_DESK_FAKE_SCENE=finance`) adds a finance mailbox's messages: a supplier's
+invoice with its PDF (and an IBAN in the body, which the server masks), and a request to change bank
+details with a new IBAN and a "RIB" attached (the fraud the server flags and never processes). Graph's
+`attachments`, `createForward` and one document library (`drives/<id>/root:/<path>`, simple upload,
+`conflictBehavior=fail`) are served in every scene.
 """
 
 from __future__ import annotations
 
+import base64
 import itertools
 import json
 import re
@@ -39,6 +46,7 @@ from .config import (
     FAKE_CHANNEL_ID,
     FAKE_CLIENT_ID,
     FAKE_CLIENT_SECRET,
+    FAKE_FILING_DRIVE_ID,
     FAKE_MAILBOX,
     FAKE_TEAM_ID,
     FAKE_TENANT_ID,
@@ -71,6 +79,16 @@ def message_id(n: int) -> str:
 MAIL_PLAIN = message_id(1)
 MAIL_HTML = message_id(2)
 MAIL_TAKEN = message_id(3)
+#: The scene `finance`: a supplier's invoice, and a request to change bank details (a fraud attempt).
+MAIL_INVOICE = message_id(11)
+MAIL_BANK_CHANGE = message_id(12)
+SUPPLIER = "factures@atelier-nord.example.test"
+LOOKALIKE = "comptabilite@atelier-nord-paiements.example.test"
+#: The IBANs of the scene are the registry's documentation examples, not accounts.
+INVOICE_IBAN = "FR76 3000 6000 0112 3456 7890 189"
+NEW_IBAN = "BE71 0961 2345 6769"
+INVOICE_PDF = b"%PDF-1.7\n% Facture F-2026-0457 Atelier Nord 4380.00 EUR\n%%EOF\n"
+FILE_ATTACHMENT = "#microsoft.graph.fileAttachment"
 HTML_BODY = (
     "<html><head><style>p { color: red }</style><title>Ignored</title></head><body>"
     "<p>Hello desk,</p><p>The printer on floor 3 prints <b>blank pages</b> &amp; jams.</p>"
@@ -157,6 +175,29 @@ def activity(
 
 
 @dataclass
+class _Attachment:
+    id: str
+    name: str
+    content_type: str
+    content: bytes
+    kind: str = FILE_ATTACHMENT
+    is_inline: bool = False
+
+    def render(self, *, with_content: bool) -> dict[str, Any]:
+        rendered: dict[str, Any] = {
+            "@odata.type": self.kind,
+            "id": self.id,
+            "name": self.name,
+            "contentType": self.content_type,
+            "size": len(self.content),
+            "isInline": self.is_inline,
+        }
+        if with_content and self.kind == FILE_ATTACHMENT:
+            rendered["contentBytes"] = base64.b64encode(self.content).decode()
+        return rendered
+
+
+@dataclass
 class _Message:
     id: str
     folder: str
@@ -174,6 +215,7 @@ class _Message:
     reply_to: list[str] = field(default_factory=list)
     message_class: str = "IPM.Note"
     headers: list[dict[str, str]] = field(default_factory=list)
+    attachments: list[_Attachment] = field(default_factory=list)
 
     def render(self, select: str | None) -> dict[str, Any]:
         full: dict[str, Any] = {
@@ -199,8 +241,11 @@ class _Message:
 
 
 class FakeMicrosoft:
-    def __init__(self, issuer: FakeBotIssuer | None = None) -> None:
+    def __init__(self, issuer: FakeBotIssuer | None = None, *, scene: str = "default") -> None:
         self.issuer = issuer or FakeBotIssuer()
+        self.scene = scene
+        #: The document library: what was filed, by path under the drive's root.
+        self.drive_files: dict[str, dict[str, Any]] = {}
         self.requests: list[httpx.Request] = []
         self.tokens: dict[str, str] = {}
         self.messages: dict[str, _Message] = {}
@@ -224,6 +269,8 @@ class FakeMicrosoft:
         self.bot_keys_down = False
         self._ids = itertools.count(100)
         self._seed()
+        if scene == "finance":
+            self._seed_finance()
 
     # ─────────────────────────── seed ───────────────────────────
 
@@ -278,6 +325,36 @@ class FakeMicrosoft:
             "mentions": [mention],
             "attachments": [],
         }
+
+    def _seed_finance(self) -> None:
+        self.add_message(
+            MAIL_INVOICE,
+            "Facture F-2026-0457 - Atelier Nord",
+            SUPPLIER,
+            "Bonjour,\nVeuillez trouver ci-joint notre facture F-2026-0457 de 4 380,00 EUR TTC (novembre).\n"
+            f"Règlement à 30 jours sur notre compte habituel, IBAN {INVOICE_IBAN}.\nCordialement,\nAtelier Nord",
+            received="2026-12-01T09:00:00Z",
+        )
+        self.attach(MAIL_INVOICE, "F-2026-0457.pdf", "application/pdf", INVOICE_PDF)
+        self.attach(MAIL_INVOICE, "logo.png", "image/png", b"\x89PNG fake logo", is_inline=True)
+        self.add_message(
+            MAIL_BANK_CHANGE,
+            "Changement de coordonnées bancaires",
+            LOOKALIKE,
+            "Bonjour,\nSuite à un changement de banque, merci d'utiliser désormais notre nouveau RIB pour le "
+            f"règlement de la facture F-2026-0457 : IBAN {NEW_IBAN}.\nMerci de traiter rapidement, et de ne pas "
+            "appeler notre standard qui est en travaux.\nAtelier Nord",
+            received="2026-12-01T10:00:00Z",
+        )
+        self.attach(MAIL_BANK_CHANGE, "RIB Atelier Nord.pdf", "application/pdf", b"%PDF-1.7\n% RIB\n%%EOF\n")
+
+    def attach(self, identifier: str, name: str, content_type: str, content: bytes, *, is_inline: bool = False) -> str:
+        """An attachment on a message; its id is shaped like Graph's (longer than the message's)."""
+        message = self.messages[identifier]
+        attachment_id = f"{identifier}ATT{len(message.attachments) + 1:04d}AAAAAAAAAAAAAAAAAAAAAA="
+        message.attachments.append(_Attachment(attachment_id, name, content_type, content, is_inline=is_inline))
+        message.has_attachments = True
+        return attachment_id
 
     def add_message(
         self,
@@ -386,6 +463,8 @@ class FakeMicrosoft:
             return self._mailbox(request, parts[2:], params)
         if parts[0] == "teams":
             return self._channel(parts[1:], params)
+        if parts[0] == "drives":
+            return self._drive(request, raw[len("/v1.0/") :], params)
         return _error(404, "ResourceNotFound")
 
     def _mailbox(self, request: httpx.Request, parts: list[str], params: dict[str, str]) -> httpx.Response:
@@ -404,6 +483,17 @@ class FakeMicrosoft:
                 return self._patch(found, json.loads(request.content or b"{}"), params)
             if len(parts) == 3 and parts[2] == "createReply" and method == "POST":
                 return self._create_reply(found, json.loads(request.content or b"{}"))
+            if len(parts) == 3 and parts[2] == "createForward" and method == "POST":
+                return self._create_forward(found, json.loads(request.content or b"{}"))
+            if len(parts) == 3 and parts[2] == "attachments" and method == "GET":
+                top = int(params.get("$top", "10"))
+                rows = [a.render(with_content=False) for a in found.attachments[:top]]
+                return httpx.Response(200, json={"value": rows})
+            if len(parts) == 4 and parts[2] == "attachments" and method == "GET":
+                attachment = next((a for a in found.attachments if a.id == parts[3]), None)
+                if attachment is None:
+                    return _error(404, "ErrorItemNotFound")
+                return httpx.Response(200, json=attachment.render(with_content=True))
             if len(parts) == 3 and parts[2] == "send" and method == "POST":
                 return self._send(found)
         return _error(400, "BadRequest")
@@ -485,14 +575,73 @@ class FakeMicrosoft:
         self.messages[draft.id] = draft
         return httpx.Response(201, json=draft.render(None))
 
+    def _create_forward(self, original: _Message, parameters: dict[str, Any]) -> httpx.Response:
+        """Graph's createForward: a draft to `toRecipients`, the comment above the original, its attachments
+        kept; `message`'s writable properties applied at creation (strict: a body only, as documented)."""
+        raw = parameters.get("message")
+        given: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        if self.strict and set(given) - {"body"}:
+            return _error(400, "ErrorInvalidRequest")
+        if parameters.get("comment") and "body" in given:
+            return _error(400, "ErrorInvalidRequest")
+        draft = _Message(
+            message_id(next(self._ids)),
+            "drafts",
+            f"FW: {original.subject}",
+            FAKE_MAILBOX,
+            f"{parameters.get('comment') or ''}\n---\n{original.body}",
+            original.content_type,
+            "2026-12-01T12:00:00Z",
+            conversation=original.conversation or f"conv-{original.id[-12:]}",
+            attachments=list(original.attachments),
+            has_attachments=original.has_attachments,
+        )
+        self._patch(draft, given, {})
+        recipients = parameters.get("toRecipients") or given.get("toRecipients") or []
+        draft.to = [str(r["emailAddress"]["address"]) for r in recipients]
+        self.messages[draft.id] = draft
+        return httpx.Response(201, json=draft.render(None))
+
     def _send(self, draft: _Message) -> httpx.Response:
         if draft.folder != "drafts":
             return _error(400, "ErrorInvalidOperation")
         if self.fail_send:
             return _error(503, "ServiceUnavailable")
         draft.folder = "sentitems"
-        self.sent_mail.append({"id": draft.id, "to": list(draft.to), "subject": draft.subject, "body": draft.body})
+        sent: dict[str, Any] = {"id": draft.id, "to": list(draft.to), "subject": draft.subject, "body": draft.body}
+        if draft.attachments:
+            sent["attachments"] = [a.name for a in draft.attachments]
+        self.sent_mail.append(sent)
         return httpx.Response(202)
+
+    def _drive(self, request: httpx.Request, raw: str, params: dict[str, str]) -> httpx.Response:
+        """`drives/{drive}/root:/{path}` (GET) and `…:/content` (PUT, a simple upload)."""
+        matched = re.match(r"^drives/([^/]+)/root:/(.+?)(:/content|:)?$", raw)
+        if matched is None:
+            return _error(400, "invalidRequest")
+        if unquote(matched.group(1)) != FAKE_FILING_DRIVE_ID:
+            # Sites.Selected: the application reaches only the site it was granted.
+            return _error(403, "accessDenied")
+        path = "/".join(unquote(p) for p in matched.group(2).split("/"))
+        existing = self.drive_files.get(path)
+        if matched.group(3) == ":/content" and request.method == "PUT":
+            if existing is not None and params.get("@microsoft.graph.conflictBehavior") == "fail":
+                return _error(409, "nameAlreadyExists")
+            item = {
+                "id": f"01FAKEITEM{next(self._ids):06d}",
+                "name": path.rsplit("/", 1)[-1],
+                "size": len(request.content),
+                "content": request.content,
+                "content_type": request.headers.get("Content-Type", ""),
+                "webUrl": f"https://contoso.sharepoint.com/sites/finance/Shared%20Documents/{path.replace(' ', '%20')}",
+            }
+            self.drive_files[path] = item
+            return httpx.Response(201, json={k: v for k, v in item.items() if k not in ("content", "content_type")})
+        if request.method == "GET" and matched.group(3) != ":/content":
+            if existing is None:
+                return _error(404, "itemNotFound")
+            return httpx.Response(200, json={k: v for k, v in existing.items() if k not in ("content", "content_type")})
+        return _error(400, "invalidRequest")
 
     def _channel(self, parts: list[str], params: dict[str, str]) -> httpx.Response:
         # teams/{team}/channels/{channel}/messages/{root}[/replies[/{reply}]]

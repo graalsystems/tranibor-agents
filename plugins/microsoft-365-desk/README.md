@@ -11,10 +11,17 @@ answered in the original thread:
    resource-specific consent `ChannelMessage.Read.Group`) and replies in the thread through the Bot
    Connector.
 
+From 0.2.0 the same server also runs **a finance mailbox** (sales administration, accounts payable): it
+puts a message in a configured Outlook category, forwards it to an allowed address only (an accounting
+system's collection address) under a person's approval, and files its attachments into one SharePoint
+document library (`Sites.Selected`). **The fraud rule**: a message asking to change bank details is flagged
+(`fields.fraud_signals: ["bank_details_change"]`) and never processed — `reply`, `forward` and
+`file_attachment` refuse it — and IBAN-shaped text is masked in everything the server returns.
+
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.1.4, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
-| Server | [`servers/desk.yaml`](servers/desk.yaml), [`server/`](server) | the MCP server `desk`: a plugin tracker (`implements: [tracker]`), its `reply`, and its `fake` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.2.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
+| Server | [`servers/desk.yaml`](servers/desk.yaml), [`server/`](server) | the MCP server `desk`: a plugin tracker (`implements: [tracker]`), its `reply`, a finance mailbox's four tools, and its `fake` (scenes `default`, `finance`) |
 | Tracker profile | [`server/TRACKER_PROFILE.md`](server/TRACKER_PROFILE.md) | keys, every tool's mapping, idempotence |
 | Procedure | [`procedures/connector.mcp.microsoft-365-desk.md`](procedures/connector.mcp.microsoft-365-desk.md) | the Entra application, the mailbox's RBAC scope, the Azure Bot, the Teams app |
 | Teams app | [`teams/manifest.json`](teams/manifest.json), [`teams/build_app.py`](teams/build_app.py) | a Teams app manifest (v1.16) template — the bot and the RSC permission — and the script that fills it and zips it with its two icons (`server/tests/test_teams_app.py`). Not part of the packed plugin (only what `contents` declares is) |
@@ -22,7 +29,7 @@ answered in the original thread:
 
 ```sh
 tranibor plugin validate plugins/microsoft-365-desk
-tranibor plugin pack plugins/microsoft-365-desk -o microsoft-365-desk-0.1.2.tar.gz   # same bytes every time
+tranibor plugin pack plugins/microsoft-365-desk -o microsoft-365-desk-0.2.0.tar.gz   # same bytes every time
 ```
 
 `validate` reads the whole directory: run it on a clean tree (no `server/.venv` nor caches), as CI does.
@@ -60,6 +67,10 @@ one channel, `mailbox` or `teams`, is configured: the server refuses to start ot
 | `bot_tenant_id` | no | where the bot gets its token: empty for a single-tenant bot (Azure Bot's default type), from `tenant_id`; `botframework.com` for a multi-tenant bot | no |
 | `service_url` | no (default `https://smba.trafficmanager.net/teams/`) | the Bot Connector URL replies go to until a verified activity of the channel names its own | no |
 | `start_label` | no (default `agent-ready`) | the label a request carries until Tranibor takes it (the project's start label) | no |
+| `categories` | no | a finance mailbox: the Outlook categories `set_category` may put on a message (at most 20); none, the tool is refused | no |
+| `forward_to` | no | a finance mailbox: the only addresses `forward` may send to (at most 10); none, the tool is refused | no |
+| `filing_drive_id` | no | a finance mailbox: the drive id (`b!…`) of the document library `file_attachment` files into (`Sites.Selected` on its site); none, the tool is refused | no |
+| `filing_root` | no (default `Mailbox attachments`) | the folder of that library under which every attachment is filed | no |
 
 The full procedure, [`procedures/connector.mcp.microsoft-365-desk.md`](procedures/connector.mcp.microsoft-365-desk.md)
 (`applies_to: {connector: mcp/microsoft-365-desk}`), is shown in the console when the server is configured,
@@ -78,7 +89,11 @@ generic MCP procedure there; the procedure itself is still installed with the pl
 | `tracker_upsert_status` | write | mail: Tranibor's status in an extended property of the message, never seen by the requester; Teams: nothing |
 | `tracker_close` | write | mail: `Tranibor: Done`; nothing sent; Teams: nothing |
 | `tracker_comment` | write, `platform_arguments: [action_key]` | nothing: a successful no-op (below) |
-| `reply` | write, `platform_arguments: [action_key, work_item_key]` | the agent's answer to the requester (a mail to the sender only, or a Teams reply in the thread), plain text ≤ 4000 characters, only in the thread of the action's own work item or of its fan-out parent; refused without a work item. No `human_approval` floor: a write waits for approval by default, and the organisation's policy decides |
+| `reply` | write, `platform_arguments: [action_key, work_item_key]` | the agent's answer to the requester (a mail to the sender only, or a Teams reply in the thread), plain text ≤ 4000 characters, only in the thread of the action's own work item or of its fan-out parent; refused without a work item, with an IBAN in its text, or for a message flagged `bank_details_change`. No `human_approval` floor: a write waits for approval by default, and the organisation's policy decides |
+| `list_attachments` | read | a mail message's attachments: id, name, kind (`file`, `item`, `reference`), content type, size, inline or not; never their content |
+| `set_category` | write | puts a mail message in one configured category; another configured category is replaced, Tranibor's state and a person's own categories are kept; idempotent |
+| `forward` | write, **`human_approval: true`**, `platform_arguments: [action_key, work_item_key]` | forwards a mail message with its attachments to one of `forward_to` only, a plain-text comment ≤ 4000 characters above it, once per governed action, for the action's own work item; refused with an IBAN in the comment or for a flagged message |
+| `file_attachment` | write | files one file attachment (≤ 25 MB) into the document library, under `filing_root` and an optional `folder` (at most six segments, never `..`); never overwrites: the same file already there is the filing made (`filed: false`), another of that name is refused; refused for a flagged message |
 
 A key that is not this desk's (a fan-out child's `mail:<id>.<n>`, another tracker's) is refused by a read
 and by `reply`, and is a successful no-op for every write the platform mirrors, so a child's state never
@@ -115,6 +130,12 @@ thread.
   `createReply`, an update of the draft, `send` — whose cut between the first two leaves an unmarked
   draft that is never sent.
 
+- **A forward** is marked like a mail reply (the property holds `forward:<action key>`): Sent Items, then
+  Drafts, are searched before anything is created; `createForward` carries the recipient, the comment and
+  the mark in one call, with the documented two-step fallback on a `400`.
+- **A filing** is a simple upload with `conflictBehavior=fail`: a `409` reads the file there, and the same
+  size is the filing already made.
+
 ## Choices
 
 - **Keys.** The profile bounds a key to 128 characters. Mail keys use Graph **immutable** ids (every call
@@ -141,7 +162,13 @@ thread.
 
 ## What it does not do
 
-- **Attachments**: never read (an item says `has_attachments`); a person opens them.
+- **Attachments' content**: never read nor returned to the agent (an item says `has_attachments`;
+  `list_attachments` gives names and sizes); `file_attachment` copies a file into the library without
+  reading it, and `forward` sends it on with the message.
+- **Bank details**: an IBAN never reaches the agent (masked) nor leaves through the server (refused in a
+  reply or a forward's comment); a request to change bank details is flagged, never processed. The rule
+  matches words (French, English, Dutch, German): a phrasing it misses reaches a person like any message.
+- **Payments**: none, ever.
 - **Teams one-to-one and group chats**: only the configured channels (`team` scope); a chat with the bot
   gives no work item.
 - **Graph change notifications** (subscriptions): the mailbox is polled.
@@ -156,8 +183,10 @@ thread.
 responses) at `/mcp` behind the platform's bearer token (`TRANIBOR_SERVER_TOKEN`), `/healthz` open.
 `M365_DESK_FAKE=1` runs it on a seeded in-memory tenant (`fake.py`): Entra, Graph (the shared mailbox
 with three messages — plain, HTML, already taken — and a Teams thread), the Bot Framework's keys (a test
-issuer with its own RSA key) and the Bot Connector, which records replies. The platform runs the fake with
-that variable and its token only (`fake` in `servers/desk.yaml`).
+issuer with its own RSA key), the Bot Connector, which records replies, and one document library.
+`M365_DESK_FAKE_SCENE=finance` adds a supplier's invoice with its PDF and a request to change bank details
+(the fraud attempt). The platform runs the fake with that variable and its token only (`fake` in
+`servers/desk.yaml`).
 
 ```sh
 cd plugins/microsoft-365-desk/server

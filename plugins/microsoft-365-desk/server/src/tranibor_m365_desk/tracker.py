@@ -15,10 +15,18 @@ its text. `tracker_comment` writes NOTHING to Microsoft 365: the platform commen
 to read. A key that is not this server's (a fan-out child's `mail:<id>.<n>`, another tracker's) is a
 successful no-op for every write the platform mirrors (state, status, close, comment), and a refusal for
 a read and for `reply`.
+
+A finance mailbox (`finance.py`) adds the classification of a message into a configured category
+(`set_category`), the forward of a message to an allowed address under a person's approval (`forward`), and
+the filing of an attachment into a document library (`list_attachments`, `file_attachment`). IBAN-shaped
+text never leaves the server, and a message that asks to change bank details is flagged
+(`fields.fraud_signals`) and never processed: `reply`, `forward` and `file_attachment` refuse it.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import re
@@ -29,8 +37,9 @@ from typing import Any
 import structlog
 
 from .botauth import BotAuth
-from .config import Channel, Settings, allowed_service_url
+from .config import FOLDER, Channel, Settings, allowed_service_url
 from .errors import Failure, Refused
+from .finance import BANK_DETAILS_CHANGE, file_name, fraud_signals, has_bank_details, mask
 from .keys import MAX_KEY, MailKey, TeamsKey, is_self_or_child, mail_key, parse_key, teams_key
 from .microsoft import Connector, Graph, segment
 from .text import BODY_MAX, REPLY_MAX, TITLE_MAX, as_teams_markup, body_text, clip, html_to_text, strip_mentions
@@ -70,6 +79,17 @@ REPLY_PAGES = 4
 MAX_LIST = 200
 MAX_EVENT_BODY = 1 << 20
 MAX_STATUS = 8000
+#: The largest attachment `file_attachment` files (a simple upload; Graph accepts larger ones in sessions).
+MAX_FILED_BYTES = 25 * 1024 * 1024
+MAX_ATTACHMENTS = 50
+FILE_ATTACHMENT = "#microsoft.graph.fileAttachment"
+_ATTACHMENT_KINDS = {
+    FILE_ATTACHMENT: "file",
+    "#microsoft.graph.itemAttachment": "item",
+    "#microsoft.graph.referenceAttachment": "reference",
+}
+#: An attachment id as Graph gives it (base64, longer than a message's).
+_ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9+/=_-]{1,400}$")
 #: How many conversations' service URLs, and replies sent, one process remembers.
 MEMORY = 1024
 _MARKER = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
@@ -216,15 +236,18 @@ class Desk:
 
     async def _fetch_mail(self, key: MailKey) -> dict[str, Any]:
         message = await self._mail(key, MESSAGE_FIELDS)
-        state = state_of(message.get("categories"))
+        categories = [c for c in message.get("categories") or [] if isinstance(c, str)]
+        state = state_of(categories)
         body = _dict(message.get("body"))
         sender = message.get("from") or message.get("sender") or {}
         address = (sender.get("emailAddress") or {}).get("address") if isinstance(sender, dict) else None
         has_attachments = bool(message.get("hasAttachments"))
+        subject = str(message.get("subject") or "(no subject)")
+        text = body_text(str(body.get("content") or ""), body.get("contentType"))
         return {
             "key": key.key,
-            "title": clip(str(message.get("subject") or "(no subject)"), TITLE_MAX),
-            "body": clip(body_text(str(body.get("content") or ""), body.get("contentType")), BODY_MAX),
+            "title": clip(mask(subject), TITLE_MAX),
+            "body": clip(mask(text), BODY_MAX),
             "url": message.get("webLink"),
             "state": state or NEW,
             "labels": [] if state else [self.settings.start_label],
@@ -238,8 +261,12 @@ class Desk:
                 "channel": "mail",
                 "mailbox": self.settings.mailbox,
                 "conversation_id": message.get("conversationId"),
-                # Attachments are never read: said, so a person knows to look.
+                # Attachments are never read here: said, so a person knows to look (`list_attachments`).
                 "has_attachments": has_attachments,
+                # The configured category the message is in, if any (`set_category`).
+                "category": self._category_of(categories),
+                # `bank_details_change`: a request to change bank details, flagged and never processed.
+                "fraud_signals": fraud_signals(subject, text),
             },
             "comments": [],
         }
@@ -260,8 +287,11 @@ class Desk:
             and ((m.get("mentioned") or {}).get("application") or {}).get("id") == self.settings.bot_id
         }
         content = strip_mentions(str(body.get("content") or ""), bot_mentions)
-        text = clip(body_text(content, body.get("contentType")), BODY_MAX)
+        whole = body_text(content, body.get("contentType"))
+        text = clip(mask(whole), BODY_MAX)
         subject = str(message.get("subject") or "").strip()
+        signals = fraud_signals(subject, whole)
+        subject = mask(subject)
         first_line = next((line for line in text.split("\n") if line.strip()), "")
         sender = message.get("from") or {}
         who = (sender.get("user") or sender.get("application") or {}) if isinstance(sender, dict) else {}
@@ -288,6 +318,7 @@ class Desk:
                 "activity_id": key.activity_id,
                 "root_id": key.root_id,
                 "has_attachments": bool(message.get("attachments")),
+                "fraud_signals": signals,
             },
             "comments": [],
         }
@@ -530,6 +561,9 @@ class Desk:
             raise Refused("a reply needs the action's work item (work_item_key, the platform's): none was given")
         if not is_self_or_child(key, work_item_key):
             raise Refused("a reply goes to the thread of the action's own work item (or its fan-out parent's) only")
+        if has_bank_details(text):
+            raise Refused("a reply never carries bank details (an IBAN-shaped text)")
+        await self._refuse_flagged(key, "replied to")
         action = action_key or _text_action(key, text)
         if isinstance(parsed, MailKey):
             return await self._reply_mail(parsed, text, action)
@@ -640,6 +674,206 @@ class Desk:
                 if application.get("id") == self.settings.bot_id and f"Ref: {ref}" in content:
                     return True
         return False
+
+    # ─────────────────────────── a finance mailbox ───────────────────────────
+
+    def _category_of(self, categories: list[str]) -> str | None:
+        configured = {c.lower(): c for c in self.settings.categories}
+        return next((configured[c.lower()] for c in categories if c.lower() in configured), None)
+
+    def _mail_only(self, key: str, what: str) -> MailKey:
+        parsed = parse_key(key)
+        if isinstance(parsed, TeamsKey):
+            raise Refused(f"{what} works on a message of the shared mailbox, not on a Teams message")
+        if not isinstance(parsed, MailKey):
+            raise Refused(f"{key!r} is not a message of this desk (mail:<message id>)")
+        self._mailbox()
+        return parsed
+
+    async def _refuse_flagged(self, key: str, what: str) -> None:
+        """The fraud rule: a message asking to change bank details is never processed."""
+        item = await self.fetch_item(key)
+        if BANK_DETAILS_CHANGE in item["fields"].get("fraud_signals", []):
+            log.warning("fraud_signal_refused", work_item=key[:MAX_KEY], action=what)
+            raise Refused(
+                f"the message {key[:MAX_KEY]} asks to change bank details: it is flagged as a fraud risk and is "
+                f"never {what}; a person checks it with the sender, on a number already known"
+            )
+
+    async def list_attachments(self, key: str) -> dict[str, Any]:
+        """The attachments of a mail message: their names, types and sizes, never their content."""
+        parsed = self._mail_only(key, "list_attachments")
+        try:
+            found = await self.graph.request(
+                "GET",
+                f"{self._mailbox()}/messages/{segment(parsed.message_id)}/attachments",
+                params={"$select": "id,name,contentType,size,isInline", "$top": str(MAX_ATTACHMENTS)},
+                headers=IMMUTABLE_IDS,
+            )
+        except Failure as failure:
+            if failure.code == "not_found":
+                raise Refused(f"no message {parsed.key} in the shared mailbox") from None
+            raise
+        attachments = [
+            {
+                "id": str(a.get("id") or ""),
+                "name": mask(str(a.get("name") or "")),
+                "kind": _ATTACHMENT_KINDS.get(str(a.get("@odata.type") or ""), "other"),
+                "content_type": str(a.get("contentType") or "") or None,
+                "size": a.get("size") if isinstance(a.get("size"), int) else None,
+                "is_inline": bool(a.get("isInline")),
+            }
+            for a in map(_dict, found.get("value") or [])
+            if a.get("id")
+        ]
+        return {"key": parsed.key, "attachments": attachments}
+
+    async def set_category(self, key: str, category: str) -> dict[str, Any]:
+        """Puts the message in one configured category: another configured one is replaced; Tranibor's
+        state and the categories a person gave are kept."""
+        if not self.settings.categories:
+            raise Refused("no category is configured for this mailbox (M365_DESK_CATEGORIES)")
+        wanted = next((c for c in self.settings.categories if c.lower() == category.strip().lower()), None)
+        if wanted is None:
+            raise Refused(f"{category!r} is not a configured category: {', '.join(self.settings.categories)}")
+        parsed = self._mail_only(key, "set_category")
+        message = await self._mail(parsed, "id,categories")
+        categories = [c for c in message.get("categories") or [] if isinstance(c, str)]
+        configured = {c.lower() for c in self.settings.categories}
+        kept = [c for c in categories if c.lower() not in configured]
+        if self._category_of(categories) == wanted and len(kept) == len(categories) - 1:
+            return {"key": parsed.key, "category": wanted, "changed": False}
+        if not await self._patch_mail(parsed, {"categories": [*kept, wanted]}):
+            raise Refused(f"no message {parsed.key} in the shared mailbox")
+        log.info("category_set", work_item=parsed.key)
+        return {"key": parsed.key, "category": wanted, "changed": True}
+
+    async def forward(
+        self, key: str, to: str, comment: str, action_key: str | None, work_item_key: str | None
+    ) -> dict[str, Any]:
+        """Forwards the message, its attachments with it, to one of the configured addresses, once per
+        governed action, for the action's own work item only. A flagged message is never forwarded."""
+        address = to.strip().lower()
+        if not self.settings.forward_to:
+            raise Refused("no forward address is configured for this mailbox (M365_DESK_FORWARD_TO)")
+        if address not in self.settings.forward_to:
+            raise Refused(f"{to!r} is not an address this mailbox forwards to: {', '.join(self.settings.forward_to)}")
+        if len(comment) > REPLY_MAX:
+            raise Refused(f"a forward's comment is at most {REPLY_MAX} characters ({len(comment)} given)")
+        if has_bank_details(comment):
+            raise Refused("a forward's comment never carries bank details (an IBAN-shaped text)")
+        parsed = self._mail_only(key, "forward")
+        if not work_item_key:
+            raise Refused("a forward needs the action's work item (work_item_key, the platform's): none was given")
+        if not is_self_or_child(key, work_item_key):
+            raise Refused("a forward acts on the action's own work item (or its fan-out parent) only")
+        await self._refuse_flagged(key, "forwarded")
+        action = "forward:" + (action_key or _text_action(key, f"{address}\x1f{comment}"))
+        mailbox = self._mailbox()
+        carries_action = [
+            f"singleValueExtendedProperties/Any(ep: ep/id eq '{ACTION_PROPERTY}' and ep/value eq '{_odata(action)}')"
+        ]
+        stable_id = f"forward:{reference(action)}"
+        answer = {"key": parsed.key, "to": address, "id": stable_id}
+        sent = await self._first_of(f"{mailbox}/mailFolders/sentitems/messages", carries_action)
+        if sent is not None:
+            log.info("forward_already_sent", work_item=parsed.key)
+            return {**answer, "message_id": sent.get("id"), "sent": False}
+        draft = await self._first_of(f"{mailbox}/mailFolders/drafts/messages", carries_action)
+        if draft is None:
+            recipients = [{"emailAddress": {"address": address}}]
+            mark = [{"id": ACTION_PROPERTY, "value": action}]
+            create = f"{mailbox}/messages/{segment(parsed.message_id)}/createForward"
+            try:
+                draft = await self.graph.request(
+                    "POST",
+                    create,
+                    json={
+                        "toRecipients": recipients,
+                        "comment": comment,
+                        "message": {"singleValueExtendedProperties": mark},
+                    },
+                    headers=IMMUTABLE_IDS,
+                )
+            except Failure as failure:
+                if failure.code == "not_found":
+                    raise Refused(f"no message {parsed.key} in the shared mailbox: nothing to forward") from None
+                if failure.status != 400:
+                    raise
+                # As for a reply: the documented sequence, a draft then an update of its properties.
+                log.info("forward_create_fallback", work_item=parsed.key)
+                draft = await self.graph.request(
+                    "POST", create, json={"toRecipients": recipients, "comment": comment}, headers=IMMUTABLE_IDS
+                )
+                await self.graph.request(
+                    "PATCH",
+                    f"{mailbox}/messages/{segment(str(draft['id']))}",
+                    json={
+                        "toRecipients": recipients,
+                        "ccRecipients": [],
+                        "bccRecipients": [],
+                        "singleValueExtendedProperties": mark,
+                    },
+                    headers=IMMUTABLE_IDS,
+                )
+        await self.graph.request("POST", f"{mailbox}/messages/{segment(str(draft['id']))}/send", headers=IMMUTABLE_IDS)
+        log.info("forward_sent", work_item=parsed.key)
+        return {**answer, "message_id": draft.get("id"), "sent": True}
+
+    async def file_attachment(self, key: str, attachment_id: str, folder: str | None) -> dict[str, Any]:
+        """Files one attachment of the message into the document library, under the filing root and
+        `folder`. Never overwrites: the same file already there is the filing made; another is refused."""
+        drive = self.settings.filing_drive_id
+        if drive is None:
+            raise Refused("no document library is configured for filing (M365_DESK_FILING_DRIVE_ID)")
+        if not _ATTACHMENT_ID.match(attachment_id):
+            raise Refused("attachment_id is an id list_attachments gave")
+        where = (folder or "").strip().strip("/")
+        if where and not FOLDER.match(where):
+            raise Refused("folder: up to six segments of letters, digits, spaces and . _ - ( ), never `..`")
+        parsed = self._mail_only(key, "file_attachment")
+        await self._refuse_flagged(key, "filed")
+        try:
+            attachment = await self.graph.request(
+                "GET",
+                f"{self._mailbox()}/messages/{segment(parsed.message_id)}/attachments/{segment(attachment_id)}",
+                headers=IMMUTABLE_IDS,
+            )
+        except Failure as failure:
+            if failure.code == "not_found":
+                raise Refused(f"no attachment {attachment_id[:40]}… on the message {parsed.key}") from None
+            raise
+        if attachment.get("@odata.type") != FILE_ATTACHMENT:
+            raise Refused("only a file attachment is filed (not an attached item nor a link)")
+        size = attachment.get("size")
+        if not isinstance(size, int) or size > MAX_FILED_BYTES:
+            raise Refused(f"an attachment filed is at most {MAX_FILED_BYTES // (1024 * 1024)} MB")
+        try:
+            content = base64.b64decode(str(attachment.get("contentBytes") or ""), validate=True)
+        except (binascii.Error, ValueError):
+            raise Failure("upstream_error", "Microsoft Graph gave an attachment that is not base64") from None
+        name = file_name(mask(str(attachment.get("name") or "")))
+        path = "/".join(p for p in (self.settings.filing_root, where, name) if p)
+        item_path = f"/drives/{segment(drive)}/root:/{'/'.join(segment(p) for p in path.split('/'))}"
+        answer = {"key": parsed.key, "attachment": name, "path": path}
+        try:
+            item = await self.graph.request(
+                "PUT",
+                f"{item_path}:/content",
+                params={"@microsoft.graph.conflictBehavior": "fail"},
+                content=content,
+                headers={"Content-Type": str(attachment.get("contentType") or "application/octet-stream")},
+            )
+        except Failure as failure:
+            if failure.status != 409:
+                raise
+            item = await self.graph.request("GET", item_path, params={"$select": "id,size,webUrl"})
+            if item.get("size") != len(content):
+                raise Refused(f"another file is already filed as {path}: nothing was overwritten") from None
+            log.info("attachment_already_filed", work_item=parsed.key)
+            return {**answer, "item_id": item.get("id"), "web_url": item.get("webUrl"), "filed": False}
+        log.info("attachment_filed", work_item=parsed.key, size=len(content))
+        return {**answer, "item_id": item.get("id"), "web_url": item.get("webUrl"), "filed": True}
 
 
 def _echo(key: str) -> str:

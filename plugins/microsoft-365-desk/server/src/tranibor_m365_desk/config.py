@@ -68,6 +68,20 @@ FAKE_CLIENT_SECRET = "fake-client-secret"  # noqa: S105 - the fake tenant's own 
 FAKE_MAILBOX = "it-desk@example.test"
 FAKE_TEAM_ID = "22222222-2222-4222-8222-222222222222"
 FAKE_CHANNEL_ID = "19:4f1c2a9b7d3e4c5f8a6b0c1d2e3f4a5b@thread.tacv2"
+#: A finance mailbox's settings on the fake tenant (scene `finance` seeds its messages; the default scene's
+#: tests never see them).
+FAKE_CATEGORIES = ("Supplier invoice", "Customer claim", "Payment reminder", "Other")
+FAKE_FORWARD_TO = ("collect@invoices.example.test",)
+FAKE_FILING_DRIVE_ID = "b!fakeFinanceDrive0000000001"
+FAKE_SCENES = ("default", "finance")
+FILING_ROOT_DEFAULT = "Mailbox attachments"
+MAX_CATEGORIES = 20
+MAX_FORWARD_TO = 10
+#: A classification category: words a person reads in Outlook, never the platform's own prefix.
+CATEGORY = re.compile(r"^[^\x00-\x1f,;]{1,64}$")
+DRIVE_ID = re.compile(r"^b![A-Za-z0-9_-]{10,200}$")
+#: A folder path under the filing root: segments of letters, digits, spaces and . _ - ( ), never `..`.
+FOLDER = re.compile(r"^(?!.*(?:^|/)\.{1,2}(?:/|$))[\w .()-]{1,100}(?:/[\w .()-]{1,100}){0,5}$")
 
 
 class Channel(BaseModel):
@@ -107,6 +121,16 @@ class Settings(BaseModel):
     service_url: str = SERVICE_URL_DEFAULT
     #: The label a work item carries while nobody took it (the project's start label).
     start_label: str = START_LABEL_DEFAULT
+    #: A finance mailbox: the categories `set_category` may put on a message (none: the tool is refused).
+    categories: tuple[str, ...] = ()
+    #: The only addresses `forward` may send to, e.g. an accounting system's collection mailbox.
+    forward_to: tuple[str, ...] = ()
+    #: The document library `file_attachment` files into (Graph `Sites.Selected` on its site), and the folder
+    #: under which every filed attachment goes.
+    filing_drive_id: str | None = None
+    filing_root: str = FILING_ROOT_DEFAULT
+    #: The fake tenant's scene: `default`, or `finance` (a finance mailbox's messages).
+    scene: str = "default"
     fake: bool = False
     port: int = 8080
     #: The bearer token the platform presents on every call but the health probe (ADR 0094).
@@ -137,6 +161,22 @@ class Settings(BaseModel):
             raise ValueError(f"M365_DESK_SERVICE_URL must be an https URL on {', '.join(sorted(SERVICE_HOSTS))}")
         if not LABEL.match(self.start_label):
             raise ValueError("M365_DESK_START_LABEL: 1-64 letters, digits, spaces and . _ : / -")
+        if len(self.categories) > MAX_CATEGORIES:
+            raise ValueError(f"M365_DESK_CATEGORIES: at most {MAX_CATEGORIES} categories")
+        for category in self.categories:
+            if not CATEGORY.match(category) or category.split(":", 1)[0].strip().lower() in ("tranibor", "choregos"):
+                raise ValueError(f"M365_DESK_CATEGORIES: {category!r} is not a category a person can be given")
+        if len(self.forward_to) > MAX_FORWARD_TO:
+            raise ValueError(f"M365_DESK_FORWARD_TO: at most {MAX_FORWARD_TO} addresses")
+        for address in self.forward_to:
+            if not MAILBOX.match(address):
+                raise ValueError(f"M365_DESK_FORWARD_TO: {address!r} is not an e-mail address")
+        if self.filing_drive_id is not None and not DRIVE_ID.match(self.filing_drive_id):
+            raise ValueError("M365_DESK_FILING_DRIVE_ID must be a document library's drive id (b!…)")
+        if not FOLDER.match(self.filing_root):
+            raise ValueError("M365_DESK_FILING_ROOT: a folder path, segments of letters, digits, spaces and . _ - ( )")
+        if self.scene not in FAKE_SCENES:
+            raise ValueError(f"M365_DESK_FAKE_SCENE is one of {', '.join(FAKE_SCENES)}")
         return self
 
     @property
@@ -179,6 +219,10 @@ class Settings(BaseModel):
                 client_secret=SecretStr(FAKE_CLIENT_SECRET),
                 mailbox=FAKE_MAILBOX,
                 teams=(Channel(team_id=FAKE_TEAM_ID, channel_id=FAKE_CHANNEL_ID),),
+                categories=FAKE_CATEGORIES,
+                forward_to=FAKE_FORWARD_TO,
+                filing_drive_id=FAKE_FILING_DRIVE_ID,
+                scene=source.get("M365_DESK_FAKE_SCENE") or "default",
                 fake=True,
                 port=port,
                 server_token=server_token,
@@ -194,10 +238,34 @@ class Settings(BaseModel):
             bot_tenant_id=source.get("M365_DESK_BOT_TENANT_ID") or None,
             service_url=source.get("M365_DESK_SERVICE_URL") or SERVICE_URL_DEFAULT,
             start_label=source.get("M365_DESK_START_LABEL") or START_LABEL_DEFAULT,
+            categories=_strings(source.get("M365_DESK_CATEGORIES", ""), "M365_DESK_CATEGORIES"),
+            forward_to=tuple(
+                address.lower() for address in _strings(source.get("M365_DESK_FORWARD_TO", ""), "M365_DESK_FORWARD_TO")
+            ),
+            filing_drive_id=source.get("M365_DESK_FILING_DRIVE_ID") or None,
+            filing_root=(source.get("M365_DESK_FILING_ROOT") or FILING_ROOT_DEFAULT).strip("/"),
             port=port,
             server_token=server_token,
             insecure_dev=insecure_dev,
         )
+
+
+def _strings(raw: str, variable: str) -> tuple[str, ...]:
+    """A list field: the JSON list the platform renders an array to, or values joined with commas."""
+    text = raw.strip()
+    if not text:
+        return ()
+    if text.startswith("["):
+        try:
+            loaded = json.loads(text)
+        except ValueError as error:
+            raise ValueError(f"{variable} must be a JSON list of strings") from error
+        if not isinstance(loaded, list) or not all(isinstance(item, str) for item in loaded):
+            raise ValueError(f"{variable} must be a JSON list of strings")
+        values = [item.strip() for item in loaded]
+    else:
+        values = [item.strip() for item in text.split(",")]
+    return tuple(dict.fromkeys(v for v in values if v))
 
 
 def _channels(raw: str) -> tuple[Channel, ...]:

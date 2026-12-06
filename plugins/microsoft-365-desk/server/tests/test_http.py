@@ -39,7 +39,7 @@ def http() -> Iterator[TestClient]:
 
 def test_healthz_is_open(http: TestClient) -> None:
     response = http.get("/healthz", headers={"Authorization": ""})
-    assert response.json() == {"status": "ok", "fake": True, "version": "0.1.3"}
+    assert response.json() == {"status": "ok", "fake": True, "version": "0.2.0"}
 
 
 @pytest.mark.parametrize(

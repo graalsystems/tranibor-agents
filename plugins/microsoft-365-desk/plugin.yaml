@@ -6,13 +6,15 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365-desk
-  version: 0.1.5
+  version: 0.2.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
-    An IT desk's requests as work items: a Microsoft 365 shared mailbox (Graph application permissions,
-    restricted to that one mailbox) and Teams channels through a bot whose deliveries are verified. The
-    requester is answered in the original thread, once per governed action.
+    An IT desk's or a finance mailbox's requests as work items: a Microsoft 365 shared mailbox (Graph
+    application permissions, restricted to that one mailbox) and Teams channels through a bot whose
+    deliveries are verified. The requester is answered in the original thread, once per governed action. A
+    finance mailbox also classifies messages, forwards them to allowed addresses under approval, files
+    their attachments, and flags every request to change bank details as a fraud risk, never processed.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.28.0: the first core with `webhook.forward_authorization` (ADR 0198), which forwards the Bot
   # Connector's `Authorization` header to the server's `tracker_parse_event`. An older core refuses the
@@ -21,6 +23,8 @@ metadata:
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.5: the template `access-requests-m365` says `apiVersion: tranibor/v1`, which the core's template
   # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
+  # 0.2.0: a finance mailbox (categories, `forward` floored to a person, attachments filed into a document
+  # library, the fraud rule on bank details) and the fake's scene `finance`; nothing the core must learn.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

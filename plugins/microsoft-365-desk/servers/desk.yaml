@@ -82,6 +82,39 @@ config_schema:
       pattern: "^[A-Za-z0-9 ._:/-]{1,64}$"
       description: The label a request carries until Tranibor takes it (the project's start label).
       x-env: M365_DESK_START_LABEL
+    # A finance mailbox (plugin 0.2.0). Each is optional: without it, the tool that needs it is refused.
+    categories:
+      type: array
+      maxItems: 20
+      uniqueItems: true
+      description: >-
+        The Outlook categories set_category may put on a message, e.g. Supplier invoice, Customer claim,
+        Payment reminder, Other. Create them in the mailbox's master category list so they show colours.
+      items: {type: string, pattern: "^[^\\x00-\\x1f,;]{1,64}$"}
+      x-env: M365_DESK_CATEGORIES
+    forward_to:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      description: >-
+        The only addresses forward may send a message to, e.g. the supplier-invoice collection address of
+        the accounting system.
+      items:
+        type: string
+        pattern: "^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,190}\\.[A-Za-z]{2,63}$"
+      x-env: M365_DESK_FORWARD_TO
+    filing_drive_id:
+      type: string
+      pattern: "^b![A-Za-z0-9_-]{10,200}$"
+      description: >-
+        The drive id (b!…) of the document library file_attachment files into. The application needs
+        Graph's Sites.Selected with write access granted on that site only.
+      x-env: M365_DESK_FILING_DRIVE_ID
+    filing_root:
+      type: string
+      default: Mailbox attachments
+      description: The folder of that library under which every filed attachment goes.
+      x-env: M365_DESK_FILING_ROOT
 secret_fields: [client_secret]
 
 # The only hosts the server may reach: Microsoft Graph, Entra's token endpoint, the Bot Framework's keys
@@ -127,6 +160,30 @@ operations:
       its fan-out parent (work_item_key is the key or key.<n>…), refused without a work item.
     platform_arguments: [action_key, work_item_key]
 
+  # A finance mailbox (plugin 0.2.0). A message whose `fields.fraud_signals` holds `bank_details_change`
+  # (a request to change bank details) is never processed: reply, forward and file_attachment refuse it.
+  # IBAN-shaped text is masked in what the server returns and refused in what it would send.
+  - name: list_attachments
+    access: read
+    description: The attachments of a mail message, names, types and sizes; their content is never read.
+  - name: set_category
+    access: write
+    description: Puts a mail message in one of the configured categories; a person's own categories are kept.
+  - name: forward
+    access: write
+    # A message leaves the organisation: a person approves each one, whatever the policy says.
+    human_approval: true
+    description: >-
+      Forwards a mail message, attachments included, to one of the configured addresses only (e.g. an
+      accounting system's collection address), once per governed action, for the action's own work item.
+      Refused for a message flagged as a bank-details change.
+    platform_arguments: [action_key, work_item_key]
+  - name: file_attachment
+    access: write
+    description: >-
+      Files one attachment of a mail message into the configured document library, under its filing root;
+      never overwrites a file. Refused for a message flagged as a bank-details change.
+
 implements: [tracker]
 
 # Bot Connector deliveries carry a JWT in `Authorization`: the platform forwards it to this server's
@@ -139,7 +196,8 @@ webhook:
 # How the platform runs this server on its fake for the eval matrix (core #1372): the variable that
 # switches it to its seeded in-memory tenant (server/src/tranibor_m365_desk/fake.py), which no
 # configuration field reaches. The platform adds its own token (TRANIBOR_SERVER_TOKEN) and nothing of the
-# configuration.
+# configuration. The scene is `M365_DESK_FAKE_SCENE`, set by the platform's eval instance: `finance` adds a
+# finance mailbox's messages (a supplier's invoice with its PDF, and a request to change bank details).
 fake:
   env: {M365_DESK_FAKE: "1"}
-  scenes: [default]
+  scenes: [default, finance]

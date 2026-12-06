@@ -14,11 +14,11 @@ from mcp.server.mcpserver import MCPServer
 from starlette.testclient import TestClient
 
 from tranibor_m365_desk.app import build_app
-from tranibor_m365_desk.config import SERVICE_HOSTS, Settings
+from tranibor_m365_desk.config import FAKE_SCENES, SERVICE_HOSTS, Settings
 
 PLUGIN = Path(__file__).resolve().parents[2]
 DESCRIPTOR = PLUGIN / "servers" / "desk.yaml"
-READS = {"tracker_fetch_item", "tracker_list_candidates", "tracker_parse_event"}
+READS = {"tracker_fetch_item", "tracker_list_candidates", "tracker_parse_event", "list_attachments"}
 WRITES = {
     "tracker_create_item",
     "tracker_set_state",
@@ -26,9 +26,16 @@ WRITES = {
     "tracker_upsert_status",
     "tracker_close",
     "reply",
+    "set_category",
+    "forward",
+    "file_attachment",
 }
 #: The arguments the platform fills, never the agent.
-PLATFORM_ARGUMENTS = {"tracker_comment": {"action_key"}, "reply": {"action_key", "work_item_key"}}
+PLATFORM_ARGUMENTS = {
+    "tracker_comment": {"action_key"},
+    "reply": {"action_key", "work_item_key"},
+    "forward": {"action_key", "work_item_key"},
+}
 
 
 def descriptor() -> dict[str, Any]:
@@ -41,15 +48,18 @@ def operations() -> dict[str, dict[str, Any]]:
     return {op["name"]: op for op in descriptor()["operations"]}
 
 
-def test_exactly_the_tracker_profile_and_reply_with_their_access() -> None:
+def test_exactly_the_tracker_profile_reply_and_the_finance_tools_with_their_access() -> None:
     access = {name: op["access"] for name, op in operations().items()}
     assert access == {**dict.fromkeys(READS, "read"), **dict.fromkeys(WRITES, "write")}
     assert len(descriptor()["operations"]) == len(access)  # none declared twice
 
 
-def test_no_write_is_floored_to_a_person_the_organisation_decides() -> None:
-    """`reply` waits for approval by default (a write); the organisation's policy may lower or raise it."""
-    assert not [name for name, op in operations().items() if "human_approval" in op]
+def test_only_forward_is_floored_to_a_person_the_organisation_decides_the_rest() -> None:
+    """`reply` waits for approval by default (a write); the organisation's policy may lower or raise it. A
+    forward sends a message out of the organisation: a person approves each one, whatever the policy."""
+    assert {name: op["human_approval"] for name, op in operations().items() if "human_approval" in op} == {
+        "forward": True
+    }
     assert not [name for name, op in operations().items() if "compensation" in op]
 
 
@@ -90,6 +100,10 @@ def test_the_rest_of_the_descriptor() -> None:
         "M365_DESK_BOT_TENANT_ID",
         "M365_DESK_SERVICE_URL",
         "M365_DESK_START_LABEL",
+        "M365_DESK_CATEGORIES",
+        "M365_DESK_FORWARD_TO",
+        "M365_DESK_FILING_DRIVE_ID",
+        "M365_DESK_FILING_ROOT",
     }
     assert d["config_schema"]["required"] == ["tenant_id", "client_id", "client_secret"]
 
@@ -119,10 +133,10 @@ def test_the_declared_fake_is_what_switches_the_server_to_its_fake_and_no_admini
     token, nothing of the configuration. They switch the server to its seeded tenant; none is the
     platform's (`CHOREGOS_*`) nor one a configuration field reaches."""
     d = descriptor()
-    assert d["fake"] == {"env": {"M365_DESK_FAKE": "1"}, "scenes": ["default"]}
+    assert d["fake"] == {"env": {"M365_DESK_FAKE": "1"}, "scenes": list(FAKE_SCENES)}
     variables = set(d["fake"]["env"])
     assert not {name for name in variables if name.startswith(("CHOREGOS_", "TRANIBOR_"))}
-    assert not variables & {p["x-env"] for p in d["config_schema"]["properties"].values()}
+    assert not (variables | {"M365_DESK_FAKE_SCENE"}) & {p["x-env"] for p in d["config_schema"]["properties"].values()}
     as_the_platform_runs_it = {**d["fake"]["env"], "TRANIBOR_SERVER_TOKEN": "the-platform-s-token"}
     with TestClient(build_app(Settings.from_env(as_the_platform_runs_it))) as client:
         assert client.get("/healthz").json()["fake"] is True

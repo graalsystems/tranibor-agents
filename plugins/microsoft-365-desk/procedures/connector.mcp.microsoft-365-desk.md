@@ -3,8 +3,8 @@ id: connector.mcp.microsoft-365-desk
 title: Connect an IT desk's shared mailbox and Teams channel
 applies_to: {connector: mcp/microsoft-365-desk}
 audience: org_admin
-version: 3
-reviewed: 2026-11-26
+version: 4
+reviewed: 2026-12-06
 vendor_docs:
   - {title: "Register an application in Microsoft Entra ID", url: "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app"}
   - {title: "Add and manage application credentials", url: "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials"}
@@ -16,6 +16,9 @@ vendor_docs:
   - {title: "Authentication with the Bot Connector API", url: "https://learn.microsoft.com/en-us/azure/bot-service/rest-api/bot-framework-rest-connector-authentication"}
   - {title: "Resource-specific consent for Teams apps", url: "https://learn.microsoft.com/en-us/microsoftteams/platform/graph-api/rsc/resource-specific-consent"}
   - {title: "Teams app manifest schema", url: "https://learn.microsoft.com/en-us/microsoftteams/platform/resources/schema/manifest-schema"}
+  - {title: "message: createForward", url: "https://learn.microsoft.com/en-us/graph/api/message-createforward"}
+  - {title: "Overview of Selected permissions in OneDrive and SharePoint", url: "https://learn.microsoft.com/en-us/graph/permissions-selected-overview"}
+  - {title: "Upload or replace the contents of a driveItem", url: "https://learn.microsoft.com/en-us/graph/api/driveitem-put-content"}
 egress: ["graph.microsoft.com", "login.microsoftonline.com", "login.botframework.com", "smba.trafficmanager.net"]
 values: ["plugin_webhook_url:microsoft-365-desk/desk"]
 fields:
@@ -28,6 +31,10 @@ fields:
   bot_tenant_id: "empty for a single-tenant bot (the default for new bots: its token comes from tenant_id); botframework.com for a multi-tenant one"
   service_url: "leave the default, https://smba.trafficmanager.net/teams/"
   start_label: "the start label of the project that takes the requests, agent-ready by default"
+  categories: "a finance mailbox only: the Outlook categories a message may be put in, e.g. Supplier invoice, Customer claim, Payment reminder, Other"
+  forward_to: "a finance mailbox only: the only addresses a message may be forwarded to, e.g. the accounting system's supplier-invoice collection address"
+  filing_drive_id: "a finance mailbox only: the drive id (b!…) of the document library attachments are filed into"
+  filing_root: "the folder of that library under which every attachment is filed, Mailbox attachments by default"
 ---
 
 ## Before you start
@@ -42,8 +49,12 @@ fields:
 - The desk's shared mailbox (for instance `it-desk@contoso.com`), and/or the Teams channel requests are
   asked in. Each channel is optional; at least one is configured.
 - What the server answers: the requester, in the original thread (a reply to the mail, or a reply in the
-  Teams thread). It never reads attachments, never writes to another mailbox, and never posts outside the
-  thread of a request.
+  Teams thread). It never writes to another mailbox, and never posts outside the thread of a request.
+- **A finance mailbox** (a sales administration or accounts payable box) uses three more settings, each
+  optional: the categories a message may be put in, the addresses it may be forwarded to (the accounting
+  system's collection address), and a SharePoint document library its attachments are filed into. A
+  message that asks to change bank details is flagged as a fraud risk and never processed: the server
+  refuses to reply to it, forward it or file its attachments, and masks every IBAN it reads.
 - This procedure is written from Microsoft's documentation and the plugin's fake tenant; it has not yet
   been run end to end against a live tenant.
 
@@ -115,11 +126,39 @@ Entra — an Entra grant is tenant-wide and adds to the scoped roles, so every m
 10. The channel's ids: in Teams, the channel's **Get link to channel** gives `groupId=<team id>` and
     `19:…@thread.tacv2` (URL-decoded) as the channel id.
 
+### A finance mailbox
+
+Skip this part for an IT desk.
+
+11. **Categories.** In Outlook on the web, open the shared mailbox, Settings, Mail, **Categories**, and
+    create each category you will list in `categories` (for instance `Supplier invoice`, `Customer claim`,
+    `Payment reminder`, `Other`), with a colour. A category the server sets that is not in that list still
+    works, without a colour.
+12. **The forward address.** In your accounting system, find the address that collects supplier invoices
+    by mail. Add that address to `forward_to`; the server forwards to no other.
+13. **The document library, and only it (Sites.Selected).** In Entra, the application's API permissions,
+    add the Microsoft Graph **application** permission `Sites.Selected` and grant admin consent. On its own
+    it opens no site. A SharePoint administrator then grants write access on the one finance site:
+
+    ```powershell
+    Grant-PnPAzureADAppSitePermission -AppId <client id> -DisplayName "Tranibor desk" -Site https://contoso.sharepoint.com/sites/finance -Permissions Write
+    ```
+
+    (or `POST /sites/{site id}/permissions` in Graph Explorer, with `roles: ["write"]` and the
+    application as `grantedToIdentitiesV2`). Do not grant `Sites.ReadWrite.All` or `Files.ReadWrite.All`:
+    those reach every site of the tenant.
+14. **The library's drive id.** In Graph Explorer:
+    `GET https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/finance:/drives` and copy
+    the `id` (`b!…`) of the library, usually **Documents**.
+
 ## Permissions
 
-- **Mail, through RBAC for Applications**: `Application Mail.ReadWrite` (read the Inbox, create a reply
-  draft, set categories and the plugin's extended properties) and `Application Mail.Send` (send that
-  reply), both scoped to the desk's mailbox. No Microsoft Graph mail permission is granted in Entra.
+- **Mail, through RBAC for Applications**: `Application Mail.ReadWrite` (read the Inbox and a message's
+  attachments, create a reply or forward draft, set categories and the plugin's extended properties) and
+  `Application Mail.Send` (send that reply or forward), both scoped to the desk's mailbox. No Microsoft
+  Graph mail permission is granted in Entra.
+- **A finance mailbox's document library**: `Sites.Selected`, with write access granted on the finance
+  site only. The server creates files under `filing_root` and never overwrites one.
 - **Teams**: the resource-specific permission `ChannelMessage.Read.Group` of the Teams app, consented by
   the team's owner: the application reads the channel messages of that team only. The bot answers in a
   thread through the Bot Connector with its own token; it never reads chats nor other teams.
@@ -128,8 +167,9 @@ Entra — an Entra grant is tenant-wide and adds to the scoped roles, so every m
   taken, and a state change moves them to the new category), and single-value extended properties (the
   plugin's property set
   `{793633a1-729c-497c-930e-276450befa92}`) holding the action key of each reply and Tranibor's status.
-- In Tranibor, the server's descriptor is the floor: reads are allowed; `reply` is a write and waits for
-  approval unless your organisation's policy decides otherwise. The tracker writes (`tracker_*`) are the
+- In Tranibor, the server's descriptor is the floor: reads are allowed; `reply`, `set_category` and
+  `file_attachment` are writes and wait for approval unless your organisation's policy decides otherwise;
+  `forward` sends a message out of the organisation and **always** waits for a person's approval. The tracker writes (`tracker_*`) are the
   platform's own calls, audited, not approved one by one; `tracker_comment` writes nothing, so the
   platform's own comments never reach the requester.
 
@@ -147,10 +187,14 @@ Entra — an Entra grant is tenant-wide and adds to the scoped roles, so every m
    new version of the plugin, whose declaration lists that host.
 6. Make the desk the tracker of a project (`plugin:microsoft-365-desk/desk`), whose start label is
    `start_label`.
+7. A finance mailbox: `categories` from step 11, `forward_to` from step 12, `filing_drive_id` from step 14,
+   and `filing_root` if `Mailbox attachments` does not suit you (a folder path, created on first filing).
+   Two mailboxes (one per country, say) are two installations, each with its own settings.
 
 ## Test it
 
-1. Press **Test** on the connector: the server answers and serves the eight tracker tools and `reply`.
+1. Press **Test** on the connector: the server answers and serves the eight tracker tools, `reply`,
+   `list_attachments`, `set_category`, `forward` and `file_attachment`.
 2. Send a mail to the desk's mailbox. Within the polling interval it appears on the project's board;
    in Outlook, the message gets the category `Tranibor: …` once Tranibor takes it.
 3. Approve a `reply` of the agent: the sender receives an answer in the same conversation (`RE: …`), once,
@@ -160,6 +204,10 @@ Entra — an Entra grant is tenant-wide and adds to the scoped roles, so every m
 5. Approve a reply: it appears in the thread, ending with `Ref: desk-…`.
 6. Check the scope once more: `Test-ServicePrincipalAuthorization` for a neighbour's mailbox still answers
    `InScope: False`.
+7. A finance mailbox: send it a test invoice with a PDF. Approve a `forward`: the collection address
+   receives it, attachments included, once. File the PDF: it appears under `filing_root` in the library.
+   Then send a mail that says "our bank details have changed": the item's `fields.fraud_signals` holds
+   `bank_details_change`, and a forward of it is refused.
 
 ## When it fails
 
@@ -185,3 +233,11 @@ Entra — an Entra grant is tenant-wide and adds to the scoped roles, so every m
   message to let the thread be taken again.
 - A `reply` refused with `work_item_key`: the action has no work item, or belongs to another request than
   the one it answers; a fan-out child answers its parent's requester only.
+- `refused: … asks to change bank details: it is flagged as a fraud risk`: the fraud rule, working. The
+  message is never replied to, forwarded nor filed by the server; a person checks it with the sender, on a
+  number already known (not one the message gives). A legitimate change is entered in the accounting
+  system by a person, out of band.
+- `forward` refused with "not an address this mailbox forwards to": add the address to `forward_to`.
+- `forbidden` (`accessDenied`) filing an attachment: `Sites.Selected` is not consented, or write access was
+  not granted on the site of `filing_drive_id`. `refused: another file is already filed as …`: a different
+  file of the same name is there; the server never overwrites it: a person renames one.

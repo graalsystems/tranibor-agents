@@ -112,9 +112,11 @@ class Graph:
         *,
         params: Mapping[str, str] | None = None,
         json: Any = None,
+        content: bytes | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        """One call; `path` is under Graph (`/users/…`) or a whole Graph URL (a next page)."""
+        """One call; `path` is under Graph (`/users/…`) or a whole Graph URL (a next page). The body is
+        `json`, or raw `content` (a file uploaded to a document library)."""
         url = path if path.startswith("https://") else f"{GRAPH_URL}{path}"
         if not url.startswith(GRAPH_URL + "/"):
             raise Failure("upstream_error", "a Microsoft Graph URL outside Graph: refused")
@@ -124,7 +126,7 @@ class Graph:
             token = await self.tokens.graph(renew=renewed)
             sent = {"Authorization": f"Bearer {token}", "Accept": "application/json", **(headers or {})}
             try:
-                response = await self.http.request(method, url, params=params, json=json, headers=sent)
+                response = await self.http.request(method, url, params=params, json=json, content=content, headers=sent)
             except httpx.HTTPError as error:
                 raise Failure(
                     "upstream_error", f"Microsoft Graph could not be reached ({type(error).__name__})"

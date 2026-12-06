@@ -1,16 +1,16 @@
 ---
 title: "Time and billing: the time-billing plugin and its providers"
 sidebar_label: Time and billing
-description: "The time-billing plugin: the time-billing/time-billing@1 profile, the contract any provider's server serves for a services company's time and billing system. No provider yet."
+description: "The time-billing plugin: the time-billing/time-billing@1 profile, the contract any provider's server serves for a services company's time and billing system, and its providers."
 profile: time-billing/time-billing@1
-provider_labels: ""
+provider_labels: "boondmanager: BoondManager"
 ---
 
 # Time and billing: the time-billing plugin and its providers
 
 `time-billing` is a profile plugin (core ADR 0224): it declares what a server must serve to be a services company's time and billing system, whatever
 the product behind it, and runs no server itself. A provider plugin brings a server that implements the profile;
-no provider exists yet, so this page has none to list.
+`boondmanager` is the first.
 
 ## What the time-billing plugin brings
 
@@ -23,6 +23,6 @@ tool, is [PROFILE.md](https://github.com/graalsystems/tranibor-agents/blob/main/
 
 ## Install
 
-Install `time-billing` and a provider plugin once one exists. Agents name the profile, never a product, so a provider can be
+Install `time-billing` and a provider plugin, today `boondmanager`. Agents name the profile, never a product, so a provider can be
 replaced without changing a workflow. Several instances of one profile (several companies, for example) are
 distinguished by `get_provider`.

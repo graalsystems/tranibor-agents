@@ -18,7 +18,9 @@ from tranibor_m365_desk.config import SERVICE_HOSTS, Settings
 
 PLUGIN = Path(__file__).resolve().parents[2]
 DESCRIPTOR = PLUGIN / "servers" / "desk.yaml"
-READS = {"tracker_fetch_item", "tracker_list_candidates", "tracker_parse_event"}
+READS = {"tracker_fetch_item", "tracker_list_candidates", "tracker_parse_event", "classify_attachments"}
+#: The writes of a finance mailbox, each floored to a person's approval.
+FINANCE_WRITES = {"forward", "flag_fraud_risk"}
 WRITES = {
     "tracker_create_item",
     "tracker_set_state",
@@ -26,9 +28,15 @@ WRITES = {
     "tracker_upsert_status",
     "tracker_close",
     "reply",
+    *FINANCE_WRITES,
 }
 #: The arguments the platform fills, never the agent.
-PLATFORM_ARGUMENTS = {"tracker_comment": {"action_key"}, "reply": {"action_key", "work_item_key"}}
+PLATFORM_ARGUMENTS = {
+    "tracker_comment": {"action_key"},
+    "reply": {"action_key", "work_item_key"},
+    "forward": {"action_key", "work_item_key"},
+    "flag_fraud_risk": {"action_key"},
+}
 
 
 def descriptor() -> dict[str, Any]:
@@ -47,10 +55,44 @@ def test_exactly_the_tracker_profile_and_reply_with_their_access() -> None:
     assert len(descriptor()["operations"]) == len(access)  # none declared twice
 
 
-def test_no_write_is_floored_to_a_person_the_organisation_decides() -> None:
-    """`reply` waits for approval by default (a write); the organisation's policy may lower or raise it."""
-    assert not [name for name, op in operations().items() if "human_approval" in op]
+def test_only_the_finance_writes_are_floored_to_a_person() -> None:
+    """`reply` waits for approval by default (a write); the organisation's policy may lower or raise it. The
+    two writes of a finance mailbox are a floor no policy lowers: a forward leaves the mailbox, and a flag is
+    the person's own sign that a message is a fraud."""
+    floored = {name for name, op in operations().items() if op.get("human_approval") is True}
+    assert floored == FINANCE_WRITES
+    assert not [name for name, op in operations().items() if "human_approval" in op and name not in FINANCE_WRITES]
     assert not [name for name, op in operations().items() if "compensation" in op]
+
+
+def test_every_finance_tool_declares_its_schemas_inside_the_profile_subset() -> None:
+    """The core's validator reads `input_schema` and `output_schema` in the closed subset of JSON Schema its
+    profiles use: any other keyword (oneOf, anyOf, uniqueItems, minItems…) makes it refuse the plugin."""
+    allowed = {
+        "type", "properties", "required", "additionalProperties", "items", "enum", "const", "minimum",
+        "maximum", "minLength", "maxLength", "pattern", "format", "$ref", "$defs", "description", "title",
+    }  # fmt: skip
+
+    def outside(schema: Any, path: str) -> list[str]:
+        if not isinstance(schema, dict):
+            return []
+        found = [f"{path}: {k}" for k in schema if k not in allowed]
+        for container in ("properties", "$defs"):
+            for name, sub in (schema.get(container) or {}).items():
+                found += outside(sub, f"{path}/{name}")
+        for single in ("items", "additionalProperties"):
+            found += outside(schema.get(single), f"{path}/{single}")
+        return found
+
+    for name in ("classify_attachments", *FINANCE_WRITES):
+        op = operations()[name]
+        assert {"input_schema", "output_schema"} <= set(op), name
+        assert not outside(op["input_schema"], f"{name}/input"), name
+        assert not outside(op["output_schema"], f"{name}/output"), name
+        schema = op["input_schema"]
+        assert schema["additionalProperties"] is False
+        # The agent never passes the platform's arguments.
+        assert not set(op.get("platform_arguments", [])) & set(schema["properties"]), name
 
 
 async def test_every_served_tool_is_declared_with_its_platform_arguments(server: MCPServer) -> None:
@@ -86,6 +128,8 @@ def test_the_rest_of_the_descriptor() -> None:
         "M365_DESK_CLIENT_SECRET",
         "M365_DESK_MAILBOX",
         "M365_DESK_TEAMS",
+        "M365_DESK_CATEGORIES",
+        "M365_DESK_FORWARD_TARGETS",
         "M365_DESK_BOT_APP_ID",
         "M365_DESK_BOT_TENANT_ID",
         "M365_DESK_SERVICE_URL",

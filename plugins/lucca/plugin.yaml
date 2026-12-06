@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Lucca server of the `hr-admin` profile (ADR 0224): it serves hr-admin/hr-admin@1 from a firm's HR administration
+# in Lucca (the Lucca API for employees and contracts, the legacy Absences API for leaves, read rights only), and the
+# procedure an administrator follows to create the two credentials. The profile, its contract and its tests live in
+# the `hr-admin` plugin, which this one requires.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: lucca
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Serve a firm's HR administration kept in Lucca to the agents that use the `hr-admin` profile: employees and their
+    contracts, the month's leaves, arrivals and departures. Read only and minimised: no pay, no bank detail, no
+    identification number, no birth date, no medical reason. Leave balances are not supported (Lucca serves no read
+    of them).
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: [{name: hr-admin, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/lucca.yaml]

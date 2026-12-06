@@ -12,5 +12,5 @@ The **profile** any HR administration system (an HRIS) serves to Tranibor agents
 | Overview | [`docs/overview.md`](docs/overview.md) | the page of the documentation site (not packed) |
 | Tests | [`tests/test_profile.py`](tests/test_profile.py) | the profile and its page agree; every write waits for a person and carries its key; no tool moves money and no field carries a bank detail |
 
-**Status: version 1, draft**, open to change until it is frozen (PROFILE.md, "Status"). No provider is published
-yet.
+**Status: version 1, draft**, open to change until it is frozen (PROFILE.md, "Status"). Its first provider is
+[`lucca`](../lucca/README.md), which answers `not_supported` for `list_leave_balances`.

@@ -1,0 +1,571 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Lucca server of the `hr-admin` profile, as the platform runs and governs it (ADR 0094, ADR 0224).
+# Source: ../server. A tool not listed in `operations` is refused by the platform.
+name: lucca
+# The profile this server serves (declared by the `hr-admin` plugin, which this plugin requires). Every tool is a
+# read; the server only ever sends GET to the account, and POST to Lucca's token endpoint.
+implements: [hr-admin/hr-admin@1]
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/lucca-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+
+# What an administrator types when installing the plugin. Each property reaches the server as the
+# environment variable named in `x-env`; `secret_fields` are sealed and never shown again. Two credentials: the Lucca
+# API's client application (employees, contracts, legal entities) and the legacy Absences API's key (leaves), the
+# only authentication Lucca documents for leaves.
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [url, token_url, client_id, client_secret, api_key]
+  properties:
+    url:
+      type: string
+      pattern: "^https://[a-z0-9][a-z0-9-]{0,62}\\.((ilucca|ilucca-test|ilucca-demo)\\.(net|ch)|sandbox\\.(eu1|eu2|ch1)\\.luccasoftware\\.com)$"
+      description: The Lucca account's address, e.g. https://boreal-conseil.ilucca.net (no path).
+      x-env: LUCCA_URL
+    token_url:
+      type: string
+      enum: ["https://accounts.world.luccasoftware.com/connect/token"]
+      default: https://accounts.world.luccasoftware.com/connect/token
+      description: Lucca's token endpoint, the same for every account; listed so that the platform allows the server to reach it.
+      x-env: LUCCA_TOKEN_URL
+    client_id:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: The client id of a client application created in Lucca (Integration keys), with read scopes only.
+      x-env: LUCCA_CLIENT_ID
+    client_secret:
+      type: string
+      minLength: 1
+      description: That client application's secret.
+      x-env: LUCCA_CLIENT_SECRET
+    api_key:
+      type: string
+      minLength: 1
+      description: A Lucca API key whose role reads the absences (the legacy Absences API, for the leaves).
+      x-env: LUCCA_API_KEY
+    entities:
+      type: array
+      maxItems: 50
+      uniqueItems: true
+      items: {type: string, pattern: "^[0-9A-Za-z_-]{1,40}$"}
+      description: The legal entities this instance serves (their ids); empty for every entity the credentials reach.
+      x-env: LUCCA_ENTITIES
+    leave_kinds:
+      type: object
+      maxProperties: 100
+      additionalProperties: {enum: [paid_leave, reduced_hours, sick_leave, unpaid_leave, parental_leave, other]}
+      description: >-
+        A leave account's name mapped to the profile's kind, for the names the built-in rules read wrong (e.g.
+        {"Congé enfant malade": "other"}). The name itself is never returned.
+      x-env: LUCCA_LEAVE_KINDS
+secret_fields: [client_secret, api_key]
+
+# The account's host, and Lucca's token endpoint.
+egress:
+  from_fields: [url, token_url]
+
+# The profile's tools, all `access: read`. `input_schema` / `output_schema` are the `hr-admin/hr-admin@1` profile's
+# own (ADR 0224; each carries the `$defs` it points to); tests/test_descriptor.py checks them.
+operations:
+- name: get_provider
+  access: read
+  description: Which system and which legal entities this instance serves. An agent reads it on every instance of
+    the profile first, to pick the one that serves the entity it is asked about.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    $ref: '#/$defs/provider'
+    $defs:
+      provider:
+        type: object
+        required:
+        - instance
+        - provider
+        - entities
+        properties:
+          instance:
+            type: string
+            description: The name of this instance of the server (its connector name).
+          provider:
+            type: string
+            description: The system behind it.
+          entities:
+            type: array
+            items:
+              type: object
+              required:
+              - id
+              - name
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                country:
+                  type:
+                  - string
+                  - 'null'
+                  description: ISO 3166-1 alpha-2.
+- name: list_employees
+  access: read
+  description: Employees, by name then id; those who left only when asked.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      name:
+        type: string
+        maxLength: 200
+        description: Substring of the display name, case-insensitive.
+      entity_id:
+        type: string
+      department:
+        type: string
+        maxLength: 200
+      include_departed:
+        type: boolean
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - employees
+    - total
+    - next_cursor
+    properties:
+      employees:
+        type: array
+        items:
+          $ref: '#/$defs/employee'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      employee:
+        type: object
+        required:
+        - id
+        - display_name
+        - status
+        properties:
+          id:
+            type: string
+          display_name:
+            type: string
+          email:
+            type:
+            - string
+            - 'null'
+            description: The work address only.
+          entity_id:
+            type:
+            - string
+            - 'null'
+          department:
+            type:
+            - string
+            - 'null'
+          job_title:
+            type:
+            - string
+            - 'null'
+          manager_employee_id:
+            type:
+            - string
+            - 'null'
+          start_date:
+            type:
+            - string
+            - 'null'
+          end_date:
+            type:
+            - string
+            - 'null'
+          status:
+            enum:
+            - upcoming
+            - active
+            - departed
+      next_cursor:
+        type:
+        - string
+        - 'null'
+- name: get_employee
+  access: read
+  description: One employee by id.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - employee_id
+    properties:
+      employee_id:
+        type: string
+  output_schema:
+    type: object
+    required:
+    - employee
+    properties:
+      employee:
+        $ref: '#/$defs/employee'
+    $defs:
+      employee:
+        type: object
+        required:
+        - id
+        - display_name
+        - status
+        properties:
+          id:
+            type: string
+          display_name:
+            type: string
+          email:
+            type:
+            - string
+            - 'null'
+            description: The work address only.
+          entity_id:
+            type:
+            - string
+            - 'null'
+          department:
+            type:
+            - string
+            - 'null'
+          job_title:
+            type:
+            - string
+            - 'null'
+          manager_employee_id:
+            type:
+            - string
+            - 'null'
+          start_date:
+            type:
+            - string
+            - 'null'
+          end_date:
+            type:
+            - string
+            - 'null'
+          status:
+            enum:
+            - upcoming
+            - active
+            - departed
+- name: list_leaves
+  access: read
+  description: 'Leaves that overlap a period, by start date: kind, dates and half days, days counted by the system,
+    state. Never a reason beyond the kind.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - period
+    properties:
+      period:
+        $ref: '#/$defs/period'
+      employee_id:
+        type: string
+      entity_id:
+        type: string
+      kind:
+        $ref: '#/$defs/leave_kind'
+      state:
+        $ref: '#/$defs/leave_state'
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      leave_kind:
+        enum:
+        - paid_leave
+        - reduced_hours
+        - sick_leave
+        - unpaid_leave
+        - parental_leave
+        - other
+      leave_state:
+        enum:
+        - requested
+        - approved
+        - refused
+        - cancelled
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      period:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: A calendar month, YYYY-MM.
+  output_schema:
+    type: object
+    required:
+    - leaves
+    - total
+    - next_cursor
+    properties:
+      leaves:
+        type: array
+        items:
+          $ref: '#/$defs/leave'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      days:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A number of days as text; a balance may be negative.
+      leave:
+        type: object
+        required:
+        - id
+        - employee_id
+        - kind
+        - start_date
+        - end_date
+        - days
+        - state
+        properties:
+          id:
+            type: string
+          employee_id:
+            type: string
+          kind:
+            $ref: '#/$defs/leave_kind'
+          start_date:
+            type: string
+          starts_afternoon:
+            type: boolean
+            description: True when the first day is taken from noon.
+          end_date:
+            type: string
+          ends_morning:
+            type: boolean
+            description: True when the last day is taken until noon.
+          days:
+            $ref: '#/$defs/days'
+          state:
+            $ref: '#/$defs/leave_state'
+      leave_kind:
+        enum:
+        - paid_leave
+        - reduced_hours
+        - sick_leave
+        - unpaid_leave
+        - parental_leave
+        - other
+      leave_state:
+        enum:
+        - requested
+        - approved
+        - refused
+        - cancelled
+      next_cursor:
+        type:
+        - string
+        - 'null'
+- name: list_leave_balances
+  access: read
+  description: 'Not supported with Lucca (its public APIs serve no read of leave balances): answers not_supported.
+    The profile tool is kept so that a workflow sees the same contract on every provider.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - as_of
+    properties:
+      as_of:
+        type: string
+        format: date
+      employee_id:
+        type: string
+      entity_id:
+        type: string
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - as_of
+    - balances
+    - total
+    - next_cursor
+    properties:
+      as_of:
+        type: string
+      balances:
+        type: array
+        items:
+          $ref: '#/$defs/balance'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      balance:
+        type: object
+        required:
+        - employee_id
+        - kind
+        - balance_days
+        properties:
+          employee_id:
+            type: string
+          kind:
+            $ref: '#/$defs/leave_kind'
+          balance_days:
+            $ref: '#/$defs/days'
+          accrual_period:
+            type:
+            - string
+            - 'null'
+            description: The system's own name for the reference period, as it says it.
+      days:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A number of days as text; a balance may be negative.
+      leave_kind:
+        enum:
+        - paid_leave
+        - reduced_hours
+        - sick_leave
+        - unpaid_leave
+        - parental_leave
+        - other
+      next_cursor:
+        type:
+        - string
+        - 'null'
+- name: list_movements
+  access: read
+  description: 'Arrivals and departures dated between two days (both included), by date: who, which entity, which
+    team, which role. Planned ones are included.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - from
+    - to
+    properties:
+      from:
+        type: string
+        format: date
+      to:
+        type: string
+        format: date
+      entity_id:
+        type: string
+      kind:
+        enum:
+        - arrival
+        - departure
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - movements
+    - total
+    - next_cursor
+    properties:
+      movements:
+        type: array
+        items:
+          $ref: '#/$defs/movement'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      movement:
+        type: object
+        required:
+        - employee_id
+        - kind
+        - date
+        properties:
+          employee_id:
+            type: string
+          display_name:
+            type:
+            - string
+            - 'null'
+          kind:
+            enum:
+            - arrival
+            - departure
+          date:
+            type: string
+          entity_id:
+            type:
+            - string
+            - 'null'
+          department:
+            type:
+            - string
+            - 'null'
+          job_title:
+            type:
+            - string
+            - 'null'
+          manager_employee_id:
+            type:
+            - string
+            - 'null'
+      next_cursor:
+        type:
+        - string
+        - 'null'
+
+# How the platform runs this server on its fake: what switches it to the seeded account (an invented firm, Boréal
+# Conseil, December 2026). An administrator cannot reach it: no configuration field is this variable.
+fake:
+  env: {LUCCA_FAKE: "1"}
+  scenes: [default]

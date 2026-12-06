@@ -3,7 +3,7 @@ title: "HR administration: the hr-admin plugin"
 sidebar_label: HR administration
 description: "The hr-admin plugin: the hr-admin/hr-admin@1 profile (employees, leaves and balances, arrivals and departures), read only and minimised, and how a provider implements it."
 profile: hr-admin/hr-admin@1
-provider_labels: ""
+provider_labels: "lucca: Lucca"
 ---
 
 # HR administration: the hr-admin plugin
@@ -14,7 +14,8 @@ departure checklists. The work is split in two kinds of plugins:
 - **`hr-admin`, the profile plugin.** It declares the profile `hr-admin/hr-admin@1`: six tools, all reads. It runs
   no server and reaches no system on its own.
 - **A provider plugin per system.** Each one runs one MCP server that implements `hr-admin/hr-admin@1` for one
-  product, and ships the setup page of its connector. **No provider is published yet.**
+  product, and ships the setup page of its connector. The first is `lucca`, for Lucca (leave balances: not supported,
+  Lucca serves no read of them).
 
 ## What the profile serves
 

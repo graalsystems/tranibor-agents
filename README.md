@@ -66,7 +66,7 @@ its providers' setup pages.
 | [`vulnerability`](plugins/vulnerability) | `vuln-triager`, `risk-assessor`, `remediation-planner`, `remediation-applier`, `vuln-verifier` and `posture-reporter`: a periodic posture, each finding triaged, scored deterministically, planned and fixed as code under a person's approval (or a runbook a person runs, or an exception its owner approves), proven gone by the detector's measure; three profiles (`inventory`, `exposure`, `advisories`), all read-only | [`vuln-advisories`](plugins/vuln-advisories) (advisories and the risk score) |
 | [`time-billing`](plugins/time-billing) | none yet: the profile (people, clients, projects, orders and what remains, timesheets, deliveries, invoices, absences, expense lines; draft invoices and expense-report validation under approval) | [`boondmanager`](plugins/boondmanager) |
 | [`accounting`](plugins/accounting) | none yet: the profile (customer invoices, payments received, unmatched bank transactions, supplier invoices, suppliers), read only | [`pennylane`](plugins/pennylane) |
-| [`hr-admin`](plugins/hr-admin) | none yet: the profile (employees, leaves and balances, arrivals and departures), read only and minimised | none yet |
+| [`hr-admin`](plugins/hr-admin) | none yet: the profile (employees, leaves and balances, arrivals and departures), read only and minimised | [`lucca`](plugins/lucca) |
 
 `software-delivery`, `netops`, `authoring` and `mcp-clients` are the core's built-in agent catalogue, moved here unchanged; see
 [MIGRATION-FROM-CORE.md](MIGRATION-FROM-CORE.md).

@@ -6,7 +6,7 @@ connectors. This plugin holds only the profile; a provider plugin brings the ser
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `time-billing` 0.1.0, `contents.profiles`; core `>=0.30.0,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `time-billing` 0.1.1, `contents.profiles`; core `>=0.30.0,<1.0.0` |
 | Profile | [`profiles/time-billing.yaml`](profiles/time-billing.yaml) | `time-billing/time-billing@1`: 14 reads (people, projects, orders and what remains, monthly activity reports, deliveries, invoices, absences, expense lines) and 5 governed writes (a draft invoice and its discard, the validation or rejection of an expense line and its reopening) |
 | Contract | [`profiles/PROFILE.md`](profiles/PROFILE.md) | arguments, access, `human_approval` floor, compensation, idempotence key and typed errors of every tool, and what v0 does not prove |
 | Overview | [`docs/overview.md`](docs/overview.md) | the page the documentation site shows above the providers' setup pages |

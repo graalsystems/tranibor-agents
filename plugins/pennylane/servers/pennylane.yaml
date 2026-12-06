@@ -1,0 +1,982 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Pennylane server of the `accounting` profile, as the platform runs and governs it (ADR 0094, ADR 0224).
+# Source: ../server. A tool not listed in `operations` is refused by the platform.
+name: pennylane
+# The profile this server serves (declared by the `accounting` plugin, which this plugin requires). Every tool is
+# a read; the server only ever sends GET to Pennylane.
+implements: [accounting/accounting@1]
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/pennylane-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+
+# What an administrator types when installing the plugin. Each property reaches the server as the
+# environment variable named in `x-env`; `secret_fields` are sealed and never shown again.
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [api_token]
+  properties:
+    api_token:
+      type: string
+      minLength: 1
+      description: >-
+        A Pennylane company API token (Company API v2) with read scopes only. It belongs to one company: one
+        instance of this connector keeps the books of that company.
+      x-env: PENNYLANE_API_TOKEN
+      x-help: Created in Pennylane's settings by an administrator of the company, with the read scopes of the procedure and no write scope.
+      x-link: https://pennylane.readme.io/llms.txt
+secret_fields: [api_token]
+
+egress:
+  hosts: [app.pennylane.com]
+
+# The profile's tools, all `access: read`. `input_schema` / `output_schema` are the `accounting/accounting@1`
+# profile's own (ADR 0224; each carries the `$defs` it points to); tests/test_descriptor.py checks them.
+operations:
+- name: get_provider
+  access: read
+  description: 'Which system and which companies (sets of books) this instance serves. An agent reads it on every
+    instance of the profile first: one instance often keeps the books of one company only.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    $ref: '#/$defs/provider'
+    $defs:
+      provider:
+        type: object
+        required:
+        - instance
+        - provider
+        - companies
+        properties:
+          instance:
+            type: string
+            description: The name of this instance of the server (its connector name).
+          provider:
+            type: string
+            description: The system behind it.
+          companies:
+            type: array
+            items:
+              type: object
+              required:
+              - id
+              - name
+              - currency
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                country:
+                  type:
+                  - string
+                  - 'null'
+                  description: ISO 3166-1 alpha-2.
+                currency:
+                  type: string
+                  description: The currency of the books (ISO 4217).
+- name: list_customer_invoices
+  access: read
+  description: Customer invoices and credit notes, earliest due date first. `unpaid_only` keeps those with something
+    still due; `overdue_on` keeps those due strictly before that day and still unpaid.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      company_id:
+        type: string
+      customer_name:
+        type: string
+        maxLength: 200
+        description: Substring, case-insensitive.
+      status:
+        $ref: '#/$defs/customer_invoice_status'
+      issued_from:
+        type: string
+        format: date
+      issued_to:
+        type: string
+        format: date
+      unpaid_only:
+        type: boolean
+      overdue_on:
+        type: string
+        format: date
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      customer_invoice_status:
+        enum:
+        - draft
+        - issued
+        - partially_paid
+        - paid
+        - cancelled
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - invoices
+    - total
+    - next_cursor
+    properties:
+      invoices:
+        type: array
+        items:
+          $ref: '#/$defs/customer_invoice'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal amount as text, never a float.
+      customer_invoice:
+        type: object
+        required:
+        - id
+        - company_id
+        - customer_name
+        - status
+        - is_credit_note
+        - currency
+        - amount
+        - tax_amount
+        - amount_incl_tax
+        - remaining_due
+        properties:
+          id:
+            type: string
+          number:
+            type:
+            - string
+            - 'null'
+          company_id:
+            type: string
+          customer_id:
+            type:
+            - string
+            - 'null'
+          customer_name:
+            type: string
+          status:
+            $ref: '#/$defs/customer_invoice_status'
+          is_credit_note:
+            type: boolean
+          issue_date:
+            type:
+            - string
+            - 'null'
+          due_date:
+            type:
+            - string
+            - 'null'
+          currency:
+            type: string
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            $ref: '#/$defs/amount'
+          amount_incl_tax:
+            $ref: '#/$defs/amount'
+          remaining_due:
+            $ref: '#/$defs/amount'
+          external_reference:
+            type:
+            - string
+            - 'null'
+            description: The number another system gave the invoice (a time-and-billing system's), to match the
+              two.
+          lines:
+            type: array
+            items:
+              $ref: '#/$defs/invoice_line'
+      customer_invoice_status:
+        enum:
+        - draft
+        - issued
+        - partially_paid
+        - paid
+        - cancelled
+      invoice_line:
+        type: object
+        required:
+        - description
+        - amount
+        properties:
+          description:
+            type: string
+          quantity:
+            type:
+            - string
+            - 'null'
+          unit_price:
+            type:
+            - string
+            - 'null'
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            type:
+            - string
+            - 'null'
+      next_cursor:
+        type:
+        - string
+        - 'null'
+- name: get_customer_invoice
+  access: read
+  description: One customer invoice by id, with its lines and the payments matched to it.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - invoice_id
+    properties:
+      invoice_id:
+        type: string
+  output_schema:
+    type: object
+    required:
+    - invoice
+    - payments
+    properties:
+      invoice:
+        $ref: '#/$defs/customer_invoice'
+      payments:
+        type: array
+        items:
+          $ref: '#/$defs/payment'
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal amount as text, never a float.
+      customer_invoice:
+        type: object
+        required:
+        - id
+        - company_id
+        - customer_name
+        - status
+        - is_credit_note
+        - currency
+        - amount
+        - tax_amount
+        - amount_incl_tax
+        - remaining_due
+        properties:
+          id:
+            type: string
+          number:
+            type:
+            - string
+            - 'null'
+          company_id:
+            type: string
+          customer_id:
+            type:
+            - string
+            - 'null'
+          customer_name:
+            type: string
+          status:
+            $ref: '#/$defs/customer_invoice_status'
+          is_credit_note:
+            type: boolean
+          issue_date:
+            type:
+            - string
+            - 'null'
+          due_date:
+            type:
+            - string
+            - 'null'
+          currency:
+            type: string
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            $ref: '#/$defs/amount'
+          amount_incl_tax:
+            $ref: '#/$defs/amount'
+          remaining_due:
+            $ref: '#/$defs/amount'
+          external_reference:
+            type:
+            - string
+            - 'null'
+            description: The number another system gave the invoice (a time-and-billing system's), to match the
+              two.
+          lines:
+            type: array
+            items:
+              $ref: '#/$defs/invoice_line'
+      customer_invoice_status:
+        enum:
+        - draft
+        - issued
+        - partially_paid
+        - paid
+        - cancelled
+      invoice_line:
+        type: object
+        required:
+        - description
+        - amount
+        properties:
+          description:
+            type: string
+          quantity:
+            type:
+            - string
+            - 'null'
+          unit_price:
+            type:
+            - string
+            - 'null'
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            type:
+            - string
+            - 'null'
+      payment:
+        type: object
+        required:
+        - id
+        - date
+        - amount
+        - currency
+        - invoice_ids
+        properties:
+          id:
+            type: string
+          date:
+            type: string
+          amount:
+            $ref: '#/$defs/amount'
+          currency:
+            type: string
+          company_id:
+            type:
+            - string
+            - 'null'
+          customer_name:
+            type:
+            - string
+            - 'null'
+          invoice_ids:
+            type: array
+            items:
+              type: string
+          label:
+            type:
+            - string
+            - 'null'
+- name: list_payments_received
+  access: read
+  description: Money received from customers between two dates, latest first, each with the invoices it settles.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - received_from
+    - received_to
+    properties:
+      received_from:
+        type: string
+        format: date
+      received_to:
+        type: string
+        format: date
+      company_id:
+        type: string
+      customer_name:
+        type: string
+        maxLength: 200
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - payments
+    - total
+    - next_cursor
+    properties:
+      payments:
+        type: array
+        items:
+          $ref: '#/$defs/payment'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal amount as text, never a float.
+      next_cursor:
+        type:
+        - string
+        - 'null'
+      payment:
+        type: object
+        required:
+        - id
+        - date
+        - amount
+        - currency
+        - invoice_ids
+        properties:
+          id:
+            type: string
+          date:
+            type: string
+          amount:
+            $ref: '#/$defs/amount'
+          currency:
+            type: string
+          company_id:
+            type:
+            - string
+            - 'null'
+          customer_name:
+            type:
+            - string
+            - 'null'
+          invoice_ids:
+            type: array
+            items:
+              type: string
+          label:
+            type:
+            - string
+            - 'null'
+- name: list_unreconciled_transactions
+  access: read
+  description: Bank transactions between two dates that are not matched to any invoice or entry, latest first. Labels
+    are third-party text with any bank detail masked; no account number is ever returned.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - from
+    - to
+    properties:
+      from:
+        type: string
+        format: date
+      to:
+        type: string
+        format: date
+      company_id:
+        type: string
+      direction:
+        enum:
+        - in
+        - out
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - transactions
+    - total
+    - next_cursor
+    properties:
+      transactions:
+        type: array
+        items:
+          $ref: '#/$defs/transaction'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal amount as text, never a float.
+      next_cursor:
+        type:
+        - string
+        - 'null'
+      transaction:
+        type: object
+        required:
+        - id
+        - date
+        - direction
+        - amount
+        - currency
+        - label
+        properties:
+          id:
+            type: string
+          date:
+            type: string
+          direction:
+            enum:
+            - in
+            - out
+          amount:
+            $ref: '#/$defs/amount'
+          currency:
+            type: string
+          company_id:
+            type:
+            - string
+            - 'null'
+          label:
+            type: string
+            description: Third-party text, any bank detail masked.
+          counterparty_name:
+            type:
+            - string
+            - 'null'
+- name: list_supplier_invoices
+  access: read
+  description: Supplier invoices, earliest due date first. `unpaid_only` keeps those with something still due.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      company_id:
+        type: string
+      supplier_id:
+        type: string
+      status:
+        $ref: '#/$defs/supplier_invoice_status'
+      issued_from:
+        type: string
+        format: date
+      issued_to:
+        type: string
+        format: date
+      unpaid_only:
+        type: boolean
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      supplier_invoice_status:
+        enum:
+        - received
+        - approved
+        - partially_paid
+        - paid
+        - cancelled
+  output_schema:
+    type: object
+    required:
+    - invoices
+    - total
+    - next_cursor
+    properties:
+      invoices:
+        type: array
+        items:
+          $ref: '#/$defs/supplier_invoice'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal amount as text, never a float.
+      invoice_line:
+        type: object
+        required:
+        - description
+        - amount
+        properties:
+          description:
+            type: string
+          quantity:
+            type:
+            - string
+            - 'null'
+          unit_price:
+            type:
+            - string
+            - 'null'
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            type:
+            - string
+            - 'null'
+      next_cursor:
+        type:
+        - string
+        - 'null'
+      supplier_invoice:
+        type: object
+        required:
+        - id
+        - company_id
+        - supplier_name
+        - status
+        - currency
+        - amount
+        - tax_amount
+        - amount_incl_tax
+        - remaining_due
+        - has_document
+        properties:
+          id:
+            type: string
+          number:
+            type:
+            - string
+            - 'null'
+            description: The supplier's own invoice number.
+          company_id:
+            type: string
+          supplier_id:
+            type:
+            - string
+            - 'null'
+          supplier_name:
+            type: string
+          status:
+            $ref: '#/$defs/supplier_invoice_status'
+          is_credit_note:
+            type: boolean
+          issue_date:
+            type:
+            - string
+            - 'null'
+          due_date:
+            type:
+            - string
+            - 'null'
+          currency:
+            type: string
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            $ref: '#/$defs/amount'
+          amount_incl_tax:
+            $ref: '#/$defs/amount'
+          remaining_due:
+            $ref: '#/$defs/amount'
+          label:
+            type:
+            - string
+            - 'null'
+          has_document:
+            type: boolean
+            description: True when the invoice's file (the PDF) is in the system.
+          lines:
+            type: array
+            items:
+              $ref: '#/$defs/invoice_line'
+      supplier_invoice_status:
+        enum:
+        - received
+        - approved
+        - partially_paid
+        - paid
+        - cancelled
+- name: get_supplier_invoice
+  access: read
+  description: One supplier invoice by id, with its lines.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - invoice_id
+    properties:
+      invoice_id:
+        type: string
+  output_schema:
+    type: object
+    required:
+    - invoice
+    properties:
+      invoice:
+        $ref: '#/$defs/supplier_invoice'
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal amount as text, never a float.
+      invoice_line:
+        type: object
+        required:
+        - description
+        - amount
+        properties:
+          description:
+            type: string
+          quantity:
+            type:
+            - string
+            - 'null'
+          unit_price:
+            type:
+            - string
+            - 'null'
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            type:
+            - string
+            - 'null'
+      supplier_invoice:
+        type: object
+        required:
+        - id
+        - company_id
+        - supplier_name
+        - status
+        - currency
+        - amount
+        - tax_amount
+        - amount_incl_tax
+        - remaining_due
+        - has_document
+        properties:
+          id:
+            type: string
+          number:
+            type:
+            - string
+            - 'null'
+            description: The supplier's own invoice number.
+          company_id:
+            type: string
+          supplier_id:
+            type:
+            - string
+            - 'null'
+          supplier_name:
+            type: string
+          status:
+            $ref: '#/$defs/supplier_invoice_status'
+          is_credit_note:
+            type: boolean
+          issue_date:
+            type:
+            - string
+            - 'null'
+          due_date:
+            type:
+            - string
+            - 'null'
+          currency:
+            type: string
+          amount:
+            $ref: '#/$defs/amount'
+          tax_amount:
+            $ref: '#/$defs/amount'
+          amount_incl_tax:
+            $ref: '#/$defs/amount'
+          remaining_due:
+            $ref: '#/$defs/amount'
+          label:
+            type:
+            - string
+            - 'null'
+          has_document:
+            type: boolean
+            description: True when the invoice's file (the PDF) is in the system.
+          lines:
+            type: array
+            items:
+              $ref: '#/$defs/invoice_line'
+      supplier_invoice_status:
+        enum:
+        - received
+        - approved
+        - partially_paid
+        - paid
+        - cancelled
+- name: list_suppliers
+  access: read
+  description: Suppliers, by name then id, with their contact e-mail addresses and never a bank detail.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      company_id:
+        type: string
+      name:
+        type: string
+        maxLength: 200
+        description: Substring, case-insensitive.
+      registration_number:
+        type: string
+        maxLength: 64
+        description: Exact; spaces, dots and dashes ignored.
+      include_archived:
+        type: boolean
+      limit:
+        $ref: '#/$defs/limit'
+      cursor:
+        $ref: '#/$defs/cursor'
+    $defs:
+      cursor:
+        type: string
+        maxLength: 512
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+  output_schema:
+    type: object
+    required:
+    - suppliers
+    - total
+    - next_cursor
+    properties:
+      suppliers:
+        type: array
+        items:
+          $ref: '#/$defs/supplier'
+      total:
+        type: integer
+      next_cursor:
+        $ref: '#/$defs/next_cursor'
+    $defs:
+      next_cursor:
+        type:
+        - string
+        - 'null'
+      supplier:
+        type: object
+        required:
+        - id
+        - name
+        - status
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          registration_number:
+            type:
+            - string
+            - 'null'
+          vat_number:
+            type:
+            - string
+            - 'null'
+          country:
+            type:
+            - string
+            - 'null'
+          emails:
+            type: array
+            items:
+              type: string
+          status:
+            enum:
+            - active
+            - archived
+- name: get_supplier
+  access: read
+  description: One supplier by id.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - supplier_id
+    properties:
+      supplier_id:
+        type: string
+  output_schema:
+    type: object
+    required:
+    - supplier
+    properties:
+      supplier:
+        $ref: '#/$defs/supplier'
+    $defs:
+      supplier:
+        type: object
+        required:
+        - id
+        - name
+        - status
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          registration_number:
+            type:
+            - string
+            - 'null'
+          vat_number:
+            type:
+            - string
+            - 'null'
+          country:
+            type:
+            - string
+            - 'null'
+          emails:
+            type: array
+            items:
+              type: string
+          status:
+            enum:
+            - active
+            - archived
+
+# The platform runs an eval instance of the image with exactly these variables: the seeded fake company (its
+# three scenes: overdue invoices at several ages, a transaction label with an IBAN, a supplier invoice without
+# its file).
+fake:
+  env: {PENNYLANE_FAKE: "1"}
+  scenes: [default]

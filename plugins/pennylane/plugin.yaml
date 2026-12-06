@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Pennylane server of the `accounting` profile (ADR 0224): it serves accounting/accounting@1 from a company's
+# books in Pennylane (Company API v2, read scopes only), and the procedure an administrator follows to create the
+# token. The profile, its contract and its tests live in the `accounting` plugin, which this one requires.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: pennylane
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Serve a company's books kept in Pennylane to the agents that use the `accounting` profile: customer invoices
+    and what is still due, payments received, unmatched bank transactions, supplier invoices and their files,
+    suppliers. Read only; no bank detail ever leaves the server.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: [{name: accounting, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/pennylane.yaml]

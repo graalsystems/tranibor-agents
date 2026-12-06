@@ -3,7 +3,7 @@ title: "Accounting: the accounting plugin"
 sidebar_label: Accounting
 description: "The accounting plugin: the accounting/accounting@1 profile (customer invoices, payments received, unmatched bank transactions, supplier invoices, suppliers), read only, and how a provider implements it."
 profile: accounting/accounting@1
-provider_labels: ""
+provider_labels: "pennylane: Pennylane"
 ---
 
 # Accounting: the accounting plugin
@@ -14,7 +14,7 @@ keep the supplier list. The work is split in two kinds of plugins:
 - **`accounting`, the profile plugin.** It declares the profile `accounting/accounting@1`: nine tools, all reads,
   their schemas and their governance. It runs no server and reaches no system on its own.
 - **A provider plugin per system.** Each one runs one MCP server that implements `accounting/accounting@1` for one
-  product, and ships the setup page of its connector. **No provider is published yet.**
+  product, and ships the setup page of its connector. The first is `pennylane`, for Pennylane.
 
 ## What the profile serves
 

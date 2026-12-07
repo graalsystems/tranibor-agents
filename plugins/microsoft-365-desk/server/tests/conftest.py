@@ -133,24 +133,3 @@ class Tracker:
 @pytest.fixture
 def tracker(mcp: Mcp, profile: Profile | None) -> Tracker:
     return Tracker(mcp, profile)
-
-
-# ─────────────────────────── a finance mailbox ───────────────────────────
-
-FINANCE_ENV = {"M365_DESK_FAKE": "1", "M365_DESK_FAKE_SCENE": "finance"}
-
-
-def finance_mcp(fake: FakeMicrosoft, **settings_update: Any) -> Mcp:
-    """A server over `fake`, as a finance mailbox's instance: its categories and its forward target."""
-    settings = Settings.from_env(FINANCE_ENV).model_copy(update=settings_update)
-    return Mcp(build_server(Runtime(settings, fake=fake, sleep=no_sleep)))
-
-
-@pytest.fixture
-def finance_fake() -> FakeMicrosoft:
-    return FakeMicrosoft(scene="finance")
-
-
-@pytest.fixture
-def finance(finance_fake: FakeMicrosoft) -> Mcp:
-    return finance_mcp(finance_fake)

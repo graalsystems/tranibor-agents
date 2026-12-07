@@ -26,7 +26,7 @@ The agents of a governed software delivery, from triage to the production go or 
 
 The skill [`madr-4`](skills/madr-4/SKILL.md) (MADR 4.0.0 decision records, carried by `architect` and `reviewer`) ships with MADR's licence (`MIT OR CC0-1.0`, the MIT text in `LICENSE`) and its `PROVENANCE.json`. The gate rates it high risk (it links to adr.github.io), so installing this plugin waits for a second administrator (ADR 0050).
 
-Version 1.4.3, core `>=0.30.0,<1.0.0` (its agents name the evidence as the facts of `evidence.facts`, the only form the core 0.29 reads; 1.4.2 names the run directory as the core 0.30 lays it, `.tranibor/`, only; 1.4.3 gives the `code-review` skill its references). Since 1.3.0 it names the extension it needs (`requires.extensions: [software-delivery]`). Up to 1.1.1 the instructions were the core's, byte for byte; 1.2.0 adds the sentences that name the skills and the conventions. The plugin's files
+Version 1.4.2, core `>=0.30.0,<1.0.0` (its agents name the evidence as the facts of `evidence.facts`, the only form the core 0.29 reads; 1.4.2 names the run directory as the core 0.30 lays it, `.tranibor/`, only). Since 1.3.0 it names the extension it needs (`requires.extensions: [software-delivery]`). Up to 1.1.1 the instructions were the core's, byte for byte; 1.2.0 adds the sentences that name the skills and the conventions. The plugin's files
 do not hold the work-item context, which the core prepends when it installs an internal agent. See
 [MIGRATION-FROM-CORE.md](../../MIGRATION-FROM-CORE.md).
 
@@ -36,14 +36,13 @@ do not hold the work-item context, which the core prepends when it installs an i
 A skill is knowledge, not permission (it opens no tool): the runner lays it where the agent's backend reads skills
 (`.claude/skills/` for Claude Code). Each skill below is named by the instructions of the agents that carry it, and
 their evals check the instructions say so. All are written for this plugin (Apache-2.0), contain no script and no
-outbound link. All are rated `low` by the skill gate (a `SKILL.md` alone) except `code-review`, rated `medium` since
-1.4.3 because it ships reference files beside its `SKILL.md`; `tests/test_skills.py` replays the gate on every skill.
+outbound link, and are rated `low` by the skill gate.
 
 | Skill | What it encodes | Carried by |
 |:--|:--|:--|
 | `test-first` | red, green, refactor; what makes a test prove something; where the cases come from | `developer`, `tester`, `qa` |
 | `conventional-commits` | the commit format, one intent per commit, breaking changes | `developer`, `ci-fixer`, `review-responder`, `planner` |
-| `code-review` | the review method and how to word a remark (blocking, to fix, suggestion); since 1.4.3, references the reviewer opens when the diff calls for them: scoping a diff, checklists (correctness, security, API and data, tests, performance, operability), Python, TypeScript, Java and Go pitfalls, a severity rubric with examples, the output template | `reviewer`, `review-responder` |
+| `code-review` | the review checklist and how to word a remark (blocking, to fix, suggestion) | `reviewer`, `review-responder` |
 | `security-review` | the classes of flaw to walk and how to cite them | `security-reviewer` |
 | `release-notes` | release notes and changelog entries a user can read | `release-notes-writer`, `docs-writer` |
 | `ci-failure-triage` | classify a red CI, tell flaky from real, smallest fix | `ci-fixer` |

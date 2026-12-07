@@ -49,33 +49,12 @@ def errors(config: dict[str, Any]) -> list[str]:
     return [e.message for e in validator.iter_errors(config)]
 
 
-READS = {"list_events_with", "search_mail_with", "search_chats_with"}
-WRITES = {"create_draft", "send_draft", "create_event", "update_event", "save_attachment_to_site"}
-
-
-def test_every_served_tool_is_declared_and_the_reads_are_reads(mcp: Mcp) -> None:
+def test_every_served_tool_is_declared_a_read_and_nothing_else(mcp: Mcp) -> None:
     served = {tool["name"] for tool in mcp.rpc("tools/list", {})["tools"]}
-    assert served == set(operations()) == READS | WRITES
-    for name in READS:
-        op = operations()[name]
+    assert served == set(operations()) == {"list_events_with", "search_mail_with", "search_chats_with"}
+    for name, op in operations().items():
         assert op["access"] == "read", name
         assert not {"human_approval", "compensation", "platform_arguments"} & set(op), name
-
-
-def test_every_write_is_under_the_human_approval_floor_and_takes_the_platform_s_key() -> None:
-    """The floor is the core's (`human_approval: true` is never lowered by an organisation); the key is the
-    platform's, never the agent's. Remove either from a write and this fails."""
-    for name in WRITES:
-        op = operations()[name]
-        assert op["access"] == "write", name
-        assert op["human_approval"] is True, name
-        assert op["platform_arguments"] == ["action_key"], name
-
-
-def test_the_platform_s_key_is_an_argument_of_every_write(mcp: Mcp) -> None:
-    for tool in mcp.rpc("tools/list", {})["tools"]:
-        if tool["name"] in WRITES:
-            assert "action_key" in tool["inputSchema"]["required"], tool["name"]
 
 
 def test_the_rest_of_the_descriptor() -> None:
@@ -97,11 +76,6 @@ def test_the_consent_configuration_is_accepted_for_both_stages() -> None:
     stage_3 = copy.deepcopy(CONFIG)
     stage_3["user_consent"]["scopes"] = ["offline_access", "Calendars.Read", "Mail.Read", "Chat.Read"]
     assert errors(stage_3) == []
-    stage_4 = copy.deepcopy(CONFIG)
-    stage_4["user_consent"]["scopes"] = sorted(
-        descriptor()["config_schema"]["properties"]["user_consent"]["properties"]["scopes"]["items"]["enum"]
-    )
-    assert errors(stage_4) == []
     assert errors({}) == []  # a connector nobody configured yet: the server still deploys, and serves no one
 
 
@@ -110,13 +84,7 @@ def test_the_consent_configuration_is_accepted_for_both_stages() -> None:
     [
         (("identity_modes",), ["service"]),
         (("identity_modes",), ["user_consent", "service"]),
-        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Mail.ReadWrite.All"]),
-        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Sites.ReadWrite.All"]),
-        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Files.ReadWrite.All"]),
-        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Mail.Send.All"]),
-        (("delegations",), ["a-list"]),
-        (("delegations",), {"camille.martin@example.test": "desk@example.test"}),
-        (("delegations",), {"camille.martin@example.test": ["not an address"]}),
+        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Mail.ReadWrite"]),
         (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "https://graph.microsoft.com/.default"]),
         (("user_consent", "scopes"), ["offline_access", "Mail.Read"]),
         (("user_consent", "scopes"), ["Calendars.Read"]),
@@ -135,14 +103,6 @@ def test_the_configuration_cannot_widen_the_consent(path: tuple[str, ...], value
         target = target[key]
     target[path[-1]] = value
     assert errors(config), path
-
-
-def test_the_delegations_are_accepted_as_an_object_of_addresses() -> None:
-    config = {
-        **CONFIG,
-        "delegations": {"camille.martin@example.test": ["desk@example.test", "jordan.leroy@example.test"]},
-    }
-    assert errors(config) == []
 
 
 def test_the_declared_fake_is_what_switches_the_server_to_its_fake_and_no_administrator_reaches_it() -> None:

@@ -10,27 +10,14 @@ It answers the four reads the server makes (`/me/calendarView`, `/me/messages`, 
 - `sam.petit@example.test`, a third person: a one-to-one meeting with Camille, a mail about Alex that
   Alex never received, and a group chat without Alex.
 
-Stage 4 adds the writes (drafts, sending, events, a file saved to a site) on the same tenant, in memory:
-
-- Camille may reach her own mailbox, the shared mailbox `desk@example.test` and the delegated one of
-  `jordan.leroy@example.test` (Exchange's rights, which the server's own `delegations` gate comes on top
-  of); `alex.durand@example.test`'s mailbox is refused to her (403), whatever the server says.
-- A draft is an unsent message of the mailbox, `from` its owner; `/send` moves it to the sent items under
-  a new id, keeping its idempotency key. An event created twice with one `transactionId` is one event.
-- One site, `SITE`, is granted to the application (`Sites.Selected`); `OTHER_SITE` is not (403). A file is
-  written with `conflictBehavior=fail`: a name already there is a 409.
-- The seeded mail `m-invoice` of Camille carries one file attachment, `att-invoice`.
-
 Tokens it treats specially: `fake-expired` is refused (401), `fake-calendar-only` reads the calendar
-but is refused mail and chats (403, a tenant that consented to `Calendars.Read` only), `fake-stage-3` reads
-all three but is refused every write (403, a tenant that consented to stage 3 only); `fake:<address>`
+but is refused mail and chats (403, a tenant that consented to `Calendars.Read` only); `fake:<address>`
 reads the mailbox of `<address>`, empty for anyone but Camille. Like Graph, its `$search` is fuzzy: it
 also matches an address written in a message's text, which the server must not return.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 from dataclasses import dataclass, field
@@ -47,27 +34,10 @@ CAMILLE = f"camille.martin@{DOMAIN}"
 ALEX = f"alex.durand@{DOMAIN}"
 SAM = f"sam.petit@{DOMAIN}"
 ROOM = f"room-river@{DOMAIN}"
+NAMES = {CAMILLE: "Camille Martin", ALEX: "Alex Durand", SAM: "Sam Petit", ROOM: "Room River"}
+IDS = {CAMILLE: "u-camille", ALEX: "u-alex", SAM: "u-sam"}
 EXPIRED = "fake-expired"
 CALENDAR_ONLY = "fake-calendar-only"
-STAGE_3 = "fake-stage-3"
-DESK = f"desk@{DOMAIN}"
-EXECUTIVE = f"jordan.leroy@{DOMAIN}"
-VENDOR = "accounts@boreal-conseil.example"
-SITE = f"{DOMAIN},0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0,1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
-OTHER_SITE = f"{DOMAIN},9f8e7d6c-5b4a-4938-8271-605f4e3d2c1b,2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
-INVOICE_BYTES = b"%PDF-1.4 fake invoice of Boreal Conseil"
-NAMES = {
-    CAMILLE: "Camille Martin",
-    ALEX: "Alex Durand",
-    SAM: "Sam Petit",
-    ROOM: "Room River",
-    DESK: "Desk",
-    EXECUTIVE: "Jordan Leroy",
-    VENDOR: "Boréal Conseil accounts",
-}
-#: The mailboxes each person may reach in Exchange (full access and send as); anyone else's is refused.
-RIGHTS = {CAMILLE: {CAMILLE, DESK, EXECUTIVE}}
-IDS = {CAMILLE: "u-camille", ALEX: "u-alex", SAM: "u-sam"}
 _SEARCH = re.compile(r'^"participants:([^"]+)"$')
 
 
@@ -113,7 +83,7 @@ def _message(
     conversation: str, received: datetime, sender: str, to: list[str], subject: str, preview: str, **extra: Any
 ) -> dict[str, Any]:
     return {
-        "id": extra.pop("id", f"m-{conversation}-{int(received.timestamp())}"),
+        "id": f"m-{conversation}-{int(received.timestamp())}",
         "conversationId": conversation,
         "subject": subject,
         "receivedDateTime": _at(received),
@@ -158,8 +128,6 @@ class Mailbox:
     messages: list[dict[str, Any]] = field(default_factory=list)
     chats: list[dict[str, Any]] = field(default_factory=list)
     chat_messages: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    sent: list[dict[str, Any]] = field(default_factory=list)
-    attachments: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def seed(now: datetime) -> dict[str, Mailbox]:
@@ -207,15 +175,6 @@ def seed(now: datetime) -> dict[str, Mailbox]:
                 "From a while ago.",
             ),
             _message("conv-draft", hour - timedelta(hours=3), CAMILLE, [ALEX], "Draft", "Not sent.", draft=True),
-            _message(
-                "conv-invoice",
-                hour - timedelta(hours=6),
-                VENDOR,
-                [CAMILLE],
-                "Boréal Conseil invoice 2026-11",
-                "The invoice is attached.",
-                id="m-invoice",
-            ),
         ],
         chats=[
             _chat("19:alex-camille@unq.gbl.spaces", "oneOnOne", [CAMILLE, ALEX], hour - timedelta(hours=1)),
@@ -237,19 +196,7 @@ def seed(now: datetime) -> dict[str, Mailbox]:
             "19:meeting_roadmap@thread.v2": [_chat_message(hour - timedelta(hours=4), ALEX, "<p>Notes</p>")],
         },
     )
-    camille.attachments["m-invoice"] = {
-        "att-invoice": {
-            "@odata.type": "#microsoft.graph.fileAttachment",
-            "id": "att-invoice",
-            "name": "Invoice 2026-11.pdf",
-            "contentType": "application/pdf",
-            "isInline": False,
-            "size": len(INVOICE_BYTES),
-            "contentBytes": base64.b64encode(INVOICE_BYTES).decode(),
-        },
-        "att-item": {"@odata.type": "#microsoft.graph.itemAttachment", "id": "att-item", "name": "Forwarded mail"},
-    }
-    return {CAMILLE: camille, DESK: Mailbox(), EXECUTIVE: Mailbox()}
+    return {CAMILLE: camille}
 
 
 def _json(status: int, body: dict[str, Any]) -> httpx.Response:
@@ -266,17 +213,10 @@ class FakeGraph:
     def __init__(self, now: datetime | None = None) -> None:
         self.mailboxes = seed(now or datetime.now(UTC))
         self.requests: list[httpx.Request] = []
-        #: The site files: site id -> path -> {id, size, webUrl, content}.
-        self.sites: dict[str, dict[str, dict[str, Any]]] = {SITE: {}, OTHER_SITE: {}}
-        self.counter = 0
-
-    def next_id(self, prefix: str) -> str:
-        self.counter += 1
-        return f"{prefix}-{self.counter}"
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        if not str(request.url).startswith(GRAPH_URL + "/"):
+        if request.method != "GET" or not str(request.url).startswith(GRAPH_URL + "/"):
             return _error(400, "BadRequest")
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
         if not token or token == EXPIRED:
@@ -287,9 +227,6 @@ class FakeGraph:
         query = dict(request.url.params)
         if path != "/me/calendarView" and token == CALENDAR_ONLY:
             return _error(403, "ErrorAccessDenied")
-        stage_4_read = "$filter" in query or path.startswith(("/me/messages/", "/me/mailFolders/", "/me/events/"))
-        if request.method != "GET" or stage_4_read or path == "/me" or path.startswith(("/users/", "/sites/")):
-            return self._stage_4(request, token, CAMILLE if token == STAGE_3 else owner.lower(), path, query)
         if path == "/me/calendarView":
             return self._page(request, query, self._calendar(mailbox, query))
         if path == "/me/messages":
@@ -303,141 +240,6 @@ class FakeGraph:
                 return _error(404, "NotFound")
             messages = sorted(mailbox.chat_messages[chat_id], key=lambda m: str(m["createdDateTime"]), reverse=True)
             return self._page(request, query, messages)
-        return _error(404, "UnknownPath")
-
-    # ─────────────────────────── stage 4 ───────────────────────────
-
-    def _stage_4(
-        self, request: httpx.Request, token: str, owner: str, path: str, query: dict[str, str]
-    ) -> httpx.Response:
-        method = request.method
-        if path == "/me" and method == "GET":
-            return _json(200, {"userPrincipalName": owner, "mail": owner})
-        if path.startswith("/sites/"):
-            return self._site(request, token, path, query)
-        if path.startswith("/users/"):
-            who, _, rest = path.removeprefix("/users/").partition("/")
-            target, path = who.lower(), "/me/" + rest
-            if target not in RIGHTS.get(owner, {owner}):
-                return _error(403, "ErrorAccessDenied")
-        else:
-            target = owner
-        if method != "GET" and token == STAGE_3:
-            return _error(403, "ErrorAccessDenied")
-        box = self.mailboxes.setdefault(target, Mailbox())
-        segments = path.removeprefix("/me/").split("/")
-        body: dict[str, Any] = json.loads(request.content) if request.content and method != "PUT" else {}
-
-        if segments == ["messages"] and method == "POST":
-            made = _message(
-                self.next_id("draft"),
-                datetime.now(UTC),
-                target,
-                [a["emailAddress"]["address"] for a in body.get("toRecipients", [])],
-                body.get("subject", ""),
-                str(body.get("body", {}).get("content", ""))[:255],
-                id=self.next_id("d"),
-                draft=True,
-                cc=[a["emailAddress"]["address"] for a in body.get("ccRecipients", [])],
-            )
-            made["singleValueExtendedProperties"] = body.get("singleValueExtendedProperties", [])
-            made["hasAttachments"] = False
-            made["body"] = body.get("body", {})
-            box.messages.append(made)
-            return _json(201, made)
-        if segments == ["messages"] and method == "GET" and "$filter" in query:
-            return self._page(request, query, self._by_key(box.messages + box.sent, query["$filter"]))
-        if segments == ["mailFolders", "sentitems", "messages"] and method == "GET":
-            return self._page(request, query, self._by_key(box.sent, query.get("$filter", "")))
-        if len(segments) == 2 and segments[0] == "messages" and method == "GET":
-            found = next((m for m in box.messages + box.sent if m["id"] == segments[1]), None)
-            return _json(200, found) if found else _error(404, "ErrorItemNotFound")
-        if len(segments) == 2 and segments[0] == "messages" and method == "PATCH":
-            held = next((m for m in box.messages if m["id"] == segments[1]), None)
-            if held is None:
-                return _error(404, "ErrorItemNotFound")
-            held["singleValueExtendedProperties"] = [
-                *held.get("singleValueExtendedProperties", []),
-                *body.get("singleValueExtendedProperties", []),
-            ]
-            return _json(200, held)
-        if len(segments) == 3 and segments[0] == "messages" and segments[2] == "send" and method == "POST":
-            draft = next((m for m in box.messages if m["id"] == segments[1] and m.get("isDraft")), None)
-            if draft is None:
-                return _error(404, "ErrorItemNotFound")
-            box.messages.remove(draft)
-            box.sent.append({**draft, "id": self.next_id("s"), "isDraft": False})
-            return httpx.Response(202)
-        if len(segments) == 4 and segments[0] == "messages" and segments[2] == "attachments" and method == "GET":
-            found = box.attachments.get(segments[1], {}).get(segments[3])
-            return _json(200, found) if found else _error(404, "ErrorItemNotFound")
-        if segments == ["events"] and method == "POST":
-            twin = next(
-                (
-                    e
-                    for e in box.events
-                    if body.get("transactionId") and e.get("transactionId") == body["transactionId"]
-                ),
-                None,
-            )
-            if twin is not None:
-                return _json(201, twin)
-            event = {
-                "id": self.next_id("ev"),
-                "isOrganizer": True,
-                "isCancelled": False,
-                "isAllDay": False,
-                "organizer": _who(target),
-                **body,
-            }
-            box.events.append(event)
-            return _json(201, event)
-        if len(segments) == 2 and segments[0] == "events" and method == "PATCH":
-            current = next((e for e in box.events if e["id"] == segments[1]), None)
-            if current is None:
-                return _error(404, "ErrorItemNotFound")
-            current.update(body)
-            return _json(200, current)
-        return _error(404, "UnknownPath")
-
-    @staticmethod
-    def _by_key(messages: list[dict[str, Any]], filter_: str) -> list[dict[str, Any]]:
-        match = re.search(r"ep/id eq '([^']+)' and ep/value eq '([^']+)'", filter_)
-        if match is None:
-            return []
-        wanted = {"id": match.group(1), "value": match.group(2)}
-        return [
-            m
-            for m in messages
-            if any(
-                p.get("id") == wanted["id"] and p.get("value") == wanted["value"]
-                for p in m.get("singleValueExtendedProperties", [])
-            )
-        ]
-
-    def _site(self, request: httpx.Request, token: str, path: str, query: dict[str, str]) -> httpx.Response:
-        site, _, rest = path.removeprefix("/sites/").partition("/drive/root:")
-        if site != SITE or token == STAGE_3:
-            return _error(403, "accessDenied")  # Sites.Selected: only a site granted to the application
-        files = self.sites[site]
-        if rest.endswith(":/content") and request.method == "PUT":
-            name = rest.removesuffix(":/content").lstrip("/")
-            if name in files and query.get("@microsoft.graph.conflictBehavior") == "fail":
-                return _error(409, "nameAlreadyExists")
-            item = {
-                "id": self.next_id("item"),
-                "name": name.rsplit("/", 1)[-1],
-                "size": len(request.content),
-                "webUrl": f"https://{DOMAIN}/sites/finance/Shared%20Documents/{name}",
-                "content": request.content,
-            }
-            files[name] = item
-            return _json(201, {k: v for k, v in item.items() if k != "content"})
-        if request.method == "GET":
-            existing = files.get(rest.lstrip("/"))
-            if existing is None:
-                return _error(404, "itemNotFound")
-            return _json(200, {k: v for k, v in existing.items() if k != "content"})
         return _error(404, "UnknownPath")
 
     @staticmethod

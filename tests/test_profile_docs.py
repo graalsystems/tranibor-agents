@@ -90,9 +90,7 @@ def test_there_are_profile_plugins() -> None:
 def test_a_profile_plugin_has_its_overview_page(plugin: Path) -> None:
     assert (plugin / "docs" / "overview.md").is_file(), f"{plugin.name}: docs/overview.md is missing"
     front, body = overview(plugin)
-    # `provider_labels` may be empty (`""`) while a profile has no provider yet (v0 of the back-office profiles); it
-    # must still be written, and `test_the_overview_names_every_provider_and_only_them` keeps it honest.
-    missing = [key for key in REQUIRED if key not in front or (key != "provider_labels" and not front[key])]
+    missing = [key for key in REQUIRED if not front.get(key)]
     assert not missing, f"{plugin.name}/docs/overview.md: front matter without {missing}"
     assert front["profile"] in profile_ids(plugin), f"{plugin.name}: `profile` is not a profile it declares"
     relative = [target for target in LINK.findall(body) if not target.startswith("https://")]

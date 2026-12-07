@@ -25,7 +25,6 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
@@ -61,14 +60,6 @@ GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 CHANNEL_ID = re.compile(r"^19:[A-Za-z0-9_-]{1,64}@thread\.(?:tacv2|skype)$")
 MAILBOX = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,63}$")
 LABEL = re.compile(r"^[A-Za-z0-9 ._:/-]{1,64}$")
-#: A category's or a forward target's name: a slug an agent can say back.
-SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-#: Names the server uses itself: a configured category never takes them.
-RESERVED_CATEGORIES = frozenset({"fraud-risk", "other"})
-MAX_CATEGORIES = 30
-MAX_KEYWORDS = 30
-MAX_FORWARD_TARGETS = 10
-FRAUD_LABEL = "fraud-risk"
 
 #: The fake tenant (`M365_DESK_FAKE=1`): nothing here is a secret, everything lives in memory.
 FAKE_TENANT_ID = "00000000-0000-4000-8000-00000000d35c"
@@ -77,9 +68,6 @@ FAKE_CLIENT_SECRET = "fake-client-secret"  # noqa: S105 - the fake tenant's own 
 FAKE_MAILBOX = "it-desk@example.test"
 FAKE_TEAM_ID = "22222222-2222-4222-8222-222222222222"
 FAKE_CHANNEL_ID = "19:4f1c2a9b7d3e4c5f8a6b0c1d2e3f4a5b@thread.tacv2"
-#: The fake tenant's finance setup: Boreal Conseil's collection mailbox, and three categories.
-FAKE_COLLECTION_ADDRESS = "supplier-invoices@collect.boreal-conseil.example"
-FAKE_FINANCE_SCENE = "finance"
 
 
 class Channel(BaseModel):
@@ -99,67 +87,6 @@ class Channel(BaseModel):
         return self
 
 
-class Category(BaseModel):
-    """A kind of request the finance mailbox receives, and the words that suggest it (subject, body,
-    attachment names). Only a suggestion: nothing acts on a category without a person's or a workflow's say."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    description: str = ""
-    keywords: tuple[str, ...] = ()
-
-    @model_validator(mode="after")
-    def _shape(self) -> Category:
-        if not SLUG.match(self.name):
-            raise ValueError(f"category {self.name!r}: a name is 1-40 lower-case letters, digits and hyphens")
-        if self.name in RESERVED_CATEGORIES:
-            raise ValueError(f"category {self.name!r} is one the server uses itself")
-        if len(self.description) > 200:
-            raise ValueError(f"category {self.name!r}: a description is at most 200 characters")
-        if not self.keywords or len(self.keywords) > MAX_KEYWORDS:
-            raise ValueError(f"category {self.name!r}: 1-{MAX_KEYWORDS} keywords")
-        if any(not 2 <= len(keyword.strip()) <= 40 for keyword in self.keywords):
-            raise ValueError(f"category {self.name!r}: a keyword is 2-40 characters")
-        return self
-
-
-class ForwardTarget(BaseModel):
-    """A mailbox `forward` may send to, by name: the agent never types an address."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    address: str
-
-    @model_validator(mode="after")
-    def _shape(self) -> ForwardTarget:
-        if not SLUG.match(self.name):
-            raise ValueError(f"forward target {self.name!r}: a name is 1-40 lower-case letters, digits and hyphens")
-        if not MAILBOX.match(self.address):
-            raise ValueError(f"forward target {self.name!r}: {self.address!r} is not a mailbox address")
-        return self
-
-
-FAKE_CATEGORIES = (
-    Category(
-        name="credit-note",
-        description="A credit note a supplier sends against an invoice.",
-        keywords=("credit note", "avoir", "creditnota"),
-    ),
-    Category(
-        name="claim",
-        description="A customer's or a supplier's complaint about an amount.",
-        keywords=("claim", "complaint", "dispute", "reclamation", "litige", "klacht"),
-    ),
-    Category(
-        name="supplier-invoice",
-        description="An invoice a supplier sends, to be filed and paid.",
-        keywords=("invoice", "facture", "factuur"),
-    ),
-)
-
-
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -170,10 +97,6 @@ class Settings(BaseModel):
     mailbox: str | None = None
     #: The Teams channels the bot answers in.
     teams: tuple[Channel, ...] = ()
-    #: The kinds of request a finance mailbox sorts its mail into (suggested, never acted on by the server).
-    categories: tuple[Category, ...] = ()
-    #: The mailboxes `forward` may send to, by name. None configured: `forward` refuses everything.
-    forward_targets: tuple[ForwardTarget, ...] = ()
     #: The bot's Microsoft App ID: the audience of the tokens the Bot Connector signs. The same Entra
     #: application as `client_id` unless said otherwise; its secret is `client_secret`.
     bot_app_id: str | None = None
@@ -185,8 +108,6 @@ class Settings(BaseModel):
     #: The label a work item carries while nobody took it (the project's start label).
     start_label: str = START_LABEL_DEFAULT
     fake: bool = False
-    #: The seeded tenant the fake serves: `default` (an IT desk) or `finance` (a finance mailbox).
-    fake_scene: str = "default"
     port: int = 8080
     #: The bearer token the platform presents on every call but the health probe (ADR 0094).
     server_token: SecretStr | None = None
@@ -214,17 +135,8 @@ class Settings(BaseModel):
             )
         if not allowed_service_url(self.service_url):
             raise ValueError(f"M365_DESK_SERVICE_URL must be an https URL on {', '.join(sorted(SERVICE_HOSTS))}")
-        if self.fake_scene not in ("default", FAKE_FINANCE_SCENE):
-            raise ValueError("M365_DESK_FAKE_SCENE is default or finance")
         if not LABEL.match(self.start_label):
             raise ValueError("M365_DESK_START_LABEL: 1-64 letters, digits, spaces and . _ : / -")
-        if len(self.categories) > MAX_CATEGORIES or len({c.name for c in self.categories}) != len(self.categories):
-            raise ValueError(f"M365_DESK_CATEGORIES: at most {MAX_CATEGORIES} categories, each name once")
-        names = [t.name for t in self.forward_targets]
-        if len(names) > MAX_FORWARD_TARGETS or len(set(names)) != len(names):
-            raise ValueError(f"M365_DESK_FORWARD_TARGETS: at most {MAX_FORWARD_TARGETS} targets, each name once")
-        if self.mailbox is not None and any(t.address.lower() == self.mailbox.lower() for t in self.forward_targets):
-            raise ValueError("M365_DESK_FORWARD_TARGETS: a target is never the desk's own mailbox")
         return self
 
     @property
@@ -239,9 +151,6 @@ class Settings(BaseModel):
 
     def channel(self, channel_id: str) -> Channel | None:
         return next((c for c in self.teams if c.channel_id == channel_id), None)
-
-    def target(self, name: str) -> ForwardTarget | None:
-        return next((t for t in self.forward_targets if t.name == name), None)
 
     def require_server_token(self) -> SecretStr | None:
         """The token every call must carry; `None` only on the fake tenant in explicit insecure dev mode."""
@@ -270,10 +179,7 @@ class Settings(BaseModel):
                 client_secret=SecretStr(FAKE_CLIENT_SECRET),
                 mailbox=FAKE_MAILBOX,
                 teams=(Channel(team_id=FAKE_TEAM_ID, channel_id=FAKE_CHANNEL_ID),),
-                categories=FAKE_CATEGORIES,
-                forward_targets=(ForwardTarget(name="collection", address=FAKE_COLLECTION_ADDRESS),),
                 fake=True,
-                fake_scene=source.get("M365_DESK_FAKE_SCENE", "default"),
                 port=port,
                 server_token=server_token,
                 insecure_dev=insecure_dev,
@@ -284,8 +190,6 @@ class Settings(BaseModel):
             client_secret=SecretStr(source.get("M365_DESK_CLIENT_SECRET", "")),
             mailbox=source.get("M365_DESK_MAILBOX") or None,
             teams=_channels(source.get("M365_DESK_TEAMS", "")),
-            categories=_categories(source.get("M365_DESK_CATEGORIES", "")),
-            forward_targets=_forward_targets(source.get("M365_DESK_FORWARD_TARGETS", "")),
             bot_app_id=source.get("M365_DESK_BOT_APP_ID") or None,
             bot_tenant_id=source.get("M365_DESK_BOT_TENANT_ID") or None,
             service_url=source.get("M365_DESK_SERVICE_URL") or SERVICE_URL_DEFAULT,
@@ -307,37 +211,6 @@ def _channels(raw: str) -> tuple[Channel, ...]:
     if not isinstance(loaded, list) or not all(isinstance(item, dict) for item in loaded):
         raise ValueError("M365_DESK_TEAMS must be a JSON list of {team_id, channel_id}")
     return tuple(Channel(team_id=str(i.get("team_id", "")), channel_id=str(i.get("channel_id", ""))) for i in loaded)
-
-
-def _list_of_objects(raw: str, variable: str, shape: str) -> list[dict[str, Any]]:
-    if not raw.strip():
-        return []
-    try:
-        loaded = json.loads(raw)
-    except ValueError as error:
-        raise ValueError(f"{variable} must be a JSON list of {shape}") from error
-    if not isinstance(loaded, list) or not all(isinstance(item, dict) for item in loaded):
-        raise ValueError(f"{variable} must be a JSON list of {shape}")
-    return loaded
-
-
-def _categories(raw: str) -> tuple[Category, ...]:
-    """`M365_DESK_CATEGORIES`: a JSON list of `{name, keywords, description?}`."""
-    found = _list_of_objects(raw, "M365_DESK_CATEGORIES", "{name, keywords, description}")
-    return tuple(
-        Category(
-            name=str(item.get("name", "")),
-            description=str(item.get("description", "")),
-            keywords=tuple(str(k) for k in item["keywords"]) if isinstance(item.get("keywords"), list) else (),
-        )
-        for item in found
-    )
-
-
-def _forward_targets(raw: str) -> tuple[ForwardTarget, ...]:
-    """`M365_DESK_FORWARD_TARGETS`: a JSON list of `{name, address}`."""
-    found = _list_of_objects(raw, "M365_DESK_FORWARD_TARGETS", "{name, address}")
-    return tuple(ForwardTarget(name=str(i.get("name", "")), address=str(i.get("address", ""))) for i in found)
 
 
 def allowed_service_url(url: str) -> bool:

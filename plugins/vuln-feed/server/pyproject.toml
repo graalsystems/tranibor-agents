@@ -1,0 +1,63 @@
+[project]
+name = "tranibor-vuln-feed"
+version = "0.1.0"
+description = "The `vulnerability/inventory@1` and `vulnerability/exposure@1` profiles served from one JSON feed a detector publishes (`vulnerability-feed/1`), governed by Tranibor."
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "GRAAL.SYSTEMS SAS" }]
+dependencies = [
+  "mcp>=2.3,<3",
+  "httpx>=0.28,<1",
+  "jsonschema>=4.23,<5",
+  "pydantic>=2.10,<3",
+  "structlog>=24.4",
+  "uvicorn>=0.32",
+]
+
+[project.scripts]
+vuln-feed = "tranibor_vuln_feed.app:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.25",
+  "ruff>=0.8",
+  "mypy>=1.14",
+  "pyyaml>=6.0",
+  "types-pyyaml>=6.0",
+  "types-jsonschema>=4.23",
+  "trustme>=1.2",
+  "tranibor-vulnerability-conformance",
+]
+
+[tool.uv.sources]
+# The profiles' conformance suites, from this repository (editable). Dev only: the image installs no dev group.
+tranibor-vulnerability-conformance = { path = "../../vulnerability/conformance", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tranibor_vuln_feed"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

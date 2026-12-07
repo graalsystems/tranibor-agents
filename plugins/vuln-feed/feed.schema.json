@@ -1,0 +1,516 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/graalsystems/tranibor-agents/blob/main/plugins/vuln-feed/feed.schema.json",
+  "title": "vulnerability-feed/1",
+  "description": "One JSON document a detector publishes over HTTPS: what it observed last, as the `vulnerability/inventory@1` and `vulnerability/exposure@1` profiles shape it. Read by the `vuln-feed` server. Optional fields are omitted, never null; times are UTC, YYYY-MM-DDTHH:MM:SSZ.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "provider",
+    "scope",
+    "observed_at",
+    "assets",
+    "drift",
+    "findings",
+    "checks",
+    "components",
+    "exceptions",
+    "unavailable"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vulnerability-feed/1"
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "The detector's name (get_provider.provider)."
+    },
+    "sees": {
+      "type": "string",
+      "description": "One sentence on what this detector can and cannot tell."
+    },
+    "scope": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What the detector looks at (get_provider.scope)."
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The systems the detector reads."
+    },
+    "observed_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "When the detector last observed, UTC."
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      }
+    },
+    "drift": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/drift"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      },
+      "description": "The open findings only."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/check"
+      },
+      "description": "Every finding id the detector measured in this observation, with its status. An id absent from here was not measured."
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/components"
+      }
+    },
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/exception"
+      }
+    },
+    "unavailable": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unavailable"
+      },
+      "description": "The sources the detector could not read this time."
+    }
+  },
+  "$defs": {
+    "asset": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "exposure",
+        "criticality"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "host",
+            "node",
+            "cluster",
+            "image",
+            "repository",
+            "appliance",
+            "service"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "env": {
+          "type": "string",
+          "description": "The environment, as the source names it (prod, dev, build...)."
+        },
+        "exposure": {
+          "type": "string",
+          "enum": [
+            "public",
+            "internal",
+            "vpn",
+            "unknown"
+          ]
+        },
+        "criticality": {
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "unknown"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "os": {
+          "type": "string",
+          "description": "Operating system and release, e.g. ubuntu 24.04."
+        },
+        "address": {
+          "type": "string",
+          "description": "Where the asset answers, when the source says."
+        },
+        "owner": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The sources that know this asset."
+        },
+        "last_seen": {
+          "type": "string"
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "asset"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "e.g. \"member_of\", \"runs_on\", \"built_from\"."
+              },
+              "asset": {
+                "type": "string",
+                "description": "The related asset's id.",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "drift": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "present_in",
+        "missing_from",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "present_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing_from": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "first_seen": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "id",
+        "class",
+        "title",
+        "severity",
+        "asset_ids",
+        "fixable",
+        "excepted",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "class": {
+          "type": "string",
+          "enum": [
+            "package",
+            "os",
+            "image",
+            "dependency",
+            "config",
+            "eol",
+            "inventory"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "unknown"
+          ]
+        },
+        "asset_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The assets it is observed on (ids of the same source)."
+        },
+        "fixable": {
+          "type": "boolean"
+        },
+        "excepted": {
+          "type": "boolean"
+        },
+        "exception_id": {
+          "type": "string"
+        },
+        "vulnerabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/vulnerability"
+          }
+        },
+        "first_seen": {
+          "type": "string"
+        },
+        "last_seen": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Short facts from the detector, data only."
+        },
+        "remediation_hint": {
+          "type": "string",
+          "description": "What the detector itself says would fix it (e.g. a target version)."
+        },
+        "repository": {
+          "type": "string",
+          "description": "Where the fix lives, when the detector knows it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "vulnerability": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "CVE, GHSA, USN or the detector's identifier."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "package": {
+          "type": "string"
+        },
+        "installed_version": {
+          "type": "string"
+        },
+        "fixed_version": {
+          "type": "string",
+          "description": "Left out when no fix is published."
+        },
+        "severity": {
+          "type": "string",
+          "description": "The detector's severity for this vulnerability."
+        }
+      },
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "ecosystem": {
+          "type": "string",
+          "description": "e.g. deb, apk, PyPI, npm, Go."
+        },
+        "purl": {
+          "type": "string"
+        },
+        "update_available": {
+          "type": "string",
+          "description": "The version an update would install, when known."
+        }
+      },
+      "additionalProperties": false
+    },
+    "exception": {
+      "type": "object",
+      "required": [
+        "id",
+        "reason",
+        "owner",
+        "expires",
+        "expired"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "finding_id": {
+          "type": "string"
+        },
+        "vulnerability": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "expires": {
+          "type": "string",
+          "description": "The date it ends, YYYY-MM-DD.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "expired": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "unavailable": {
+      "type": "object",
+      "required": [
+        "id",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "required": [
+        "id",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "A finding id the detector measured in this observation."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "finding",
+            "unreachable"
+          ],
+          "description": "ok: measured and fine (the finding, if it existed, is gone); finding: still observed; unreachable: could not be read."
+        }
+      }
+    },
+    "components": {
+      "type": "object",
+      "required": [
+        "asset",
+        "partial",
+        "components"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The asset's id."
+        },
+        "partial": {
+          "type": "boolean",
+          "description": "True when the detector sees only part of the asset's components."
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

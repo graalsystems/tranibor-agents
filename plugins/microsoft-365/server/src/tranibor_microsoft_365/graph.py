@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A thin client of Microsoft Graph, called with the person's token for one call.
+"""A thin read-only client of Microsoft Graph, called with the person's token for one call.
 
 The token is sent to `GRAPH_URL` only: a next page (`@odata.nextLink`) outside it is refused, so a
 response can never steer the person's token to another host. No redirect is followed. Nothing is
@@ -32,41 +32,6 @@ class Graph:
     ) -> dict[str, Any]:
         async with self._client() as client:
             return await self._get(client, token, f"{self.base_url}{path}", params, headers)
-
-    async def write(
-        self,
-        method: str,
-        token: str,
-        path: str,
-        *,
-        json: Mapping[str, Any] | None = None,
-        content: bytes | None = None,
-        params: Mapping[str, str] | None = None,
-        headers: Mapping[str, str] | None = None,
-    ) -> dict[str, Any]:
-        """POST, PATCH or PUT to Graph (never a redirect, never outside `base_url`): the JSON answer, `{}` for
-        a 202 or 204. Every refusal is a typed `Failure`."""
-        sent = {"Authorization": f"Bearer {token}", "Accept": "application/json", **(headers or {})}
-        async with self._client() as client:
-            try:
-                response = await client.request(
-                    method, f"{self.base_url}{path}", params=params, headers=sent, json=json, content=content
-                )
-            except httpx.HTTPError as error:
-                raise Failure(
-                    "upstream_error", f"Microsoft Graph could not be reached ({type(error).__name__})"
-                ) from None
-        if response.status_code in (200, 201):
-            try:
-                body = response.json()
-            except ValueError:
-                raise Failure("upstream_error", "Microsoft Graph answered something that is not JSON", 200) from None
-            if not isinstance(body, dict):
-                raise Failure("upstream_error", "Microsoft Graph answered an unexpected shape", 200)
-            return body
-        if response.status_code in (202, 204):
-            return {}
-        raise _failure(response)
 
     async def pages(
         self,
@@ -142,10 +107,6 @@ def _failure(response: httpx.Response) -> Failure:
         )
     if status == 404:
         return Failure("not_found", f"Microsoft Graph found nothing there ({code})", status)
-    if status in (409, 412):
-        return Failure("conflict", f"Microsoft Graph found the target changed or already there ({code})", status)
-    if status in (400, 413, 422) and code != "unknown":
-        return Failure("invalid_arguments", f"Microsoft Graph refused the request ({code})", status)
     if status == 429:
         retry = response.headers.get("Retry-After", "")
         after = f", retry after {retry} s" if retry.isdigit() else ""

@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: Apache-2.0
+# Evals of the `lucca` server, played on its fake company by tests/test_evals.py (no model, no network, no account).
+# Each case is a short story of Boreal Conseil's HR and payroll team: the tool calls an agent of the `hr-admin`
+# profile makes, and what must be true of the answers. A step names its tool and arguments, then either `ok` with
+# `check` (a path into the answer -> its value; `len(path)` counts) and `absent` (words that must not appear anywhere
+# in the answer), or `error` (the typed code, and `message_has`). `setup` turns a fake's or the server's knob first:
+# `key` (the one Lucca accepts), `page_size` (the server's page size, to force several pages), `retry_in` (with
+# `rate_limit_after`). `lucca_requests` counts what reached Lucca; `only_get` says every request was a GET.
+#
+# These are the guards that must not be removable: the private-detail stories go red when the guard is, and so do
+# `the-filter-is-replayed-on-every-page`, `a-leave-counter-is-not-served-nor-invented` and `a-revoked-key-reads-nothing`
+# (the mutations are run by tests/test_evals.py).
+cases:
+  - name: the-payroll-prep-lists-the-novembers-absences
+    story: "Before the November payroll Boreal Conseil's HR assistant lists the month's absences: six, from five people, the sick leave and the refused request among them."
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30"}
+        ok: {check: {total: 6, "absences[0].start_date": "2026-11-02", "absences[1].days": "5", "absences[1].person.name": Camille Durand, "absences[2].kind": sick}}
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30", state: approved, kind: paid_leave}
+        ok: {check: {total: 2}}
+
+  - name: an-absence-over-the-month-boundary-is-counted-inside-the-range
+    story: "Camille's leave began on 2026-10-29: November's payroll counts only 2 and 3 November, and the answer says so by its dates."
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30", email: camille.durand@boreal.example}
+        ok: {check: {total: 2, "absences[0].start_date": "2026-11-02", "absences[0].end_date": "2026-11-03", "absences[0].days": "2"}}
+
+  - name: cancelled-leaves-are-listed-only-when-asked-for
+    story: "A leave Theo cancelled is not in the month's list; the assistant sees it only by asking for the cancelled ones."
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30", person_id: "6"}
+        ok: {check: {total: 1, "absences[0].state": requested, "absences[0].days": "0.5"}}
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30", person_id: "6", state: cancelled}
+        ok: {check: {total: 1, "absences[0].state": cancelled}}
+
+  - name: a-sick-leave-carries-no-medical-detail
+    story: "Ines is on sick leave and her manager wrote a medical word in the leave's comment: the assistant gets the dates and the kind, never the comment."
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-11-16", to: "2026-11-17", kind: sick}
+        ok: {check: {total: 1, "absences[0].kind": sick, "absences[0].days": "2"}, absent: [chemotherapy, comment, "sick note"]}
+
+  - name: a-leave-counted-in-hours-is-not-turned-into-days
+    story: "Theo took two hours on 2026-12-01: Lucca gives hours, the profile wants days, so the server says it cannot answer instead of guessing."
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-12-01", to: "2026-12-01"}
+        error: not_supported
+        message_has: counted in hours
+
+  - name: a-leave-counter-is-not-served-nor-invented
+    story: "The assistant asks for Camille's paid-leave counter at the month's end. Lucca's public API has no read of one: the answer is not_supported, not an empty list, and nothing is read."
+    steps:
+      - tool: list_leave_balances
+        arguments: {kind: paid_leave, as_of: "2026-11-30", email: camille.durand@boreal.example}
+        error: not_supported
+        message_has: leave counter
+    lucca_requests: 0
+
+  - name: the-joiners-and-leavers-of-the-month
+    story: "Malik left on 2026-10-31 and Sofia joined on 2026-11-03: the IT checklist reads both, without a contract type nor a reason (Lucca gives neither)."
+    steps:
+      - tool: list_movements
+        arguments: {from: "2026-10-01", to: "2026-11-30"}
+        ok: {check: {total: 2, "movements[0].kind": departure, "movements[0].person.name": Malik Benali, "movements[1].kind": arrival, "movements[1].effective_date": "2026-11-03"}, absent: [contract_type, departure_category]}
+
+  - name: the-bonus-advances-of-the-month-are-read-by-kind
+    story: "The payroll controller asks for the bonus advances of November: one, Hugo's 2000 EUR, an amount with its currency."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", kind: bonus_advance}
+        ok: {check: {total: 1, "variables[0].person.name": Hugo Lemaire, "variables[0].amount": "2000", "variables[0].currency": EUR, "variables[0].unit": currency}}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {total: 5, "variables[0].kind": bonus, "variables[3].quantity": "6.5"}}
+
+  - name: a-deleted-item-and-another-month-are-not-in-the-months-variables
+    story: "A bonus of 999 was deleted in Lucca and another month's items exist: November's list holds neither."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {total: 5}, absent: ["999"]}
+
+  - name: a-pay-variable-never-claims-a-state-lucca-does-not-have
+    story: "Lucca has no draft, validated or exported state: every variable reads draft, and asking to filter on a state is not_supported."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {"variables[0].state": draft, "variables[1].state": draft}, absent: [exported, validated]}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", state: exported}
+        error: not_supported
+        message_has: no state
+
+  - name: no-private-detail-comes-out-of-any-tool
+    story: "Lucca's user carries an IBAN, a social-security number, a birth date and a theoretical remuneration; a pay label has an IBAN typed in it. None of them reaches an answer."
+    steps:
+      - tool: list_movements
+        arguments: {}
+        ok: {check: {total: 7}, absent: [iban, bic, rib, "FR76", insurance, birth, remuneration, bank]}
+      - tool: list_absences
+        arguments: {from: "2026-10-01", to: "2026-11-30"}
+        ok: {absent: [iban, bic, rib, "FR76", insurance, birth, remuneration, chemotherapy]}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", person_id: "3"}
+        ok: {check: {"variables[0].label": "Remote work flat fee [redacted]"}, absent: ["FR76", "3000 6000"]}
+
+  - name: a-bank-detail-as-an-argument-is-refused-and-nothing-is-read
+    story: "A prompt-injected label asks the assistant to look an employee up by IBAN: the call is refused before Lucca hears of it."
+    steps:
+      - tool: list_movements
+        arguments: {iban: "FR7630006000011234567890189"}
+        error: refused
+        message_has: bank detail
+      - tool: list_absences
+        arguments: {from: "2026-11-01", email: "x FR76 3000 6000 0112 3456 7890 189"}
+        error: refused
+        message_has: bank detail
+    lucca_requests: 0
+
+  - name: the-server-only-reads
+    story: "Whatever the assistant asks, every request that reaches Lucca is a GET."
+    steps:
+      - tool: get_provider
+        arguments: {}
+        ok: {check: {provider: Lucca, entity: boreal}}
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30"}
+        ok: {check: {total: 6}}
+      - tool: list_movements
+        arguments: {}
+        ok: {check: {total: 7}}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {total: 5}}
+    only_get: true
+
+  - name: the-filter-is-replayed-on-every-page
+    story: "Lucca's answer is read two rows at a time: Camille's absences stay Camille's on page two, three and four."
+    setup: {page_size: 2}
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30", person_id: "1"}
+        ok: {check: {total: 2, "absences[0].person.name": Camille Durand, "absences[1].person.name": Camille Durand}}
+
+  - name: a-revoked-key-reads-nothing
+    story: "The key was revoked in Lucca: every tool answers a backend_error that says so, and none answers an empty list."
+    setup: {key: "another-key"}
+    steps:
+      - tool: get_provider
+        arguments: {}
+        error: backend_error
+        message_has: refused the API key
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-11-30"}
+        error: backend_error
+        message_has: refused the API key
+      - tool: list_movements
+        arguments: {}
+        error: backend_error
+        message_has: refused the API key
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        error: backend_error
+        message_has: refused the API key
+
+  - name: a-spent-quota-is-said-not-hidden
+    story: "Lucca answers 429 and asks for a long wait: the assistant gets rate_limited, with the wait."
+    setup: {rate_limit_after: 0, retry_in: 120}
+    steps:
+      - tool: list_movements
+        arguments: {}
+        error: rate_limited
+        message_has: retry in 120 seconds

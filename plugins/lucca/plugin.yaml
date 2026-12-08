@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Lucca plugin (back-office plan, lot C9): its own MCP server on Lucca's public API, the provider of the `hr-admin`
+# profile. It ships no agent: the agents that use the profile name `hr-admin/hr-admin@1`, never a product, so the
+# provider can change without a workflow changing.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: lucca
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Lucca as the HR administration of a company, read only: absences, arrivals and departures, and the variable
+    elements of pay, through an API key of the account. Implements hr-admin/hr-admin@1. Leave counters are not served
+    (Lucca's public API has no read of them). No write, no salary and no bank detail in anything it returns.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.30.0: `apiVersion: tranibor/v1`, and the profile mechanism (ADR 0224) the server's `implements` rests on.
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins:
+    - {name: hr-admin, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/lucca.yaml]

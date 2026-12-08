@@ -8,7 +8,9 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: data-compute-lacydon
-  version: 0.1.2
+  version: 0.1.3
+  # 0.1.3: the procedure says where the price comes from (`price_per_minute`, the figure of the cost cap, null for a
+  # type the grid does not price), that a refusal names its `AGENT_*` rule, and that an empty `list_runtimes` is normal.
   # 0.1.2: the procedure says what `get_run_logs` needs (the tenant's storage) and that `cancel_run` exists only on a
   # server that is not exposed.
   publisher: GRAAL.SYSTEMS SAS

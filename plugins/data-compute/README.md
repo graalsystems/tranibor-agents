@@ -120,7 +120,7 @@ play the live eval cases; it serves `/mcp` and, for the wait script, `/internal/
 A Monte-Carlo (10 000 draws, a price elasticity sampled per product and region) over three years of transactions, on a
 large CPU instance or a GPU one for a heavier model. Request fields: `question` (the sentence above and the table it
 reads), `project_id`, `budget_usd` 40, `max_hours` 3. The submit agent lists the instance types, takes the cheapest one
-whose worst case (price per hour times 3 h) is under 40 USD, creates a `bash` job whose lines run the simulation and
+whose worst case (`price_per_minute` times its instances times 180 minutes) is under 40 USD, creates a `bash` job whose lines run the simulation and
 write `summary.csv` (region, 2027 revenue, 5th and 95th percentiles), starts it, and outputs `compute_run`. The wait
 step polls. The analyst reads `summary.csv` and writes the answer by region with the spread, the assumptions and the
 run's ids. It is the live eval case `price-change-monte-carlo`. The Ray runtime is not offered by Lacydon's MCP

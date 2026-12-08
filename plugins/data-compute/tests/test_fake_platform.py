@@ -72,7 +72,7 @@ def test_the_listing_tools_give_what_the_submit_step_sizes_with() -> None:
     with FakePlatform(Scene.named("success")) as fake:
         types = fake.mcp_call("list_instance_types", {})["instance_types"]
         assert all(
-            {"id", "cpus", "memory", "price_usd_per_hour"} <= set(t) for t in types
+            {"id", "cpus", "memory", "price_per_minute", "price_currency"} <= set(t) for t in types
         )
         assert fake.mcp_call("list_runtimes", {})["total"] >= 1
 

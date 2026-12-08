@@ -45,14 +45,17 @@ from typing import Any
 PROJECT = "prj_demo"
 TOKEN = "rt-fake-run-token-0123456789abcdef"
 INSTANCE_TYPES = [
-    {"id": "cpu-8", "cpus": 8, "memory": "32G", "price_usd_per_hour": 0.8},
-    {"id": "cpu-64", "cpus": 64, "memory": "256G", "price_usd_per_hour": 6.4},
+    # Lacydon's shape: the price of one minute of one instance, excluding VAT, and its currency (0.80 and 6.40 EUR
+    # an hour here).
+    {"id": "cpu-8", "cpus": 8, "memory": "32G", "price_per_minute": 0.0133333333, "price_currency": "EUR"},
+    {"id": "cpu-64", "cpus": 64, "memory": "256G", "price_per_minute": 0.1066666667, "price_currency": "EUR"},
     {
         "id": "gpu-a10",
         "cpus": 16,
         "memory": "64G",
         "gpu": "A10",
-        "price_usd_per_hour": 3.0,
+        "price_per_minute": 0.05,
+        "price_currency": "EUR",
     },
 ]
 RUNTIMES = [

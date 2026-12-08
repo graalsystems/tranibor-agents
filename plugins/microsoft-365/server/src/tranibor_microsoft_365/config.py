@@ -18,6 +18,7 @@ S75-04); an older core sets `CHOREGOS_SERVER_TOKEN`, still read when the new nam
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Mapping
 
@@ -47,6 +48,10 @@ class Settings(BaseModel):
     server_token: SecretStr | None = None
     #: `TRANIBOR_SERVER_INSECURE_DEV=1`: no token, accepted on the fake tenant only.
     insecure_dev: bool = False
+    #: The explicit delegations (connector field `delegations`, `M365_DELEGATIONS`): for each person who
+    #: connected their account (lower-case address), the mailboxes they may send from and write the
+    #: calendar of. Empty by default: nobody acts as anyone else.
+    delegations: dict[str, frozenset[str]] = {}
 
     def require_server_token(self) -> SecretStr | None:
         """The token every call must carry; `None` only on the fake tenant in explicit insecure dev mode."""
@@ -60,6 +65,21 @@ class Settings(BaseModel):
             "without it)"
         )
 
+    @staticmethod
+    def parse_delegations(raw: str) -> dict[str, frozenset[str]]:
+        """`{"delegate@x": ["mailbox@x", ...]}` as JSON; refused whole when it is anything else."""
+        if not raw.strip():
+            return {}
+        try:
+            loaded = json.loads(raw)
+        except ValueError:
+            raise ValueError("M365_DELEGATIONS is not JSON") from None
+        if not isinstance(loaded, dict) or not all(
+            isinstance(k, str) and isinstance(v, list) and all(isinstance(m, str) for m in v) for k, v in loaded.items()
+        ):
+            raise ValueError("M365_DELEGATIONS is an object of address -> list of mailbox addresses")
+        return {k.strip().lower(): frozenset(m.strip().lower() for m in v) for k, v in loaded.items()}
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         source = os.environ if env is None else env
@@ -69,4 +89,5 @@ class Settings(BaseModel):
             port=int(source.get("PORT", "8080")),
             server_token=SecretStr(token) if token else None,
             insecure_dev=_first(source, INSECURE_DEV_ENVS) == "1",
+            delegations=cls.parse_delegations(source.get("M365_DELEGATIONS", "")),
         )

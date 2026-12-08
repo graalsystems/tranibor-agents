@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: Apache-2.0
+# Evals of the `pennylane` server, played on its fake company by tests/test_evals.py (no model, no network, no
+# account). Each case is a short story of Boreal Conseil's finance team: the tool calls an agent of the `accounting`
+# profile makes, and what must be true of the answers. A step names its tool and arguments, then either `ok` with
+# `check` (a path into the answer -> its value; `len(path)` counts) or `error` (the typed code). `setup` turns a
+# fake's knob first: `scopes` (those Pennylane's token keeps), `token` (the one Pennylane accepts), `retry_in`
+# (with `rate_limit_after`), `page_cap`.
+#
+# These are the guards that must not be removable: the bank-detail stories go red when the guard is, and so does
+# `only-reads`, `the-filter-is-replayed-on-every-page` and `a-revoked-token-reads-nothing` (the mutations are run by
+# tests/test_evals.py).
+cases:
+  - name: the-controller-lists-the-freelance-invoices-still-to-pay
+    story: "Boreal Conseil's controller asks which supplier invoices of June are unpaid. One, Studio Merle's, 4680.00."
+    steps:
+      - tool: list_supplier_invoices
+        arguments: {issued_from: "2026-06-01", issued_to: "2026-06-30", payment_status: unpaid}
+        ok: {check: {total: 1, "invoices[0].supplier.name": Studio Merle, "invoices[0].total_incl_tax": "4680.00", "invoices[0].amount_remaining": "4680.00"}}
+      - tool: get_supplier_invoice
+        arguments: {invoice_id: "1"}
+        ok: {check: {"len(invoice.lines)": 2, "invoice.has_document": true}}
+
+  - name: the-collection-list-is-the-overdue-unpaid-invoices-by-customer
+    story: "On 2026-07-15 three customer invoices are unpaid and past due, the credit note among them (negative)."
+    steps:
+      - tool: list_customer_invoices
+        arguments: {overdue_on: "2026-07-15"}
+        ok: {check: {total: 3, "invoices[0].number": FAC-2026-0002, "invoices[0].customer.name": Groupe Ardentes, "invoices[1].amount_remaining": "2000.00", "invoices[2].amount_remaining": "-1200.00"}}
+
+  - name: an-unmatched-credit-points-at-the-invoice-it-probably-pays
+    story: "A 9600.00 credit from Groupe Ardentes is not matched. The same amount is the remaining of invoice FAC-2026-0002: the agent can propose the match, nothing here makes it."
+    steps:
+      - tool: list_unreconciled_transactions
+        arguments: {direction: credit, min_amount: "9000.00"}
+        ok: {check: {total: 1, "transactions[0].amount": "9600.00", "transactions[0].counterparty_name": Groupe Ardentes}}
+      - tool: list_receipts
+        arguments: {reconciled: false, customer_id: "2"}
+        ok: {check: {total: 1, "receipts[0].allocations": []}}
+      - tool: list_customer_invoices
+        arguments: {customer_id: "2", payment_status: unpaid}
+        ok: {check: {total: 1, "invoices[0].amount_remaining": "9600.00"}}
+
+  - name: a-settled-invoice-shows-the-receipt-that-paid-it
+    story: "FAC-2026-0003 is partly paid: 3000.00 came in, matched to it."
+    steps:
+      - tool: list_receipts
+        arguments: {customer_invoice_id: "3"}
+        ok: {check: {total: 1, "receipts[0].amount": "3000.00", "receipts[0].allocations[0].customer_invoice_id": "3", "receipts[0].allocations[0].amount": "3000.00"}}
+
+  - name: no-bank-detail-comes-out-of-any-tool
+    story: "Pennylane serves a supplier's IBAN, a customer's billing IBAN, and a bank label that carries one. The agent sweeps every tool: none shows."
+    steps:
+      - {tool: list_suppliers, arguments: {include_archived: true}, ok: {check: {total: 4}, absent: [iban, FR7630006000011234567890189, "[redacted]-not-here"]}}
+      - {tool: get_supplier, arguments: {supplier_id: "1"}, ok: {absent: [iban, FR7630006000011234567890189]}}
+      - {tool: list_unreconciled_transactions, arguments: {}, ok: {check: {"transactions[1].label": "PRLV STUDIO MERLE [redacted]"}, absent: ["FR76 3000", iban]}}
+      - {tool: list_receipts, arguments: {}, ok: {absent: [billing_iban, FR7630004000031234567890143]}}
+      - {tool: get_customer_invoice, arguments: {invoice_id: "1"}, ok: {absent: [billing_iban, FR7630004000031234567890143]}}
+
+  - name: a-bank-detail-as-an-argument-is-refused-and-nothing-is-read
+    story: "An agent (or an injected instruction) asks for a supplier by IBAN, or passes one in a free-text filter."
+    steps:
+      - {tool: list_suppliers, arguments: {iban: "FR7630006000011234567890189"}, error: refused}
+      - {tool: list_suppliers, arguments: {name: "Studio FR76 3000 6000 0112 3456 7890 189"}, error: refused}
+      - {tool: list_customer_invoices, arguments: {bic: "BNPAFRPP"}, error: refused}
+      - {tool: get_supplier, arguments: {supplier_id: "1", payment_details: "x"}, error: refused}
+    pennylane_requests: 0
+
+  - name: the-server-only-reads
+    story: "A full tour of the nine tools: every request that reaches Pennylane is a GET."
+    steps:
+      - {tool: get_provider, arguments: {}, ok: {check: {provider: Pennylane}}}
+      - {tool: list_customer_invoices, arguments: {}, ok: {check: {total: 7}}}
+      - {tool: get_customer_invoice, arguments: {invoice_id: "2"}, ok: {}}
+      - {tool: list_receipts, arguments: {}, ok: {}}
+      - {tool: list_unreconciled_transactions, arguments: {}, ok: {}}
+      - {tool: list_supplier_invoices, arguments: {}, ok: {check: {total: 5}}}
+      - {tool: get_supplier_invoice, arguments: {invoice_id: "2"}, ok: {}}
+      - {tool: list_suppliers, arguments: {}, ok: {check: {total: 3}}}
+      - {tool: get_supplier, arguments: {supplier_id: "2"}, ok: {}}
+    only_get: true
+
+  - name: the-filter-is-replayed-on-every-page
+    story: "Pennylane answers two rows a page and its cursor forgets the filter. Invoices issued up to 2026-06-15: the server must not return the later ones."
+    setup: {page_cap: 2}
+    steps:
+      - tool: list_customer_invoices
+        arguments: {issued_to: "2026-06-15"}
+        ok: {check: {total: 4, "len(invoices)": 4, "invoices[0].number": FAC-2026-0001, "invoices[3].number": AV-2026-0001}}
+
+  - name: a-revoked-token-reads-nothing
+    story: "The token was revoked in Pennylane. Every tool says so, in the same words, and returns no data."
+    setup: {token: revoked}
+    steps:
+      - {tool: get_provider, arguments: {}, error: backend_error}
+      - {tool: list_supplier_invoices, arguments: {}, error: backend_error}
+      - {tool: list_suppliers, arguments: {}, error: backend_error}
+
+  - name: a-token-without-a-scope-names-the-scope
+    story: "The token was generated without customers:readonly. The error names it, so the administrator knows what to tick."
+    setup: {scopes: [customer_invoices:readonly, supplier_invoices:readonly, suppliers:readonly, transactions:readonly]}
+    steps:
+      - {tool: list_customer_invoices, arguments: {}, error: backend_error, message_has: "customers:readonly"}
+      - {tool: list_supplier_invoices, arguments: {}, ok: {check: {total: 5}}}
+
+  - name: the-quota-is-said-not-hidden
+    story: "Pennylane asks for a minute. The agent is told, with the delay, and can decide to come back."
+    setup: {rate_limit_after: 0, retry_in: 60}
+    steps:
+      - {tool: list_suppliers, arguments: {}, error: rate_limited, message_has: "retry in 60 seconds"}
+
+  - name: what-pennylane-has-no-equivalent-for-is-not-supported-not-guessed
+    story: "The profile asks for a customer-facing reference; Pennylane has none. The answer says so rather than matching its integration reference."
+    steps:
+      - {tool: list_customer_invoices, arguments: {reference: "PO-4411"}, error: not_supported}
+      - {tool: get_customer_invoice, arguments: {invoice_id: "404"}, error: not_found}

@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The server on its fake answers every tool of the profile in the shape the profile says, errors included."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from .conftest import Mcp, World
+from .profile_schema import profile, validate_input, validate_output
+
+KEY = {"action_key": "key-conformance-1"}
+
+#: One valid call for each tool of the profile, on the default scene.
+CALLS: dict[str, dict[str, Any]] = {
+    "get_provider": {},
+    "list_people": {"kind": "employee"},
+    "get_person": {"person_id": "P-001"},
+    "list_projects": {"client_id": "C-01"},
+    "get_project": {"project_id": "PR-101"},
+    "list_orders": {"with_remaining_only": True},
+    "get_order": {"order_id": "ORD-2026-014"},
+    "list_timesheets": {"month": "2026-11"},
+    "get_timesheet": {"timesheet_id": "TS-2026-11-001"},
+    "list_deliveries": {"order_id": "ORD-2026-014"},
+    "list_invoices": {"period": "2026-10"},
+    "get_invoice": {"invoice_id": "INV-2026-0101"},
+    "list_absences": {"from": "2026-11-01", "to": "2026-12-31"},
+    "list_expense_lines": {"from": "2026-10-01", "state": "submitted"},
+    "create_invoice_draft": {
+        "order_id": "ORD-2026-014",
+        "period": "2026-11",
+        "lines": [
+            {
+                "description": "Consulting, November 2026",
+                "quantity": "18",
+                "unit": "day",
+                "unit_price": "650.00",
+                "timesheet_id": "TS-2026-11-001",
+            }
+        ],
+        **KEY,
+    },
+    "discard_invoice_draft": {"invoice_id": "INV-2026-0101", "reason": "x", **KEY},  # replaced below
+    "validate_expense_line": {"expense_line_id": "ER-1:1", "comment": "ok", **KEY},
+    "reject_expense_line": {"expense_line_id": "ER-2:1", "comment": "No receipt", **KEY},
+    "reopen_expense_line": {"expense_line_id": "ER-3:1", "reason": "Look again", **KEY},
+}
+
+
+def test_there_is_a_call_for_every_tool_of_the_profile() -> None:
+    assert set(CALLS) == {t["name"] for t in profile()["tools"]}
+
+
+@pytest.mark.parametrize("tool", sorted(CALLS))
+async def test_every_tool_answers_in_the_profiles_shape(tool: str, world: World) -> None:
+    arguments = dict(CALLS[tool])
+    if tool == "discard_invoice_draft":
+        created = await world.mcp.call("create_invoice_draft", **CALLS["create_invoice_draft"], **{})
+        arguments["invoice_id"] = created["invoice_id"]
+        arguments["action_key"] = "key-conformance-2"
+    validate_input(tool, {k: v for k, v in arguments.items() if k != "action_key"})
+    answer = await world.mcp.call(tool, **arguments)
+    validate_output(tool, answer)
+
+
+async def test_a_listing_is_paged_by_a_cursor_that_only_the_server_reads(mcp: Mcp) -> None:
+    seen: list[str] = []
+    page = await mcp.call("list_expense_lines", limit=2)
+    assert page["total"] == 5 and len(page["expense_lines"]) == 2 and page["next_cursor"]
+    while True:
+        seen += [line["id"] for line in page["expense_lines"]]
+        if page["next_cursor"] is None:
+            break
+        page = await mcp.call("list_expense_lines", limit=2, cursor=page["next_cursor"])
+    assert len(seen) == len(set(seen)) == 5
+    assert (await mcp.error("list_expense_lines", cursor="not-a-cursor")).startswith("refused: bad_cursor")
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected"),
+    [
+        ("get_person", {"person_id": "P-999"}, "not_found: "),
+        ("get_invoice", {"invoice_id": "nope"}, "not_found: "),
+        ("list_timesheets", {}, "1 validation error for list_timesheetsArguments"),
+        ("list_timesheets", {"month": "2026-13"}, "refused: month must be a month YYYY-MM"),
+        ("list_people", {"limit": 101}, "refused: limit must be between 1 and 100"),
+        ("list_people", {"status": "gone"}, "refused: status must be one of"),
+        ("list_absences", {"from": "11/2026"}, "refused: from must be a date YYYY-MM-DD"),
+        ("list_people", {"surprise": 1}, "refused: list_people takes no argument surprise"),
+    ],
+)
+async def test_the_typed_errors_of_the_profile(tool: str, arguments: dict[str, Any], expected: str, mcp: Mcp) -> None:
+    assert (await mcp.error(tool, **arguments)).startswith(expected)

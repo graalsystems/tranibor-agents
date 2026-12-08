@@ -43,7 +43,16 @@ def test_a_persons_token_does_not_replace_the_platforms(http: TestClient) -> Non
 def test_the_tools_are_listed_without_a_person(mcp: Mcp) -> None:
     """The platform discovers the tools with its own token: no person is needed to list them."""
     tools = mcp.rpc("tools/list", {})["tools"]
-    assert {t["name"] for t in tools} == {"list_events_with", "search_mail_with", "search_chats_with"}
+    assert {t["name"] for t in tools} == {
+        "list_events_with",
+        "search_mail_with",
+        "search_chats_with",
+        "create_draft",
+        "send_draft",
+        "create_event",
+        "update_event",
+        "save_attachment_to_site",
+    }
     for tool in tools:
         assert tool["outputSchema"]["properties"]["source"]
         assert "as_of" in tool["outputSchema"]["required"]

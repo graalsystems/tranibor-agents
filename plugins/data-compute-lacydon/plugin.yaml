@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Lacydon (graal Data Platform) side of the `data-compute` plugin: the procedure an administrator follows to
+# connect the platform's MCP server as the organisation connector `compute` (an OAuth client restricted to one
+# project, which tools to open), and nothing else. It brings no server and no agent: the platform runs its own MCP
+# server, which the core's generic `mcp` connector reaches by URL with the `oauth_client_credentials` scheme. The
+# agents, the skill, the template and the evals are `data-compute`'s, which this plugin requires.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: data-compute-lacydon
+  version: 0.1.2
+  # 0.1.2: the procedure says what `get_run_logs` needs (the tenant's storage) and that `cancel_run` exists only on a
+  # server that is not exposed.
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Connect Lacydon, the open-source core of the graal Data Platform, to the `data-compute` plugin: its MCP server
+    as the organisation connector `compute`, with an OAuth client restricted to one project, and the exact list
+    of tools to open so that a workflow can submit a run, wait for it and read its result, and nothing more.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.1.1: the procedure lists the set-up gaps found by a first real run against Lacydon.
+  core: ">=0.30.2,<1.0.0"
+requires:
+  plugins: [{name: data-compute, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]

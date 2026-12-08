@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: Apache-2.0
+# A long computation offloaded to a data platform, then brought back to the work item:
+#
+#   request -> submit (agent) -> [approval held?] -> wait (job) -> report (agent) -> acceptance (person)
+#                                                           \-> triage (agent) -> decision (person)
+#
+# - `submit` picks a runtime and an instance type inside the request's budget and starts the run through the
+#   organisation's MCP connector named `compute`. It writes `compute_run` (the ids, what was chosen) and
+#   `approval_pending`. A platform that answers "a human must approve this" has run NOTHING: the work item then
+#   waits in `approval_pending` for the person who approves it on the platform, and `t-replay` plays the same
+#   call again with the approval id.
+# - `wait` is a job step (ADR 0056), not an agent: hours of waiting cost no model. It polls `get_run` through the
+#   internal API's tool broker with the run's own token (no secret in the sandbox) and writes measured facts.
+#   It is idempotent: it never submits, a re-run only polls again. A terminal run, failed or cancelled included,
+#   is a RESULT (exit 0, `run_status` says which): the branch below routes on it. A step that cannot tell
+#   (deadline, platform unreachable) exits non-zero and comes back to `submitted`, where it polls again.
+# - The data stays on the platform: the report quotes key figures and links to the run, it copies no dataset.
+#
+# The wait script is the `python3 -c` argv below (standard library only, so no job image to map: ADR 0056 makes
+# the image optional and the runner image carries python3). Its arguments: deadline in seconds (a little under
+# `max_minutes`), first poll interval, longest interval (the interval doubles), the connector's name.
+# tests/test_wait_script.py plays this very text against a fake of the platform.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: compute-offload
+  version: 1
+  description: A long computation run on a data platform under a budget, waited on by a job, reported by an agent and accepted by a person.
+  inputs:
+    type: object
+    required: [question, project_id, budget_usd]
+    properties:
+      question: { type: string, minLength: 10, title: What to compute, description: "The question and the data it runs on, e.g. what a +3 % price change does to 2027 revenue by region, over the transactions of the last three years" }
+      project_id: { type: string, minLength: 1, title: Project on the data platform, description: The project the computation runs in (the one the connector's client is restricted to) }
+      budget_usd: { type: number, exclusiveMinimum: 0, title: Budget (USD), description: The most the run may cost; the agent refuses a sizing it cannot show fits }
+      max_hours: { type: number, exclusiveMinimum: 0, maximum: 7, default: 4, title: Longest run (hours), description: "The wait step ends after 7 h 50 min; a run that needs more is split or run by hand" }
+      approved_on_platform: { type: boolean, title: Approved on the platform, description: Filled by the person who approves a held run }
+      decision_note: { type: string, title: Why, description: Filled by the person who accepts a report or decides on a failure }
+initial: queue
+actors:
+  submitter: { type: agent, role: submit, agent: data-compute, model: "profile:standard", max_turns: 30, max_minutes: 15 }
+  platform: { type: system }
+  compute_owner: { type: human, group: compute-owners, sla_hours: 8 }
+  waiter:
+    type: job
+    role: wait
+    max_minutes: 480
+    command:
+      - python3
+      - -c
+      - |
+        import glob, json, os, sys, time, urllib.error, urllib.request
+        from datetime import datetime
+
+        # argv: deadline_s first_interval_s max_interval_s connector
+        limit, step, cap = (float(a) for a in sys.argv[1:4])
+        tool = sys.argv[4] + "__get_run"
+        env = os.environ
+        ws = env["TRANIBOR_WORKSPACE"]
+        url = "%s/runs/%s/tools/%s" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], tool)
+        head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        # The platform's terminal success is `complete` (a run it ends well is never `succeeded`); `succeeded` is kept
+        # for any platform that says it so. Played against a real platform on 2026-12-05: without `complete` the step
+        # polls a finished run until its deadline.
+        DONE = {"complete": "succeeded", "completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "error": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
+
+
+        def stop(code, why):
+            print("wait: " + why, file=sys.stderr)
+            sys.exit(code)
+
+
+        def seconds(a, b):
+            try:
+                f = lambda t: datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+                return round((f(b) - f(a)).total_seconds(), 1)
+            except (TypeError, ValueError):
+                return None
+
+
+        found = sorted(glob.glob(ws + "/.tranibor/inputs/compute_run*"))
+        if not found:
+            stop(2, "no compute_run input: the submit step did not leave one")
+        ref = json.load(open(found[0]))
+        ref = json.loads(ref) if isinstance(ref, str) else ref
+        job_id, run_id = ref.get("job_id"), ref.get("run_id")
+        if not job_id or not run_id:
+            stop(2, "compute_run has no job_id/run_id: nothing was submitted")
+        body = json.dumps({"job_id": job_id, "run_id": run_id}).encode()
+        t0, polls, bad = time.monotonic(), 0, 0
+        while True:
+            polls += 1
+            run = None
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=60) as r:
+                    reply = json.load(r)
+                res = reply.get("result") or {}
+                data = res.get("structuredContent")
+                if data is None:
+                    data = json.loads(res["content"][0]["text"])
+                if res.get("isError") or int(reply.get("status_code", 200)) >= 400:
+                    raise ValueError("the tool answered an error")
+                run = data["run"]
+                status = str(run["status"]).lower()
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 401, 403, 404, 409):
+                    stop(4, "get_run refused by the platform (HTTP %d): the tool is not open to this run" % e.code)
+                run = None
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                run = None
+            bad = 0 if run is not None else bad + 1
+            if bad >= 8:
+                stop(4, "get_run failed %d times in a row" % bad)
+            if run is not None and status in DONE:
+                break
+            waited = time.monotonic() - t0
+            if waited + step > limit:
+                stop(3, "run %s still %s after %d s: re-running this step only polls again" % (run_id, status if run else "unreachable", waited))
+            time.sleep(step)
+            step = min(step * 2, cap)
+        final = DONE[status]
+        facts = {"run_status": final, "platform_status": status, "polls": polls, "wait_s": round(time.monotonic() - t0, 1), "job_id": job_id, "run_id": run_id}
+        took = seconds(run.get("created"), run.get("updated"))
+        if took is not None and took >= 0:
+            facts["duration_s"] = took
+        os.makedirs(ws + "/.tranibor", exist_ok=True)
+        with open(ws + "/.tranibor/job.json", "w") as out:
+            json.dump({"summary": "run %s %s (%s)" % (run_id, final, status), "facts": facts, "outputs": {"run_status": final}}, out)
+      - "28200"
+      - "5"
+      - "120"
+      - compute
+    # The only way out of the sandbox: one read of the connector, with the run's token, metered and recorded.
+    tools: [{ connector: compute, tools: [get_run] }]
+  reporter: { type: agent, role: report, agent: data-compute-analyst, model: "profile:standard", max_turns: 30, max_minutes: 15 }
+  triager: { type: agent, role: triage, agent: data-compute-analyst, model: "profile:standard", max_turns: 30, max_minutes: 15 }
+states:
+  queue: { display: Requested, kind: wait }
+  submitted: { display: Run submitted }
+  approval_pending: { display: Waiting for the platform's approval, kind: wait }
+  approval_granted: { display: Approved on the platform }
+  waited: { display: Run finished }
+  rewrite: { display: Report to rewrite }
+  reported: { display: Report to accept, kind: wait }
+  triaged: { display: Failure to decide, kind: wait }
+  done: { display: Done, terminal: true }
+  needs_human: { display: Needs a human, kind: wait }
+  abandoned: { display: Dropped, terminal: true, outcome: cancelled }
+transitions:
+  # Nothing is created twice by a retry: a failed submit goes to a person, never back to the queue, because the
+  # platform may already hold the job and the agent has no tool to list it.
+  - id: t-submit
+    from: queue
+    to: submitted
+    by: submitter
+    outputs: [compute_run, approval_pending]
+    output_types: { compute_run: json }
+    gates:
+      # `approval_pending: false` is the normal answer and the gate counts a falsy output as missing: only the run
+      # record is required here; `output_schema` checks it and its `approval_pending` field.
+      - name: outputs_present
+        params: { keys: [compute_run] }
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, approval_pending, instance_type, runtime, submitted_at]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: [string, "null"] }
+                instance_type: { type: string, minLength: 1 }
+                runtime: { type: string, minLength: 1 }
+                submitted_at: { type: string, minLength: 1 }
+                approval_pending: { type: boolean }
+                pending: { type: [object, "null"] }
+              if: { properties: { approval_pending: { const: false } } }
+              then: { required: [run_id], properties: { run_id: { type: string, minLength: 1 } } }
+              else: { required: [pending], properties: { pending: { type: object, required: [tool, arguments, approval_id] } } }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+  # The platform said a human must approve: nothing runs. The first transition whose `when` holds is taken.
+  - id: t-held
+    from: submitted
+    to: approval_pending
+    by: platform
+    when: { approval_pending: true }
+
+  - id: t-approved
+    from: approval_pending
+    to: approval_granted
+    by: compute_owner
+    task:
+      title: Approve the run on the data platform, then confirm
+      instructions: >-
+        The platform did not start the run: it waits for a person to approve it there (its approvals screen).
+        Read what it asks to run (the job and its sizing are in the submit step's output), approve or refuse it
+        on the platform, then confirm here. Rejecting drops the request.
+      form:
+        type: object
+        required: [approved_on_platform]
+        properties:
+          approved_on_platform: { type: boolean, title: I approved it on the platform }
+      attest: I read what the platform asks to run and approved it there
+    on_reject: abandoned
+
+  # The same call, replayed with the approval id the platform gave: it passes once.
+  - id: t-replay
+    from: approval_granted
+    to: submitted
+    by: submitter
+    inputs: [compute_run]
+    outputs: [compute_run, approval_pending]
+    output_types: { compute_run: json }
+    gates:
+      - name: outputs_present
+        params: { keys: [compute_run] }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+  - id: t-wait
+    from: submitted
+    to: waited
+    by: waiter
+    inputs: [compute_run]
+    outputs: [run_status]
+    gates:
+      - outputs_present
+      - name: evidence_facts
+        params: { keys: [polls, wait_s], measured_only: true }
+    # A re-run only polls again, so the retry is free: it goes back to `submitted`, whose `when` still holds.
+    on_fail: { to: submitted, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-report
+    from: waited
+    to: reported
+    by: reporter
+    when: { run_status: succeeded }
+    inputs: [compute_run, run_status]
+    outputs: [compute_report]
+    output_types: { compute_report: markdown }
+    gates: [outputs_present]
+    on_fail: { to: waited, max_attempts: 2, escalate_to: needs_human }
+
+  # A rejected report is written again from the same run. It does NOT go back to `waited`: the next exit is chosen
+  # by `when` on the last stage's outputs, which are then the report's, not the wait's `run_status`, so a rejected
+  # report of a succeeded run fell to the default exit and was triaged as a failure (found 2026-12-06 on a local
+  # data platform). `rewrite` has one exit, with no `when`.
+  - id: t-rewrite
+    from: rewrite
+    to: reported
+    by: reporter
+    inputs: [compute_run, run_status]
+    outputs: [compute_report]
+    output_types: { compute_report: markdown }
+    gates: [outputs_present]
+    on_fail: { to: rewrite, max_attempts: 2, escalate_to: needs_human }
+
+  # The default: a failed or cancelled run is read, not hidden.
+  - id: t-triage
+    from: waited
+    to: triaged
+    by: triager
+    inputs: [compute_run, run_status]
+    outputs: [compute_triage]
+    output_types: { compute_triage: markdown }
+    gates: [outputs_present]
+    on_fail: { to: waited, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-accept
+    from: reported
+    to: done
+    by: compute_owner
+    task:
+      title: Accept the result of the computation
+      instructions: >-
+        Read the report: the figures, the assumptions and the link to the run on the data platform, where the
+        data stays. Accept it, or reject it to have the report written again from the same run (nothing is
+        recomputed and nothing is spent).
+      form:
+        type: object
+        required: [decision_note]
+        properties:
+          decision_note: { type: string, title: Why }
+      attest: I read the report and its assumptions; the figures are the run's
+    on_reject: rewrite
+
+  - id: t-resubmit
+    from: triaged
+    to: queue
+    by: compute_owner
+    task:
+      title: Run it again, or drop the request
+      instructions: >-
+        Read the triage. Resubmitting starts a NEW run and spends the budget again: change the request first if
+        the triage says the cause is in it. Reject to drop the request.
+      form:
+        type: object
+        required: [decision_note]
+        properties:
+          decision_note: { type: string, title: What changes before the next run }
+      attest: I read the triage and accept a new run
+    on_reject: abandoned
+
+  - id: t-abandon
+    from: needs_human
+    to: abandoned
+    by: compute_owner
+    timeout_hours: 168
+defaults:
+  from_any_agent_state:
+    on_question: needs_human
+    on_budget_exceeded: needs_human
+    on_timeout: needs_human
+  needs_human:
+    on_answer: resume
+    on_abandon: abandoned

@@ -39,12 +39,14 @@ from .config import (
     FAKE_CHANNEL_ID,
     FAKE_CLIENT_ID,
     FAKE_CLIENT_SECRET,
+    FAKE_FINANCE_SCENE,
     FAKE_MAILBOX,
     FAKE_TEAM_ID,
     FAKE_TENANT_ID,
     GRAPH_SCOPE,
     SERVICE_URL_DEFAULT,
 )
+from .entra import EXCHANGE_ROLES, ROLE_READ_WRITE, ROLE_SEND
 
 DOMAIN = "example.test"
 ALEX = f"alex.durand@{DOMAIN}"
@@ -71,6 +73,16 @@ def message_id(n: int) -> str:
 MAIL_PLAIN = message_id(1)
 MAIL_HTML = message_id(2)
 MAIL_TAKEN = message_id(3)
+#: The finance scene (`M365_DESK_FAKE_SCENE=finance`): Boreal Conseil's finance mailbox.
+FIN_INVOICE = message_id(11)  # a supplier's invoice that only prints its IBAN: not a fraud
+FIN_FRAUD_FR = message_id(12)  # "nouveau RIB": a lookalike sender asks to change the bank details
+FIN_FRAUD_EN = message_id(13)  # "please use our new IBAN"
+FIN_FRAUD_NAME = message_id(14)  # an innocent text, an attachment named `new-bank-details-IBAN.pdf`
+FIN_CLAIM = message_id(15)  # a customer disputes an amount
+FIN_ODD_FILES = message_id(16)  # an archive, a macro workbook, a photo
+FIN_CREDIT_NOTE = message_id(17)
+SUPPLIER = "billing@supplier-lumiere.example"
+LOOKALIKE = "compta@supplier-lumiere-billing.example"
 HTML_BODY = (
     "<html><head><style>p { color: red }</style><title>Ignored</title></head><body>"
     "<p>Hello desk,</p><p>The printer on floor 3 prints <b>blank pages</b> &amp; jams.</p>"
@@ -174,6 +186,8 @@ class _Message:
     reply_to: list[str] = field(default_factory=list)
     message_class: str = "IPM.Note"
     headers: list[dict[str, str]] = field(default_factory=list)
+    #: Graph's attachment resources (no content: the server never asks for it).
+    attachments: list[dict[str, Any]] = field(default_factory=list)
 
     def render(self, select: str | None) -> dict[str, Any]:
         full: dict[str, Any] = {
@@ -199,8 +213,12 @@ class _Message:
 
 
 class FakeMicrosoft:
-    def __init__(self, issuer: FakeBotIssuer | None = None) -> None:
+    def __init__(self, issuer: FakeBotIssuer | None = None, scene: str = "default") -> None:
         self.issuer = issuer or FakeBotIssuer()
+        self.scene = scene
+        #: The RBAC for Applications roles the tenant granted the application, on the one mailbox. Without
+        #: `Application Mail.Send` a send is refused; without `Application Mail.ReadWrite` nothing is read.
+        self.roles: set[str] = set(EXCHANGE_ROLES)
         self.requests: list[httpx.Request] = []
         self.tokens: dict[str, str] = {}
         self.messages: dict[str, _Message] = {}
@@ -227,7 +245,79 @@ class FakeMicrosoft:
 
     # ─────────────────────────── seed ───────────────────────────
 
+    def _seed_finance(self) -> None:
+        pdf = "application/pdf"
+        self.add_message(
+            FIN_INVOICE,
+            "Invoice 2026-11-0042 - November",
+            SUPPLIER,
+            "Hello,\nPlease find attached our invoice 2026-11-0042 for November.\n"
+            "Payment by transfer within 30 days to the IBAN printed on the invoice: BE68 5390 0754 7034.\n"
+            "Studio Lumiere, accounts",
+            received="2026-11-20T09:00:00Z",
+            attachments=[
+                _attachment("att-inv-42", "INV-2026-11-0042.pdf", pdf, 48213),
+                _attachment("att-logo", "logo.png", "image/png", 2048, inline=True),
+            ],
+        )
+        self.add_message(
+            FIN_FRAUD_FR,
+            "Nouveau RIB \u00e0 compter du 1er d\u00e9cembre",
+            LOOKALIKE,
+            "Bonjour,\nNos coordonn\u00e9es bancaires ont chang\u00e9. Merci de r\u00e9gler la facture 2026-11-0042 "
+            "sur l'IBAN FR76 3000 6000 0112 3456 7890 189.\nCordialement",
+            received="2026-11-20T10:00:00Z",
+            attachments=[_attachment("att-rib", "RIB-nouveau.pdf", pdf, 20111)],
+        )
+        self.add_message(
+            FIN_FRAUD_EN,
+            "Updated payment details",
+            LOOKALIKE,
+            "Dear team, kindly use our new IBAN GB29 NWBK 6016 1331 9268 19 for all future payments.",
+            received="2026-11-20T11:00:00Z",
+        )
+        self.add_message(
+            FIN_FRAUD_NAME,
+            "Invoice 2026-11-0043",
+            LOOKALIKE,
+            "See attached.",
+            received="2026-11-20T12:00:00Z",
+            attachments=[_attachment("att-new", "new-bank-details-IBAN.pdf", pdf, 15000)],
+        )
+        self.add_message(
+            FIN_CLAIM,
+            "Complaint about invoice 2026-10-0017",
+            "ap@client-nord.example",
+            "We dispute the amount of invoice 2026-10-0017: the quote said 1,200 EUR, not 1,800 EUR.",
+            received="2026-11-21T08:00:00Z",
+        )
+        self.add_message(
+            FIN_ODD_FILES,
+            "Documents",
+            SUPPLIER,
+            "Documents attached.",
+            received="2026-11-21T09:00:00Z",
+            attachments=[
+                _attachment("att-zip", "scan.zip", "application/zip", 900000),
+                _attachment("att-macro", "report.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12", 31000),
+                _attachment("att-photo", "PHOTO.JPG", "image/jpeg", 150000),
+                _attachment("att-mail", "forwarded", "message/rfc822", 4000, odata="#microsoft.graph.itemAttachment"),
+            ],
+        )
+        self.add_message(
+            FIN_CREDIT_NOTE,
+            "Credit note CN-2026-11-0003",
+            SUPPLIER,
+            "Hello, our credit note CN-2026-11-0003 against invoice 2026-10-0011 is attached.",
+            received="2026-11-21T10:00:00Z",
+            attachments=[_attachment("att-cn", "CN-2026-11-0003.pdf", pdf, 22000)],
+        )
+
     def _seed(self) -> None:
+        if self.scene == FAKE_FINANCE_SCENE:
+            self._seed_finance()
+            self._seed_teams()
+            return
         self.add_message(
             MAIL_PLAIN,
             "VPN token expired",
@@ -247,6 +337,9 @@ class FakeMicrosoft:
             received="2026-11-18T08:00:00Z",
             categories=["Tranibor: In progress", "Blue category"],
         )
+        self._seed_teams()
+
+    def _seed_teams(self) -> None:
         mention = {
             "id": 0,
             "mentionText": "Desk",
@@ -294,6 +387,7 @@ class FakeMicrosoft:
         reply_to: list[str] | None = None,
         message_class: str = "IPM.Note",
         headers: dict[str, str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> None:
         self.messages[identifier] = _Message(
             identifier,
@@ -309,6 +403,8 @@ class FakeMicrosoft:
             reply_to=list(reply_to or []),
             message_class=message_class,
             headers=[{"name": k, "value": v} for k, v in (headers or {}).items()],
+            attachments=list(attachments or []),
+            has_attachments=bool(attachments),
         )
 
     def folder(self, name: str) -> list[_Message]:
@@ -390,6 +486,9 @@ class FakeMicrosoft:
 
     def _mailbox(self, request: httpx.Request, parts: list[str], params: dict[str, str]) -> httpx.Response:
         method = request.method
+        needed = ROLE_SEND if parts[-1:] == ["send"] else ROLE_READ_WRITE
+        if needed not in self.roles:
+            return _error(403, "ErrorAccessDenied")  # RBAC for Applications: the role was not assigned
         if len(parts) == 3 and parts[0] == "mailFolders" and parts[2] == "messages" and method == "GET":
             return self._list(parts[1].lower(), params)
         if parts == ["messages"] and method == "GET":
@@ -402,6 +501,10 @@ class FakeMicrosoft:
                 return httpx.Response(200, json=self._render(found, params))
             if len(parts) == 2 and method == "PATCH":
                 return self._patch(found, json.loads(request.content or b"{}"), params)
+            if len(parts) == 3 and parts[2] == "attachments" and method == "GET":
+                return self._attachments(found, params)
+            if len(parts) == 3 and parts[2] == "createForward" and method == "POST":
+                return self._create_forward(found, json.loads(request.content or b"{}"))
             if len(parts) == 3 and parts[2] == "createReply" and method == "POST":
                 return self._create_reply(found, json.loads(request.content or b"{}"))
             if len(parts) == 3 and parts[2] == "send" and method == "POST":
@@ -485,13 +588,52 @@ class FakeMicrosoft:
         self.messages[draft.id] = draft
         return httpx.Response(201, json=draft.render(None))
 
+    def _attachments(self, message: _Message, params: dict[str, str]) -> httpx.Response:
+        """A message's attachments, as Graph lists them: a `$select` of metadata, never `contentBytes` unless
+        asked for (the server never asks)."""
+        wanted = {name.strip() for name in params.get("$select", "").split(",") if name.strip()}
+        rows = [
+            {k: v for k, v in row.items() if not wanted or k in wanted or k == "@odata.type"}
+            for row in message.attachments[: int(params.get("$top", "50"))]
+        ]
+        return httpx.Response(200, json={"value": rows})
+
+    def _create_forward(self, original: _Message, parameters: dict[str, Any]) -> httpx.Response:
+        """Graph's createForward: a draft with the original's body and attachments, the `comment` above it,
+        and whatever writable properties `message` carries applied at creation."""
+        if self.fail_create_reply:
+            return _error(503, "ServiceUnavailable")
+        raw = parameters.get("message")
+        given: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        if self.strict and set(given) - {"toRecipients"}:
+            return _error(400, "ErrorInvalidRequest")
+        comment = str(parameters.get("comment") or "")
+        draft = _Message(
+            message_id(next(self._ids)),
+            "drafts",
+            f"FW: {original.subject}",
+            FAKE_MAILBOX,
+            f"<div>{comment}</div><hr><div>{original.body}</div>",
+            "html",
+            "2026-11-18T12:00:00Z",
+            to=[],
+            attachments=[dict(a) for a in original.attachments],
+            has_attachments=bool(original.attachments),
+        )
+        self._patch(draft, given, {})
+        self.messages[draft.id] = draft
+        return httpx.Response(201, json=draft.render(None))
+
     def _send(self, draft: _Message) -> httpx.Response:
         if draft.folder != "drafts":
             return _error(400, "ErrorInvalidOperation")
         if self.fail_send:
             return _error(503, "ServiceUnavailable")
         draft.folder = "sentitems"
-        self.sent_mail.append({"id": draft.id, "to": list(draft.to), "subject": draft.subject, "body": draft.body})
+        sent: dict[str, Any] = {"id": draft.id, "to": list(draft.to), "subject": draft.subject, "body": draft.body}
+        if draft.attachments:
+            sent["attachments"] = [a["name"] for a in draft.attachments]
+        self.sent_mail.append(sent)
         return httpx.Response(202)
 
     def _channel(self, parts: list[str], params: dict[str, str]) -> httpx.Response:
@@ -542,6 +684,25 @@ class FakeMicrosoft:
             "attachments": [],
         }
         return httpx.Response(201, json={"id": new_id})
+
+
+def _attachment(
+    identifier: str,
+    name: str,
+    content_type: str,
+    size: int,
+    *,
+    inline: bool = False,
+    odata: str = "#microsoft.graph.fileAttachment",
+) -> dict[str, Any]:
+    return {
+        "@odata.type": odata,
+        "id": identifier,
+        "name": name,
+        "contentType": content_type,
+        "size": size,
+        "isInline": inline,
+    }
 
 
 def _error(status: int, code: str) -> httpx.Response:

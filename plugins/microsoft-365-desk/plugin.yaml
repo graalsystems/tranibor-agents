@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
-# The Microsoft 365 desk plugin: one MCP server that makes an IT desk's intake channels — a shared mailbox
+# The Microsoft 365 desk plugin: one MCP server that makes a desk's intake channels — a shared mailbox
 # and Teams channels through a bot — a Tranibor tracker, so that each request becomes a work item and the
-# platform answers the requester in the original thread; and the procedure to set it up at Microsoft.
+# platform answers the requester in the original thread; for a finance mailbox, it also sorts the mail,
+# forwards it to a named target under a person's approval and refuses what asks to change bank details;
+# and the procedure to set it up at Microsoft.
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365-desk
-  version: 0.1.5
+  version: 0.2.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
-    An IT desk's requests as work items: a Microsoft 365 shared mailbox (Graph application permissions,
-    restricted to that one mailbox) and Teams channels through a bot whose deliveries are verified. The
-    requester is answered in the original thread, once per governed action.
+    A desk's requests as work items: a Microsoft 365 shared mailbox (restricted to that one mailbox by Exchange
+    RBAC for Applications) and Teams channels. The requester is answered in the original thread. A finance
+    mailbox: categories, attachments sorted, a forward under approval, and a fraud rule (a mail that asks to
+    change bank details is never replied to, forwarded nor filed).
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.28.0: the first core with `webhook.forward_authorization` (ADR 0198), which forwards the Bot
   # Connector's `Authorization` header to the server's `tracker_parse_event`. An older core refuses the
@@ -21,6 +24,13 @@ metadata:
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.5: the template `access-requests-m365` says `apiVersion: tranibor/v1`, which the core's template
   # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
+  # 0.2.0: a finance mailbox. `categories` and `forward_targets` on the server's configuration (both optional:
+  # a desk configured before keeps working unchanged); `classify_attachments` (read), `forward` and
+  # `flag_fraud_risk` (writes, each `human_approval: true` with the platform's `action_key`, so a replay sends
+  # nothing twice); the fraud rule, which makes `reply`, `forward` and `classify_attachments` refuse a mail that
+  # asks to change bank details (`fraud_risk`) and takes the start label off its work item. No new permission:
+  # the Exchange RBAC roles stay `Application Mail.ReadWrite` and `Application Mail.Send` (`server/entra/desk.json`
+  # and `python -m tranibor_m365_desk.entra check` pin them). The floor is unchanged.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

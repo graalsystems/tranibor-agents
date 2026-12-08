@@ -1,14 +1,14 @@
 # Microsoft 365 plugin
 
-One MCP server that reads Microsoft 365 through Microsoft Graph **as the person a call is made for**, with
-their delegated permissions only. It is generic: any assistant binds a need to it; it ships no agent.
+One MCP server that reads, and from stage 4 writes, Microsoft 365 through Microsoft Graph **as the person a
+call is made for**, with their delegated permissions only. It is generic: any assistant binds a need to it; it ships no agent.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.1.7, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
-| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | three reads over Graph, and its `fake` for the eval matrix |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.2.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
+| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | three reads and (stage 4) five writes over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.microsoft-365.md`](procedures/connector.mcp.microsoft-365.md) | the Entra application, its consent, the connector's `user_consent` settings |
-| Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage, and the check that an application asks exactly its stage's permissions |
+| Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage (2, 3, 4), and the check that an application asks exactly its stage's permissions |
 
 ```sh
 tranibor plugin validate plugins/microsoft-365
@@ -33,9 +33,9 @@ core's ADR 0226): the server reads the new one first, the former when it is abse
 - The connector's configuration is schema-checked so it cannot widen the consent: `user_consent` only, one
   tenant's endpoints (never `common`), and the stage's scopes only.
 
-## The operations
+## The reads
 
-All three are reads. Every result carries `source: microsoft-graph` and `as_of`, and has an output schema.
+The first three operations are reads. Every result carries `source: microsoft-graph` and `as_of`, and has an output schema.
 
 | Operation | Stage | Graph permission | What it returns |
 |:--|:--|:--|:--|
@@ -57,14 +57,44 @@ never lists its members.
 `not_found`, `rate_limited`, `upstream_error`. `account_not_connected` is the platform's own answer when
 the person has not connected their account: the call never reaches the server.
 
+## The writes (stage 4)
+
+Every write is `access: write` with **`human_approval: true`** (a floor no organisation lowers) and takes the
+platform's **`action_key`** as its idempotency key (`platform_arguments`, filled by the platform, never by
+an agent). The server stores nothing: the key lives in Microsoft 365.
+
+| Operation | Graph permission | What it does | Idempotency |
+|:--|:--|:--|:--|
+| `create_draft(action_key, subject, body, to, cc?, mailbox?)` | `Mail.ReadWrite`, `.Shared` | a plain-text draft, no attachment, in the person's mailbox or the shared or delegated one named by `mailbox`; **sends nothing** | the key is a named extended property of the message, searched before anything is created |
+| `send_draft(action_key, draft_id, mailbox?)` | `Mail.Send`, `.Shared` | sends one whole draft; the result names the subject and recipients | the send's own key is stamped on the draft first; a replay finds the sent message and sends nothing |
+| `create_event(action_key, subject, start, end, attendees?, location?, body?, mailbox?)` | `Calendars.ReadWrite`, `.Shared` | an event of at most 7 days; Graph mails the invitations | the key is Graph's `transactionId` |
+| `update_event(action_key, event_id, subject?, start?+end?, attendees?, location?, body?, mailbox?)` | `Calendars.ReadWrite`, `.Shared` | changes the given fields only | a PATCH of the same values leaves the same event |
+| `save_attachment_to_site(action_key, message_id, attachment_id, site_id, folder_path, file_name?, mailbox?)` | `Sites.Selected` (and the mail read above) | one file attachment (at most 10 MB) into a folder of a site's default library; never replaces | the file's path and size: same size there is `already_saved`, a different file is `conflict` |
+
+**Nobody sends as someone else without an explicit delegation.** A `mailbox` other than the person's own is
+refused with `delegation_required` for `send_draft`, `create_event` and `update_event` (an invitation is a
+mail from the calendar's owner) unless the connector's `delegations` names this person for that mailbox,
+for example `{"camille.martin@example.test": ["desk@example.test"]}`. It is an extra gate on top of Exchange's own
+rights, which still apply (`forbidden` otherwise), and it is empty by default. A draft in a shared or
+delegated mailbox does not need it, since a draft sends nothing. A draft written as another mailbox than the one
+it is sent from is refused too.
+
+**More typed errors**: `delegation_required`, `conflict` (a different file at the path, a version conflict)
+and `invalid_arguments` for a missing or malformed `action_key`. Nothing is written on the fake or on Graph
+before the arguments, the delegation and the key are checked.
+
+**Sites.Selected** reaches no site by itself: a SharePoint administrator grants the application each site it may
+write to; until then the answer is `forbidden`.
+
 ## Stages
 
 | Stage | Delegated permissions | Operations that answer |
 |:--|:--|:--|
 | 2 | `Calendars.Read`, `offline_access` | `list_events_with` (the others answer `forbidden`) |
 | 3 | stage 2, `Mail.Read`, `Chat.Read` | all three |
+| 4 | stage 3, `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`, `Mail.Send.Shared`, `Calendars.ReadWrite`, `Calendars.ReadWrite.Shared`, `Sites.Selected` | the three reads and the five writes |
 
-Never an application permission. `python -m tranibor_microsoft_365.entra --stage <2|3> app.json` checks the
+Never an application permission. `python -m tranibor_microsoft_365.entra --stage <2|3|4> app.json` checks the
 application as Entra holds it (`az ad app show`) against its stage: exactly these permissions, single
 tenant, the platform's callback as its only redirect URI, no implicit grant, no public client.
 
@@ -73,7 +103,11 @@ tenant, the platform's callback as its only redirect URI, no implicit grant, no 
 `M365_FAKE=1` serves a seeded tenant (`example.test`) from memory, seeded relative to the hour it starts:
 Camille's calendar, mail and chats, with Alex (two one-to-one meetings, a meeting of three, a thread, a
 one-to-one and a group chat) and Sam (a one-to-one, a mail that names Alex but that Alex never received, a
-chat without Alex). Any token reads Camille's data; `fake-expired` is refused (401), `fake-calendar-only`
+chat without Alex), and, for the writes, the shared mailbox `desk@example.test`, the delegated one of
+`jordan.leroy@example.test` (Exchange rights Camille has), a mail with one invoice attachment, and one
+granted SharePoint site. `fake-stage-3` is refused every write. The stories in
+[`server/evals/stage-4-writes.yaml`](server/evals/stage-4-writes.yaml) are played on it by `tests/test_evals.py`.
+Any token reads Camille's data; `fake-expired` is refused (401), `fake-calendar-only`
 is a stage-2 tenant (mail and chats answer `forbidden`). The server still refuses a call without a
 person's token on the fake.
 

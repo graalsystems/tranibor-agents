@@ -1,10 +1,10 @@
 ---
 id: connector.mcp.microsoft-365
-title: Connect Microsoft 365, read as each person
+title: Connect Microsoft 365, as each person
 applies_to: {connector: mcp/microsoft-365}
 audience: org_admin
-version: 2
-reviewed: 2026-11-26
+version: 3
+reviewed: 2026-12-05
 vendor_docs:
   - {title: "Register an application in Microsoft Entra ID", url: "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app"}
   - {title: "Add and manage application credentials", url: "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials"}
@@ -13,11 +13,13 @@ vendor_docs:
   - {title: "OAuth 2.0 authorization code flow", url: "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"}
   - {title: "az ad app", url: "https://learn.microsoft.com/en-us/cli/azure/ad/app#az-ad-app-show"}
   - {title: "user: revokeSignInSessions", url: "https://learn.microsoft.com/en-us/graph/api/user-revokesigninsessions"}
+  - {title: "Controlling app access on specific SharePoint site collections (Sites.Selected)", url: "https://learn.microsoft.com/en-us/graph/permissions-selected-overview"}
 egress: ["graph.microsoft.com", "login.microsoftonline.com"]
 values: ["api_url", "public_url", "org"]
 fields:
   identity_modes: "[user_consent]: each person connects their own account; the server has no identity of its own"
   user_consent: "the tenant's authorize and token endpoints, the application's client id, the client secret's reference, the scopes of the stage"
+  delegations: "optional, stage 4: for a person, the shared or delegated mailboxes they may send from and write the calendar of; empty means nobody sends as anyone else"
 ---
 
 ## Before you start
@@ -30,8 +32,10 @@ fields:
 - A platform administrator of this Tranibor deployment: the application's client secret is read from the
   deployment's environment (`env:`), which only they write.
 - Decide the stage. **Stage 2** reads the calendar only (`list_events_with`). **Stage 3** adds the mail
-  and Teams chats a person shares with another (`search_mail_with`, `search_chats_with`). Start with stage
-  2; moving to stage 3 is a new consent, by the tenant and then by each person.
+  and Teams chats a person shares with another (`search_mail_with`, `search_chats_with`). **Stage 4** adds
+  the writes (`create_draft`, `send_draft`, `create_event`, `update_event`, `save_attachment_to_site`), each
+  of which waits for a person's approval in Tranibor. Start with stage 2; moving up a stage is a new
+  consent, by the tenant and then by each person.
 - This procedure is written from Microsoft's documentation and the plugin's fake tenant; it has not yet
   been run end to end against a live tenant.
 
@@ -48,7 +52,9 @@ fields:
    profile; the platform asks Graph for the scopes below only.
 4. **Add the stage's delegated permissions.** API permissions, **Add a permission**, Microsoft Graph,
    **Delegated permissions**: `offline_access` and `Calendars.Read` (stage 2); add `Mail.Read` and
-   `Chat.Read` for stage 3. Never an application permission: the server reads only as a person.
+   `Chat.Read` for stage 3; add for stage 4 `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`,
+   `Mail.Send.Shared`, `Calendars.ReadWrite`, `Calendars.ReadWrite.Shared` and `Sites.Selected`. Never an
+   application permission, never a `.All`: the server acts only as a person.
 5. **Grant admin consent** for the tenant (**Grant admin consent for <tenant>**), so that each person is
    not asked to consent on their own. Every permission shows *Granted*.
 6. **A client secret.** Certificates & secrets, **New client secret**, an expiry your policy allows (note
@@ -59,9 +65,9 @@ fields:
 8. **Check it automatically.** With the Azure CLI, export the application as Entra holds it and run the
    plugin's check for your stage, from the plugin's `server/` directory:
    `az ad app show --id <client id> > app.json`, then
-   `uv run python -m tranibor_microsoft_365.entra --stage 2 app.json`. It prints `ok`, or each permission,
-   redirect URI or setting that breaks the stage's rules. The plugin's `server/entra/stage-2.json` and
-   `stage-3.json` are the reference applications.
+   `uv run python -m tranibor_microsoft_365.entra --stage 2 app.json` (`--stage 3`, `--stage 4`). It prints `ok`, or each permission,
+   redirect URI or setting that breaks the stage's rules. The plugin's `server/entra/stage-2.json`,
+   `stage-3.json` and `stage-4.json` are the reference applications.
 
 ## Permissions
 
@@ -70,8 +76,21 @@ fields:
   refused before anything reaches Graph.
 - Stage 2: `Calendars.Read` (their calendar) and `offline_access` (a refresh token, sealed in the person's
   own space in Tranibor). Stage 3 adds `Mail.Read` (their mailbox) and `Chat.Read` (their Teams chats).
-- Nothing is written to Microsoft 365. The server stores nothing; it returns at most 20 items, 300-character
-  snippets, never a full body nor an attachment, and only mail and chats the other person takes part in.
+- Stages 2 and 3 write nothing to Microsoft 365. The server stores nothing; it returns at most 20 items,
+  300-character snippets, never a full body nor an attachment, and only mail and chats the other person
+  takes part in.
+- Stage 4 adds `Mail.ReadWrite` (drafts in their mailbox), `Mail.Send` (sending a draft), `Calendars.ReadWrite`
+  (events), their `.Shared` twins for a shared or delegated mailbox or calendar, and `Sites.Selected`
+  (SharePoint). Every write is declared `human_approval: true`: a person approves it in Tranibor before it
+  reaches the server, and an organisation can raise that floor, never lower it. Microsoft 365's own rights
+  (full access, send as) still decide which other mailboxes a person reaches.
+- **Sites.Selected reaches nothing by itself.** A SharePoint administrator grants the application each site it
+  may write to (Graph `POST /sites/{site-id}/permissions`, role `write`); until then `save_attachment_to_site`
+  answers `forbidden`. Attachments are saved only on such a site, never over an existing file.
+- **Nobody sends as someone else without an explicit delegation.** `send_draft` and the calendar writes on
+  another person's mailbox are refused with `delegation_required`, before anything can be sent, unless the
+  connector's `delegations` names this person for that mailbox. Drafts in a shared or delegated mailbox do
+  not need it (a draft sends nothing).
 - The client secret stays with the platform, which redeems each person's code and refreshes their token;
   the server never receives it.
 
@@ -93,13 +112,16 @@ fields:
      client_id: <client id>
      client_secret_ref: env:CONNECTOR_MICROSOFT_365_CLIENT_SECRET
      scopes: [offline_access, Calendars.Read]          # stage 3: add Mail.Read and Chat.Read
+   # stage 4 only, and only to let someone act as a shared or delegated mailbox (none by default):
+   # delegations: {"camille.martin@example.test": ["desk@example.test"]}
    ```
 
    The server's schema refuses another mode, a multi-tenant endpoint (`common`, `organizations`) and any
    other scope. Microsoft offers no revocation endpoint for these tokens: leave none.
 3. **Bind it.** An assistant that needs Microsoft 365 binds its need to this connector with the
-   `user_consent` identity (the installation's bindings). Its tools are `<need>__list_events_with`, and at
-   stage 3 `<need>__search_mail_with` and `<need>__search_chats_with`.
+   `user_consent` identity (the installation's bindings). Its tools are `<need>__list_events_with`, at
+   stage 3 `<need>__search_mail_with` and `<need>__search_chats_with`, and at stage 4 `<need>__create_draft`,
+   `<need>__send_draft`, `<need>__create_event`, `<need>__update_event` and `<need>__save_attachment_to_site`.
 4. **Each person connects their account** once, at `{{public_url}}/me/connected-accounts`: **Connect**
    next to `microsoft-365`, then Microsoft's sign-in. Until they do, a tool answers
    `account_not_connected` with that page's address, and the assistant goes on without the source.
@@ -112,7 +134,11 @@ fields:
 2. Ask for your one-to-one meetings with a colleague: `one_to_one_only` leaves out a meeting of three.
 3. Stage 3: ask for your recent mail with that colleague. Only threads they sent or received come back,
    each with a snippet, never a body nor an attachment.
-4. Disconnect your account at `{{public_url}}/me/connected-accounts`: the next call answers
+4. Stage 4: ask for a draft of a short mail to a colleague: it appears in your Drafts, and nothing is sent.
+   Ask to send it: Tranibor shows the approval; once you approve, the mail leaves, and asking again does not
+   send a second one. Ask for the same from a shared mailbox you reach: the draft is made, the send is
+   refused with `delegation_required` until `delegations` names you for it.
+5. Disconnect your account at `{{public_url}}/me/connected-accounts`: the next call answers
    `account_not_connected` and nothing reaches Microsoft.
 
 ## When it fails
@@ -128,6 +154,10 @@ fields:
 - **AADSTS50011** at sign-in: the redirect URI is not exactly
   `{{api_url}}/api/v1/me/connected-accounts/callback`.
 - **AADSTS65001** at sign-in: admin consent was not granted, or a scope asked is not on the application.
+- **`delegation_required`**: the write is on another person's mailbox or calendar and the connector's
+  `delegations` does not name this person for it. Add it only with that person's explicit agreement.
+- **`conflict`**: a different file already sits at the target path of `save_attachment_to_site`; nothing was
+  replaced. Choose another `file_name` or folder.
 - **`rate_limited`**: Microsoft throttled the calls; the message says when to retry.
 - **To cut every access of a person at once**, beyond disconnecting their account: revoke their sessions in
   Entra (`revokeSignInSessions`), which invalidates the refresh token Tranibor holds.

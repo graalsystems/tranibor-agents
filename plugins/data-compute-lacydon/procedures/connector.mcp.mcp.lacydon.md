@@ -4,7 +4,7 @@ title: Connect Lacydon, the graal Data Platform, as the compute connector
 applies_to: {connector: mcp/mcp, preset: lacydon}
 audience: org_admin
 version: 1
-reviewed: 2026-12-05
+reviewed: 2026-12-08
 vendor_docs:
   - {title: "RFC 6749 §4.4: Client Credentials Grant", url: "https://www.rfc-editor.org/rfc/rfc6749#section-4.4"}
   - {title: "MCP specification: transports (Streamable HTTP)", url: "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"}
@@ -92,6 +92,19 @@ human approval of a Lacydon workflow), the other write tools, or any tool that d
   about 250 over the longest wait (7 h 50 min). Size `max_requests_per_hour` for it, and for the agents' own
   calls. Tranibor can also cap the tool calls of a run (the policy's `budgets.tool_calls_per_run`, unset by
   default): the wait job is one run, so a cap below 300 would end it.
+- **Prices and the cost cap.** `list_instance_types` gives each type `price_per_minute` (one minute of one
+  instance, excluding VAT, in `price_currency`, EUR on a hosted tenant): the very figure the agent policy's cost
+  cap (`compute_limits`) estimates with, read from the price grid (`/prices`, product type `INSTANCE`, monthly
+  price / 43,200). The submit agent sizes its worst case with it. A type with no price in the grid answers
+  `price_per_minute: null`: under a cost cap a run on it is refused (`AGENT_RUN_COST_UNKNOWN`), so post a price
+  for every type the agent may use. A Lacydon older than graalsystems/lacydon#1042 gives no price at all: the
+  agent then needs a price in the request, or stops and asks.
+- **A refusal names its rule.** A write the agent policy refuses answers an `AGENT_*` code and a reason
+  (`AGENT_JOB_TYPE_NOT_ALLOWED`, `AGENT_INSTANCE_TYPE_NOT_ALLOWED`, `AGENT_RUN_COST_EXCEEDED`, ...). A Tranibor
+  core from 0.30.11 carries both into the action's error (graalsystems/tranibor#2826), so the agent reads them
+  and does not repeat the same call; an older core says only that the server answered with an error.
+- `list_runtimes` lists custom runtime images: it is empty on a tenant that has none, which is normal, since a
+  `bash` or `python` job needs none.
 - The Application's token lasts what the realm says (5 minutes by default): Tranibor fetches a new one when the
   server answers 401.
 
@@ -153,6 +166,6 @@ Run end to end (connector, broker, MCP server, k3d run, wait step); what a first
 ### What is not confirmed
 
 Run locally against a live Lacydon and Keycloak (see above); not run against a hosted one. The answers the plugin
-reads (a run's `status`, `created` and `updated`; the `pending_approval` result; the instance types' fields and
-whether they carry a price) are Lacydon's documented and tested shapes, played here only against a scripted fake.
+reads (a run's `status`, `created` and `updated`; the `pending_approval` result; the instance types' fields, their
+`price_per_minute` included) are Lacydon's documented and tested shapes, played here only against a scripted fake.
 A run's cost is not an MCP answer today, so the report states the run's duration, not its money.

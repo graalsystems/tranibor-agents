@@ -1,0 +1,421 @@
+# SPDX-License-Identifier: Apache-2.0
+# The month-end close (use case DA13). One work item per month:
+#
+#   request -> start (job) -> wait (job) -> read (job) --exceptions?--> fan-out (one child per exception)
+#                                                  \--none----------------------------------------> settled
+#   settled -> close (a person, attested)            wait failed/cancelled -> a person: run again or drop
+#
+# The data platform only COMPUTES. Nothing is approved on it: the decision on each exception is the child's
+# (`reconciliation-exception`), the decision on the close is `t-close`, both here, once. So:
+# - `start` calls `run_job` once on the reconciliation job the data team owns. A platform that HOLDS the run for its
+#   own approval has run nothing, and this workflow does not ask anyone to approve it there (that would be a second
+#   decision): the item goes to a person, who fixes the platform's policy for that job.
+# - `wait` is the `compute-offload` template's wait, verbatim (a job step, no model, polls `get_run`).
+# - `read` is deterministic: it reads the exceptions file of the run through the connector, keeps what is at or
+#   above the materiality threshold (an input of this work item, recorded with it) and COUNTS what is below, which
+#   gets no task. It fails, rather than drop an exception silently, when the file is cut, unreadable, in several
+#   currencies or has a repeated id. More than 100 retained: the largest 100 are opened, the rest is named in
+#   `exceptions.left_out` and the closing person must deal with them.
+# - the fan-out waits for EVERY child (ADR 0057). A child that ends in `answered` counts; `min_succeeded` is a
+#   constant, so it can only say "at least one": the child has no way to be dropped, and the closing person sees the
+#   states in `documents.children`.
+#
+# Each script is the `python3 -c` argv below (standard library only, under the contract's 4096 characters per
+# item); tests/test_job_scripts.py plays that very text against a fake of the platform.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: month-end-close
+  version: 1
+  description: The reconciliation of a month on the data platform, a task per exception above the materiality threshold, and the close accepted by a person once every exception is answered.
+  catalogue:
+    title: Month-end close
+    summary: A job on the data platform reconciles the month; each exception above the threshold becomes a task for its owner, with a reminder and an escalation; a person accepts the close when all are answered.
+    tags: [finance, close]
+  inputs:
+    type: object
+    required: [period, reconciliation_job_id, materiality_threshold]
+    properties:
+      period: { type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$", title: Period (YYYY-MM), description: The month to close; passed to the platform's job as `period=<value>` }
+      reconciliation_job_id: { type: string, minLength: 1, title: Reconciliation job on the data platform, description: "The job (Spark) that reconciles invoices, ledger entries and bank lines and writes the exceptions file; owned by the data team, never created here" }
+      materiality_threshold: { type: number, exclusiveMinimum: 0, title: Materiality threshold, description: "An exception whose absolute amount is at least this (in the exceptions file's currency) gets a task; below it only counts in the report" }
+      exceptions_file: { type: string, default: exceptions.csv, title: Exceptions file, description: "The run's output file: columns exception_id, class, counterparty, reference, amount, currency, age_days, owner (optional)" }
+      closing_note: { type: string, title: The close, description: "Filled by the person who accepts the close" }
+      decision_note: { type: string, title: Why, description: "Filled by the person who decides after a run that failed" }
+initial: queue
+actors:
+  starter:
+    type: job
+    role: start
+    max_minutes: 5
+    command:
+      - python3
+      - -c
+      - |
+        import json, os, sys, urllib.error, urllib.request
+
+        # argv: connector
+        env = os.environ
+        ws = env["TRANIBOR_WORKSPACE"]
+
+
+        def stop(code, why):
+            print("start: " + why, file=sys.stderr)
+            sys.exit(code)
+
+
+        fields = json.load(open(ws + "/.tranibor/fields.json"))
+        job, period = fields.get("reconciliation_job_id"), fields.get("period")
+        if not job or not period:
+            stop(2, "no reconciliation_job_id or period in the fields: nothing to start")
+        url = "%s/runs/%s/tools/%s__run_job" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], sys.argv[1])
+        head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        tag = "tranibor-close-" + str(period)
+        body = json.dumps({"job_id": job, "parameters": ["period=" + str(period)], "name": tag, "external_ref": tag}).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=120) as r:
+                reply = json.load(r)
+        except urllib.error.HTTPError as e:
+            stop(4, "run_job refused (HTTP %d): the tool is not open to this run, or the token is wrong" % e.code)
+        except (OSError, ValueError):
+            stop(4, "run_job unreachable: the run may exist, look on the platform before starting again")
+        res = reply.get("result") or {}
+        try:
+            data = res.get("structuredContent")
+            if data is None:
+                data = json.loads(res["content"][0]["text"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            data = {}
+        if res.get("isError") or int(reply.get("status_code", 200)) >= 400:
+            stop(4, "run_job answered an error: %s" % str(data)[:300])
+        if data.get("pending_approval") or data.get("status") == "pending_approval":
+            stop(5, "the platform HOLDS this run for its own approval (%s): nothing ran, and it is not approved there" % data.get("approval_id"))
+        run = data.get("run") or {}
+        run_id = run.get("id") or data.get("run_id")
+        if not run_id:
+            stop(5, "run_job gave no run id: no run is claimed")
+        ref = {"job_id": job, "run_id": str(run_id), "period": str(period), "submitted_at": run.get("created")}
+        os.makedirs(ws + "/.tranibor", exist_ok=True)
+        with open(ws + "/.tranibor/job.json", "w") as out:
+            json.dump({"summary": "reconciliation of %s started: run %s of job %s" % (period, run_id, job), "facts": {"job_id": job, "run_id": str(run_id)}, "outputs": {"compute_run": ref}}, out)
+      - compute
+    # `run_job` once, with the run's token: no secret in the sandbox, metered and recorded like an agent's call.
+    tools: [{ connector: compute, tools: [run_job] }]
+  waiter:
+    type: job
+    role: wait
+    max_minutes: 480
+    command:
+      - python3
+      - -c
+      - |
+        import glob, json, os, sys, time, urllib.error, urllib.request
+        from datetime import datetime
+
+        # argv: deadline_s first_interval_s max_interval_s connector
+        limit, step, cap = (float(a) for a in sys.argv[1:4])
+        tool = sys.argv[4] + "__get_run"
+        env = os.environ
+        ws = env["TRANIBOR_WORKSPACE"]
+        url = "%s/runs/%s/tools/%s" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], tool)
+        head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        # The platform's terminal success is `complete` (a run it ends well is never `succeeded`); `succeeded` is kept
+        # for any platform that says it so. Played against a real platform on 2026-12-05: without `complete` the step
+        # polls a finished run until its deadline.
+        DONE = {"complete": "succeeded", "completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "error": "failed", "skipped": "cancelled", "cancelled": "cancelled", "killed": "cancelled"}
+
+
+        def stop(code, why):
+            print("wait: " + why, file=sys.stderr)
+            sys.exit(code)
+
+
+        def seconds(a, b):
+            try:
+                f = lambda t: datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+                return round((f(b) - f(a)).total_seconds(), 1)
+            except (TypeError, ValueError):
+                return None
+
+
+        found = sorted(glob.glob(ws + "/.tranibor/inputs/compute_run*"))
+        if not found:
+            stop(2, "no compute_run input: the submit step did not leave one")
+        ref = json.load(open(found[0]))
+        ref = json.loads(ref) if isinstance(ref, str) else ref
+        job_id, run_id = ref.get("job_id"), ref.get("run_id")
+        if not job_id or not run_id:
+            stop(2, "compute_run has no job_id/run_id: nothing was submitted")
+        body = json.dumps({"job_id": job_id, "run_id": run_id}).encode()
+        t0, polls, bad = time.monotonic(), 0, 0
+        while True:
+            polls += 1
+            run = None
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=60) as r:
+                    reply = json.load(r)
+                res = reply.get("result") or {}
+                data = res.get("structuredContent")
+                if data is None:
+                    data = json.loads(res["content"][0]["text"])
+                if res.get("isError") or int(reply.get("status_code", 200)) >= 400:
+                    raise ValueError("the tool answered an error")
+                run = data["run"]
+                status = str(run["status"]).lower()
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 401, 403, 404, 409):
+                    stop(4, "get_run refused by the platform (HTTP %d): the tool is not open to this run" % e.code)
+                run = None
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                run = None
+            bad = 0 if run is not None else bad + 1
+            if bad >= 8:
+                stop(4, "get_run failed %d times in a row" % bad)
+            if run is not None and status in DONE:
+                break
+            waited = time.monotonic() - t0
+            if waited + step > limit:
+                stop(3, "run %s still %s after %d s: re-running this step only polls again" % (run_id, status if run else "unreachable", waited))
+            time.sleep(step)
+            step = min(step * 2, cap)
+        final = DONE[status]
+        facts = {"run_status": final, "platform_status": status, "polls": polls, "wait_s": round(time.monotonic() - t0, 1), "job_id": job_id, "run_id": run_id}
+        took = seconds(run.get("created"), run.get("updated"))
+        if took is not None and took >= 0:
+            facts["duration_s"] = took
+        os.makedirs(ws + "/.tranibor", exist_ok=True)
+        with open(ws + "/.tranibor/job.json", "w") as out:
+            json.dump({"summary": "run %s %s (%s)" % (run_id, final, status), "facts": facts, "outputs": {"run_status": final}}, out)
+      - "28200"
+      - "5"
+      - "120"
+      - compute
+    tools: [{ connector: compute, tools: [get_run] }]
+  reader:
+    type: job
+    role: read
+    max_minutes: 10
+    command:
+      - python3
+      - -c
+      - |
+        import csv, glob, io, json, os, sys, urllib.error, urllib.request
+        from decimal import Decimal, InvalidOperation
+        env = os.environ
+        ws = env["TRANIBOR_WORKSPACE"]
+        MAX, CAP = 1048576, 100
+        COLS = ["exception_id", "class", "counterparty", "reference", "amount", "currency", "age_days"]
+        def stop(code, why):
+            print("read: " + why, file=sys.stderr)
+            sys.exit(code)
+        fields = json.load(open(ws + "/.tranibor/fields.json"))
+        try:
+            limit = Decimal(str(fields["materiality_threshold"]))
+        except (KeyError, InvalidOperation):
+            limit = Decimal(0)
+        if limit <= 0:
+            stop(2, "materiality_threshold missing or not positive")
+        name = fields.get("exceptions_file") or "exceptions.csv"
+        found = sorted(glob.glob(ws + "/.tranibor/inputs/compute_run*"))
+        ref = json.load(open(found[0])) if found else {}
+        ref = json.loads(ref) if isinstance(ref, str) else ref
+        if not ref.get("job_id") or not ref.get("run_id"):
+            stop(2, "no compute_run with a job_id and a run_id")
+        url = "%s/runs/%s/tools/%s__read_run_file" % (env["TRANIBOR_API_URL"].rstrip("/"), env["TRANIBOR_RUN_ID"], sys.argv[1])
+        head = {"Authorization": "Bearer " + env["TRANIBOR_RUN_TOKEN"], "Content-Type": "application/json"}
+        body = json.dumps({"job_id": ref["job_id"], "run_id": ref["run_id"], "filename": name, "max_bytes": MAX}).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=120) as r:
+                reply = json.load(r)
+            res = reply.get("result") or {}
+            data = res.get("structuredContent")
+            if data is None:
+                data = json.loads(res["content"][0]["text"])
+        except urllib.error.HTTPError as e:
+            stop(4, "read_run_file refused (HTTP %d)" % e.code)
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            stop(4, "read_run_file unreachable or unreadable")
+        if res.get("isError") or int(reply.get("status_code", 200)) >= 400:
+            stop(4, "read_run_file error: %s" % str(data)[:200])
+        if data.get("truncated") or data.get("encoding") != "utf-8":
+            stop(6, "%s is cut at %d bytes or not text" % (name, MAX))
+        reader = csv.DictReader(io.StringIO(data.get("content") or ""))
+        if [c for c in COLS if c not in (reader.fieldnames or [])]:
+            stop(6, "%s lacks columns of %s" % (name, COLS))
+        rows, seen, kept, low, cur = list(reader), set(), [], [Decimal(0), 0], set()
+        for row in rows:
+            try:
+                amount, age = Decimal(row["amount"].strip()), int(row["age_days"])
+            except (InvalidOperation, ValueError):
+                stop(6, "unreadable amount or age on exception %s" % row["exception_id"])
+            eid, money = row["exception_id"].strip(), row["currency"].strip()
+            if not eid or eid in seen:
+                stop(6, "empty or repeated exception_id %r" % eid)
+            seen.add(eid)
+            cur.add(money)
+            if abs(amount) < limit:
+                low[0], low[1] = low[0] + abs(amount), low[1] + 1
+                continue
+            kept.append({"exception_id": eid, "class": row["class"].strip(), "counterparty": row["counterparty"].strip(), "reference": row["reference"].strip(), "amount": str(amount), "currency": money, "age_days": age, "owner": (row.get("owner") or "").strip()})
+        if len(cur) > 1:
+            stop(6, "several currencies %s: no rate is guessed" % sorted(cur))
+        kept.sort(key=lambda e: (-abs(Decimal(e["amount"])), e["exception_id"]))
+        items, left = kept[:CAP], kept[CAP:]
+        for rank, e in enumerate(items, 1):
+            e["rank"] = rank
+        facts = {"exceptions_total": len(rows), "exceptions_retained": len(items), "exceptions_below_threshold": low[1], "below_threshold_abs_amount": float(low[0]), "exceptions_left_out": len(left), "threshold": float(limit), "currency": "".join(cur)}
+        doc = {"items": items, "left_out": [e["exception_id"] for e in left], "below_threshold": {"count": low[1], "abs_amount": str(low[0])}, "threshold": str(limit)}
+        os.makedirs(ws + "/.tranibor", exist_ok=True)
+        with open(ws + "/.tranibor/job.json", "w") as out:
+            json.dump({"summary": "%d exceptions, %d at or above %s, %d below, %d left out" % (len(rows), len(items), limit, low[1], len(left)), "facts": facts, "outputs": {"exceptions": doc, "has_exceptions": "yes" if items else "no"}}, out)
+      - compute
+    tools: [{ connector: compute, tools: [read_run_file] }]
+  platform: { type: system }
+  close_manager: { type: human, group: close-managers, sla_hours: 24 }
+states:
+  queue: { display: Requested, kind: wait }
+  started: { display: Reconciliation running }
+  waited: { display: Reconciliation finished }
+  run_failed: { display: Reconciliation did not succeed, kind: wait }
+  exceptions_read: { display: Exceptions read }
+  settled: { display: Every exception answered, kind: wait }
+  needs_human: { display: Needs a human, kind: wait }
+  closed: { display: Month closed, terminal: true }
+  abandoned: { display: Dropped, terminal: true, outcome: cancelled }
+transitions:
+  # Never retried: a second `run_job` would start a second reconciliation. A held run (exit 5) lands here too.
+  - id: t-start
+    from: queue
+    to: started
+    by: starter
+    outputs: [compute_run]
+    output_types: { compute_run: json }
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            compute_run:
+              type: object
+              required: [job_id, run_id, period]
+              properties:
+                job_id: { type: string, minLength: 1 }
+                run_id: { type: string, minLength: 1 }
+                period: { type: string, minLength: 1 }
+    on_fail: { to: needs_human, max_attempts: 1, escalate_to: needs_human }
+
+  - id: t-wait
+    from: started
+    to: waited
+    by: waiter
+    inputs: [compute_run]
+    outputs: [run_status]
+    gates:
+      - outputs_present
+      - name: evidence_facts
+        params: { keys: [polls, wait_s], measured_only: true }
+    # A re-run only polls again: the retry is free.
+    on_fail: { to: started, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-read
+    from: waited
+    to: exceptions_read
+    by: reader
+    when: { run_status: succeeded }
+    inputs: [compute_run]
+    outputs: [exceptions, has_exceptions]
+    output_types: { exceptions: json }
+    gates:
+      - outputs_present
+      - name: evidence_facts
+        params: { keys: [exceptions_total, exceptions_retained, exceptions_below_threshold, exceptions_left_out], measured_only: true }
+    # Reading again is free and gives the same answer; a file that cannot be read safely goes to a person.
+    on_fail: { to: waited, max_attempts: 1, escalate_to: needs_human }
+
+  # A failed or cancelled run is a result: a person decides whether a new run is worth it.
+  - id: t-run-failed
+    from: waited
+    to: run_failed
+    by: platform
+
+  - id: t-rerun
+    from: run_failed
+    to: queue
+    by: close_manager
+    task:
+      title: The reconciliation did not succeed - run it again, or drop the close
+      instructions: >-
+        The data platform's run ended without succeeding (the step's facts say which status, and for how long it ran).
+        Read the run's log on the platform, fix the cause there (the job, its data), then confirm. A new run is
+        started: nothing of the failed one is reused. Reject to drop this month's work item.
+      form:
+        type: object
+        required: [decision_note]
+        properties:
+          decision_note: { type: string, title: What was fixed before the next run }
+      attest: I read why the run failed and fixed what the platform needed
+    on_reject: abandoned
+
+  # One child per exception retained above the threshold. The join waits for all of them.
+  - id: t-fan-out
+    from: exceptions_read
+    to: settled
+    by: platform
+    when: { has_exceptions: "yes" }
+    spawn:
+      workflow: reconciliation-exception
+      for_each: outputs.exceptions.items
+      title: "{{ item.class }} {{ item.reference }} {{ item.counterparty }} {{ item.amount }} {{ item.currency }} ({{ parent.key }})"
+      fields:
+        exception_id: "{{ item.exception_id }}"
+        exception_class: "{{ item.class }}"
+        counterparty: "{{ item.counterparty }}"
+        reference: "{{ item.reference }}"
+        amount: "{{ item.amount }}"
+        currency: "{{ item.currency }}"
+        age_days: "{{ item.age_days }}"
+        owner: "{{ item.owner }}"
+        period: "{{ fields.period }}"
+      max_children: 100
+      succeeded: [answered]
+      min_succeeded: 1
+    on_fail: { to: exceptions_read, max_attempts: 1, escalate_to: needs_human }
+
+  # Nothing above the threshold: no task, the person still accepts the close.
+  - id: t-no-exceptions
+    from: exceptions_read
+    to: settled
+    by: platform
+
+  - id: t-close
+    from: settled
+    to: closed
+    by: close_manager
+    task:
+      title: Accept the close of the month
+      instructions: >-
+        This is the only decision on the close. Open the tab "Exceptions": the exceptions above the threshold, the
+        count and the total of those below it (no task was opened for them), and `left_out`, the exceptions above the
+        threshold that did not fit under the cap of 100 (name each one in your note, or write that the list is
+        empty). The children of this work item are the exceptions: accept only if each one is `answered`, and say
+        what you did about any that is not, and about each `to_regularise` (the corrective entry is made in the
+        accounting system, outside this platform) and `contested`.
+      form:
+        type: object
+        required: [closing_note]
+        properties:
+          closing_note: { type: string, minLength: 1, title: The close, description: "Exceptions left out, regularisations pending, contested items, and why you accept the close" }
+      attest: I read the answer to every exception above the threshold, the exceptions left out and the count below it, and I accept the close of this month.
+    # No `on_reject`: a close that is not accepted stays open here, in `settled`.
+
+  - id: t-relaunch
+    from: needs_human
+    to: queue
+    by: close_manager
+    on_reject: abandoned
+artifacts:
+  exceptions: { show: tab, title: Exceptions }
+defaults:
+  needs_human:
+    on_answer: resume
+    on_abandon: abandoned

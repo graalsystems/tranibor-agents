@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `time-billing` plugin (ADR 0224, back-office plan lot C0): the `time-billing/time-billing@1` profile, version 0 of the contract any
+# time and billing server must serve. It brings no server, agent or template yet: a provider plugin brings a server that
+# `implements: [time-billing/time-billing@1]`, and the agents that use the profile come with the workflows that need them.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: time-billing
+  version: 0.1.1
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of a time and billing system: people, projects, orders and what remains on them, monthly activity reports, deliveries, invoices, absences and expense lines, with governed draft-invoice and expense-decision writes. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.1.1: the README names the first provider, `boondmanager` (#99); a published version is immutable.
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/time-billing.yaml]

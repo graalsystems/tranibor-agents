@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from tranibor_microsoft_365.entra import GRAPH_APP_ID, SCOPES, main, problems
+from tranibor_microsoft_365.entra import GRAPH_APP_ID, SCOPES, STAGES, main, problems
 
 ENTRA = Path(__file__).resolve().parents[1] / "entra"
 
@@ -27,7 +27,7 @@ def scopes(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return accesses
 
 
-@pytest.mark.parametrize("stage", [2, 3])
+@pytest.mark.parametrize("stage", [2, 3, 4])
 def test_the_shipped_applications_are_exactly_their_stage(stage: int) -> None:
     assert problems(app(stage), stage) == []
 
@@ -35,6 +35,40 @@ def test_the_shipped_applications_are_exactly_their_stage(stage: int) -> None:
 def test_stage_3_is_too_wide_for_stage_2_and_stage_2_too_narrow_for_3() -> None:
     assert problems(app(3), 2) == ["Chat.Read: not a permission of stage 2", "Mail.Read: not a permission of stage 2"]
     assert problems(app(2), 3) == ["Chat.Read: missing for stage 3", "Mail.Read: missing for stage 3"]
+
+
+WRITE_SCOPES = {
+    "Mail.ReadWrite",
+    "Mail.ReadWrite.Shared",
+    "Mail.Send",
+    "Mail.Send.Shared",
+    "Calendars.ReadWrite",
+    "Calendars.ReadWrite.Shared",
+    "Sites.Selected",
+}
+
+
+def test_stage_4_is_stage_3_and_exactly_the_writes() -> None:
+    """The list the application is created from: nothing but the reads of stage 3 and the seven write
+    permissions, delegated, never a `.All`, never an application permission."""
+    assert STAGES[4] == STAGES[3] | WRITE_SCOPES
+    named = {name for name, scope_id in SCOPES.items() if scope_id in {a["id"] for a in scopes(app(4))}}
+    assert named == STAGES[4]
+    assert {a["type"] for a in scopes(app(4))} == {"Scope"}
+    assert not [name for name in STAGES[4] if name.endswith(".All")]
+    assert len(scopes(app(4))) == len(STAGES[4]) == 11
+
+
+def test_stage_4_is_too_wide_for_stage_3_and_stage_3_too_narrow_for_4() -> None:
+    wide = problems(app(4), 3)
+    assert wide == [f"{name}: not a permission of stage 3" for name in sorted(WRITE_SCOPES)]
+    assert problems(app(3), 4) == [f"{name}: missing for stage 4" for name in sorted(WRITE_SCOPES)]
+
+
+def test_a_broad_write_permission_is_refused_at_stage_4() -> None:
+    manifest = app(4)
+    scopes(manifest).append({"id": "863451e7-0667-486c-a5d6-d135439485f0", "type": "Scope"})  # Files.ReadWrite.All
+    assert problems(manifest, 4) == ["863451e7-0667-486c-a5d6-d135439485f0: not a permission of stage 4"]
 
 
 def test_an_application_permission_is_refused() -> None:
@@ -81,7 +115,7 @@ def test_the_application_s_other_rules(change: Any, says: str) -> None:
 
 
 def test_the_shipped_files_name_graph_s_delegated_ids() -> None:
-    for stage in (2, 3):
+    for stage in (2, 3, 4):
         (resource,) = app(stage)["requiredResourceAccess"]
         assert resource["resourceAppId"] == GRAPH_APP_ID
         assert {a["id"] for a in resource["resourceAccess"]} <= set(SCOPES.values())
@@ -92,3 +126,7 @@ def test_the_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert capsys.readouterr().out == "ok\n"
     assert main(["--stage", "2", str(ENTRA / "stage-3.json")]) == 1
     assert "Mail.Read: not a permission of stage 2" in capsys.readouterr().out
+    assert main(["--stage", "4", str(ENTRA / "stage-4.json")]) == 0
+    assert capsys.readouterr().out == "ok\n"
+    assert main(["--stage", "3", str(ENTRA / "stage-4.json")]) == 1
+    assert "Sites.Selected: not a permission of stage 3" in capsys.readouterr().out

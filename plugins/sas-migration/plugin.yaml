@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `sas-migration` plugin (use case DA11): a client's SAS estate is converted to Python/PySpark program by
+# program, each conversion proven equal to the original by the data platform's own comparison job and validated by
+# the program's owner. It holds the four agents, their two skills, the `sas-migration` template (the inventory and
+# the conversion of one program) and the evals. It runs no server: the platform is reached through the organisation
+# MCP connector named `compute` that `data-compute` documents (`data-compute-lacydon` connects Lacydon). Code work
+# (review, review answers, CI fixes) is `software-delivery`'s; the wait step is `data-compute`'s pattern.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: sas-migration
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Migrate a SAS estate to Python and PySpark, program by program, with proof of equivalence: each conversion is
+    run beside the original on the data platform and compared by its own comparison job, then validated by the
+    program's owner.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # core 0.30.2: the wait step's `tools` (the connector operations a command may call with the run's token) are in
+  # the core's models, not in `workflow.schema.json`; the pull request steps (`open_pr`, `merge_pr`) are the
+  # `software-delivery` extension's.
+  core: ">=0.30.2,<1.0.0"
+requires:
+  # `reviewer`, `review-responder`, `ci-fixer` and the skills `test-first`, `conventional-commits` (software-delivery);
+  # the skill `compute-offload` (data-compute: a held approval is not a run, submit once).
+  plugins:
+    - { name: software-delivery, version: "^1.4" }
+    - { name: data-compute, version: ">=0.1.1,<1.0.0" }
+  connectors: {}
+  # The organisation's MCP connector the agents and the wait job call, by name, and its capability.
+  org_connectors:
+    compute: mcp
+contents:
+  agents:
+    - agents/sas-inventory.yaml
+    - agents/sas-runner.yaml
+    - agents/sas-converter.yaml
+    - agents/sas-analyst.yaml
+  skills:
+    - skills/sas-to-pyspark
+    - skills/sas-equivalence
+  templates: [templates/sas-migration]
+  evals:
+    - evals/sas-inventory.yaml
+    - evals/sas-runner.yaml
+    - evals/sas-converter.yaml
+    - evals/sas-analyst.yaml

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `month-end-close` plugin (use case DA13): each month a workflow asks the data platform to run the
+# reconciliation of invoices against ledger entries and bank lines, waits for it without a model, reads the table of
+# exceptions, opens one child work item per exception above a materiality threshold (a person answers within an
+# SLA, with a reminder and an escalation; an agent drafts the explanation), and lets a person accept the close only
+# once every child is answered. The platform only computes: nothing is approved on it (no double validation).
+# It runs no server: the platform is reached through the organisation MCP connector named `compute`, the one
+# `data-compute` documents (and `data-compute-lacydon` connects). The tools to open are in README.md.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: month-end-close
+  version: 0.1.1
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Month-end reconciliation and close: a data platform job reconciles invoices, ledger entries and bank lines, a
+    deterministic step keeps the exceptions above a materiality threshold, each becomes a task for the person who owns
+    it (reminder, then escalation to the close manager) with a draft explanation from an agent, and a person accepts
+    the close once every exception has an answer. The platform computes; every decision is taken here, once.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.1.1: the wait step carries the comment of `data-compute` 0.1.2 (byte-identical copy of its script).
+  # core 0.30.2: the job step's `tools` and the `spawn` fan-out are in the core's models (see README.md, "Known core limits").
+  core: ">=0.30.2,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+  # The organisation's MCP connector the jobs call, by name, and its capability: the same as `data-compute`'s.
+  org_connectors:
+    compute: mcp
+contents:
+  agents: [agents/exception-explainer.yaml]
+  skills: [skills/month-end-reconciliation]
+  templates: [templates/month-end-close]
+  evals: [evals/exception-explainer.yaml]

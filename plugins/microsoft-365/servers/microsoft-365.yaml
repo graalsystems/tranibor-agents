@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # The Microsoft 365 MCP server, as the platform runs and governs it (ADR 0096). Source: ../server.
-# It reads Microsoft Graph as the person a call is made for, with that person's token only (a
+# It reads and (stage 4) writes Microsoft Graph as the person a call is made for, with that person's token only (a
 # `user_consent` connected account, the core's ADR 0135, sent in X-Tranibor-User-Token, X-Choregos-User-Token
 # from a core before 0.30.0), and refuses a
 # call without one: it holds no credential and no identity of its own, and stores nothing.
@@ -54,19 +54,50 @@ config_schema:
           pattern: "^(env|store):[A-Za-z0-9_./-]{1,200}$"
         scopes:
           type: array
-          description: The delegated permissions asked; offline_access and Calendars.Read always, Mail.Read and Chat.Read for the mail and chat reads.
+          description: >-
+            The delegated permissions asked; offline_access and Calendars.Read always, Mail.Read and Chat.Read for the
+            mail and chat reads (stage 3), and for the writes (stage 4) Mail.ReadWrite and Mail.Send, their .Shared
+            twins for another person's mailbox, Calendars.ReadWrite and Calendars.ReadWrite.Shared, and Sites.Selected.
           uniqueItems: true
-          items: {enum: [offline_access, Calendars.Read, Mail.Read, Chat.Read]}
+          items:
+            enum:
+              - offline_access
+              - Calendars.Read
+              - Mail.Read
+              - Chat.Read
+              - Mail.ReadWrite
+              - Mail.ReadWrite.Shared
+              - Mail.Send
+              - Mail.Send.Shared
+              - Calendars.ReadWrite
+              - Calendars.ReadWrite.Shared
+              - Sites.Selected
           allOf:
             - contains: {const: offline_access}
             - contains: {const: Calendars.Read}
       x-env: M365_USER_CONSENT
+    delegations:
+      type: object
+      description: >-
+        Who may act as someone else's mailbox, explicitly: each key is the address of a person who connected their
+        account, its value the mailboxes (shared or delegated, by address) they may send from and write the calendar
+        of. Empty by default: nobody sends as anyone else. Microsoft 365's own rights (full access, send as) still
+        apply on top of it.
+      additionalProperties:
+        type: array
+        maxItems: 50
+        items: {type: string, pattern: "^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\\.[A-Za-z0-9-]{1,63})+$"}
+      x-env: M365_DELEGATIONS
+      x-help: 'For example {"camille.martin@example.test": ["desk@example.test"]}: Camille may send from desk@example.test.'
 
 # The only host the server may reach. The platform, not the server, calls login.microsoftonline.com.
 egress:
   hosts: [graph.microsoft.com]
 
-# Reads only. Graph decides what the person may read; the server minimises what it returns.
+# Three reads, then (stage 4) five writes. Graph decides what the person may read and write; the server
+# minimises what it reads. Every write is `human_approval: true`, a floor no organisation lowers, and takes the
+# platform's `action_key` as its idempotency key (filled by the platform, never by the agent). `send_draft` is the
+# only door to a send, and refuses another person's mailbox unless `delegations` names it.
 operations:
   - name: list_events_with
     access: read
@@ -77,6 +108,31 @@ operations:
   - name: search_chats_with
     access: read
     description: The person's Teams one-to-one and group chats with another person, since a date; the latest message's snippet only (Chat.Read).
+  - name: create_draft
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: A mail draft (plain text, no attachment) in the person's mailbox or a shared or delegated one; sends nothing (Mail.ReadWrite, Mail.ReadWrite.Shared).
+  - name: send_draft
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: Sends a whole draft by its id. From another person's mailbox only under an explicit delegation of the connector (Mail.Send, Mail.Send.Shared).
+  - name: create_event
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: A calendar event, whose attendees Microsoft 365 invites; on another person's calendar only under an explicit delegation (Calendars.ReadWrite, Calendars.ReadWrite.Shared).
+  - name: update_event
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: Changes the given fields of an event; on another person's calendar only under an explicit delegation (Calendars.ReadWrite, Calendars.ReadWrite.Shared).
+  - name: save_attachment_to_site
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: Saves one file attachment of a mail into a folder of a SharePoint site granted to the application; never replaces a file (Sites.Selected).
 
 # How the platform runs this server on its fake for the eval matrix (core #1372): the variable that
 # switches it to its seeded in-memory tenant (server/src/tranibor_microsoft_365/fake.py), which no

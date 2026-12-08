@@ -1,0 +1,13 @@
+{
+  "displayName": "tranibor-desk",
+  "signInAudience": "AzureADMyOrg",
+  "requiredResourceAccess": [],
+  "web": {
+    "redirectUris": [],
+    "implicitGrantSettings": {
+      "enableAccessTokenIssuance": false,
+      "enableIdTokenIssuance": false
+    }
+  },
+  "isFallbackPublicClient": false
+}

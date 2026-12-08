@@ -1,0 +1,631 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The `api` engine: the profile served from BoondManager's REST API, and the writes (always the API).
+
+Reads are filtered on the server only where the RAML documents a filter (`/times-reports`' months, `/times`'
+`period=inProgress` window, the same window on `/expenses` and `/absences`); everything else is filtered here,
+after a walk, so a read costs the pages of its collection. The related rows a mapping needs (people, companies,
+projects, orders) are fetched once per tool call and dropped with it: nothing is cached across calls, so an
+answer is never staler than its call. Every HTTP request goes through the shared `CallCounter`.
+
+What BoondManager cannot say honestly answers `not_supported`: the deliveries (missions, not delivery notes),
+the projects of a person.
+"""
+
+from __future__ import annotations
+
+import calendar
+import contextlib
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
+
+import httpx
+
+from .. import mapping
+from ..config import Settings
+from ..counter import CallCounter
+from ..errors import Conflict, NotFound, NotSupported
+from ..profile import Page, money, number, paginate
+from ..rows import normalise_item
+from .base import NewInvoice
+from .boond_client import BoondClient, build_client_jwt
+
+Row = dict[str, Any]
+
+_ENTITY = {"resources": "person", "companies": "company", "projects": "project", "orders": "order"}
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
+
+
+def _month_bounds(month: str) -> tuple[str, str]:
+    year, mon = int(month[:4]), int(month[5:7])
+    return f"{month}-01", f"{month}-{calendar.monthrange(year, mon)[1]:02d}"
+
+
+def _rows(items: list[dict[str, Any]]) -> list[Row]:
+    return [normalise_item(item) for item in items]
+
+
+def _id_key(row: Row) -> tuple[int, str]:
+    text = str(row["id"])
+    return (int(text), text) if text.isdigit() else (0, text)
+
+
+class _Lookups:
+    """The related rows of ONE tool call: walked once (a listing) or fetched by id (a detail), then dropped."""
+
+    def __init__(self, client: BoondClient) -> None:
+        self.client = client
+        self._rows: dict[str, dict[str, Row | None]] = {}
+        self._walked: set[str] = set()
+
+    async def walk(self, kind: str) -> dict[str, Row | None]:
+        if kind not in self._walked:
+            self._walked.add(kind)
+            table = self._rows.setdefault(kind, {})
+            for row in _rows(await self.client.walk(f"/{kind}")):
+                table[str(row["id"])] = row
+        return self._rows[kind]
+
+    async def one(self, kind: str, identifier: Any) -> Row | None:
+        if identifier is None:
+            return None
+        table = self._rows.setdefault(kind, {})
+        key = str(identifier)
+        if key not in table:
+            try:
+                body = await self.client.get(f"/{kind}/{key}", missing_is=_ENTITY[kind])
+                table[key] = normalise_item(body.get("data") or {})
+            except NotFound:
+                table[key] = None
+        return table[key]
+
+    def peek(self, kind: str, identifier: Any) -> Row | None:
+        return self._rows.get(kind, {}).get(str(identifier)) if identifier is not None else None
+
+
+class ApiReader:
+    name = "api"
+
+    def __init__(self, client: BoondClient, settings: Settings) -> None:
+        self.client = client
+        self.inactive = settings.inactive_resource_states
+
+    # ── people ───────────────────────────────────────────────────────────────
+
+    async def list_people(
+        self, *, name: str | None, email: str | None, status: str | None, kind: str | None, limit: int, offset: int
+    ) -> Page:
+        people = [mapping.person(r, self.inactive) for r in _rows(await self.client.walk("/resources"))]
+        if name:
+            people = [p for p in people if name.casefold() in p["name"].casefold()]
+        if email:
+            people = [p for p in people if p.get("email", "").casefold() == email.casefold()]
+        people = [
+            p for p in people if (status is None or p["status"] == status) and (kind is None or p["kind"] == kind)
+        ]
+        people.sort(key=lambda p: (p["name"].casefold(), p["id"]))
+        return paginate(people, limit, offset)
+
+    async def get_person(self, person_id: str) -> dict[str, Any]:
+        body = await self.client.get(f"/resources/{person_id}", missing_is="person")
+        return mapping.person(normalise_item(body["data"]), self.inactive)
+
+    # ── projects ─────────────────────────────────────────────────────────────
+
+    async def _project(self, row: Row, lk: _Lookups) -> dict[str, Any]:
+        company = lk.peek("companies", row.get("company_id")) or await lk.one("companies", row.get("company_id"))
+        manager = lk.peek("resources", row.get("main_manager_id")) or await lk.one(
+            "resources", row.get("main_manager_id")
+        )
+        return mapping.project(row, company, manager, _today())
+
+    async def list_projects(
+        self,
+        *,
+        client_id: str | None,
+        status: str | None,
+        person_id: str | None,
+        name: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        if person_id is not None:
+            raise NotSupported(
+                "list_projects: BoondManager has no project filter by person that costs fewer calls than a walk of "
+                "every mission and time row; ask by `list_timesheets` for the person's month instead"
+            )
+        lk = _Lookups(self.client)
+        await lk.walk("companies")
+        await lk.walk("resources")
+        rows = _rows(await self.client.walk("/projects"))
+        if client_id is not None:
+            rows = [r for r in rows if str(r.get("company_id")) == client_id]
+        projects = [await self._project(r, lk) for r in rows]
+        if status:
+            projects = [p for p in projects if p["status"] == status]
+        if name:
+            projects = [p for p in projects if name.casefold() in p["name"].casefold()]
+        projects.sort(key=lambda p: (p["name"].casefold(), p["id"]))
+        return paginate(projects, limit, offset)
+
+    async def get_project(self, project_id: str) -> dict[str, Any]:
+        body = await self.client.get(f"/projects/{project_id}", missing_is="project")
+        lk = _Lookups(self.client)
+        return await self._project(normalise_item(body["data"]), lk)
+
+    # ── orders ───────────────────────────────────────────────────────────────
+
+    async def list_orders(
+        self,
+        *,
+        project_id: str | None,
+        client_id: str | None,
+        status: str | None,
+        with_remaining_only: bool,
+        customer_po_reference: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        lk = _Lookups(self.client)
+        projects = await lk.walk("projects")
+        companies = await lk.walk("companies")
+        out = []
+        for row in sorted(_rows(await self.client.walk("/orders")), key=_id_key):
+            if project_id is not None and str(row.get("project_id")) != project_id:
+                continue
+            if customer_po_reference is not None and str(row.get("reference")) != customer_po_reference:
+                continue
+            project = projects.get(str(row.get("project_id")))
+            if client_id is not None and str((project or {}).get("company_id")) != client_id:
+                continue
+            company = companies.get(str((project or {}).get("company_id")))
+            mapped = mapping.order(row, project, company)
+            if status is not None and mapped["status"] != status:
+                continue
+            if with_remaining_only and Decimal(mapped["remaining_amount"]) <= 0:
+                continue
+            out.append(mapped)
+        return paginate(out, limit, offset)
+
+    async def get_order(self, order_id: str) -> dict[str, Any]:
+        # BoondManager orders carry no rates in the shapes this server knows: `rates` is not served.
+        body = await self.client.get(f"/orders/{order_id}", missing_is="order")
+        row = normalise_item(body["data"])
+        lk = _Lookups(self.client)
+        project = await lk.one("projects", row.get("project_id"))
+        company = await lk.one("companies", (project or {}).get("company_id"))
+        return mapping.order(row, project, company)
+
+    # ── timesheets ───────────────────────────────────────────────────────────
+
+    async def _times(self, month: str) -> list[Row]:
+        start, end = _month_bounds(month)
+        items = await self.client.walk("/times", {"period": "inProgress", "startDate": start, "endDate": end})
+        return _rows(items)
+
+    async def list_timesheets(
+        self,
+        *,
+        month: str,
+        person_id: str | None,
+        project_id: str | None,
+        state: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        reports = _rows(await self.client.walk("/times-reports", {"startMonth": month, "endMonth": month}))
+        reports = [r for r in reports if r.get("term") == month]
+        if person_id is not None:
+            reports = [r for r in reports if str(r.get("resource_id")) == person_id]
+        times = await self._times(month)
+        by_report: dict[str, list[Row]] = {}
+        for t in times:
+            by_report.setdefault(str(t.get("times_report_id")), []).append(t)
+        if project_id is not None:
+            reports = [
+                r
+                for r in reports
+                if any(str(t.get("project_id")) == project_id for t in by_report.get(str(r["id"]), []))
+            ]
+        owners = await _Lookups(self.client).walk("resources")
+        sheets = [
+            mapping.timesheet(
+                r, owners.get(str(r.get("resource_id"))), by_report.get(str(r["id"]), []), with_lines=False
+            )
+            for r in sorted(reports, key=_id_key)
+        ]
+        if state:
+            sheets = [s for s in sheets if s["state"] == state]
+        return paginate(sheets, limit, offset)
+
+    async def get_timesheet(self, timesheet_id: str) -> dict[str, Any]:
+        body = await self.client.get(f"/times-reports/{timesheet_id}", missing_is="timesheet")
+        row = normalise_item(body["data"])
+        times = [t for t in await self._times(str(row["term"])) if str(t.get("times_report_id")) == str(row["id"])]
+        owner = await _Lookups(self.client).one("resources", row.get("resource_id"))
+        return mapping.timesheet(row, owner, times, with_lines=True)
+
+    # ── deliveries ───────────────────────────────────────────────────────────
+
+    async def list_deliveries(
+        self,
+        *,
+        order_id: str | None,
+        project_id: str | None,
+        state: str | None,
+        delivered_from: date | None,
+        delivered_to: date | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        raise NotSupported(
+            "list_deliveries: BoondManager's deliveries are missions (a person staffed on a project), not delivery "
+            "notes or acceptance reports, and `GET /deliveries` answers 405 in production; no document of that "
+            "kind can be listed, and nothing was approximated"
+        )
+
+    # ── invoices ─────────────────────────────────────────────────────────────
+
+    async def _invoice(self, row: Row, lk: _Lookups) -> dict[str, Any]:
+        order = lk.peek("orders", row.get("order_id")) or await lk.one("orders", row.get("order_id"))
+        project = lk.peek("projects", (order or {}).get("project_id")) or await lk.one(
+            "projects", (order or {}).get("project_id")
+        )
+        company = lk.peek("companies", (project or {}).get("company_id")) or await lk.one(
+            "companies", (project or {}).get("company_id")
+        )
+        return mapping.invoice(row, order, project, company)
+
+    async def list_invoices(
+        self,
+        *,
+        client_id: str | None,
+        order_id: str | None,
+        project_id: str | None,
+        period: str | None,
+        state: str | None,
+        number: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        params: dict[str, Any] = {}
+        if period:
+            first, last = _month_bounds(period)
+            params = {"period": "period", "startDate": first, "endDate": last}  # the RAML's own window
+        rows = _rows(await self.client.walk("/invoices", params))
+        if order_id is not None:
+            rows = [r for r in rows if str(r.get("order_id")) == order_id]
+        lk = _Lookups(self.client)
+        await lk.walk("orders")
+        await lk.walk("projects")
+        await lk.walk("companies")
+        mapped = [await self._invoice(r, lk) for r in sorted(rows, key=_id_key)]
+        for key, value in (("client_id", client_id), ("project_id", project_id), ("period", period), ("state", state)):
+            if value is not None:
+                mapped = [m for m in mapped if m.get(key) == value]
+        if number is not None:
+            mapped = [m for m in mapped if m.get("number") == number]
+        return paginate(mapped, limit, offset)
+
+    async def get_invoice(self, invoice_id: str) -> dict[str, Any]:
+        body = await self.client.get(f"/invoices/{invoice_id}", missing_is="invoice")
+        data = body["data"]
+        mapped = await self._invoice(normalise_item(data), _Lookups(self.client))
+        if (lines := _lines_of(data)) is not None:
+            mapped["lines"] = lines
+        return mapped
+
+    # ── absences ─────────────────────────────────────────────────────────────
+
+    async def list_absences(
+        self,
+        *,
+        person_id: str | None,
+        start: date | None,
+        end: date | None,
+        kind: str | None,
+        state: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        params = _window(start, end)
+        out = [mapping.absence(r) for r in _rows(await self.client.walk("/absences", params))]
+        out = [
+            a
+            for a in out
+            if (person_id is None or a["person"]["id"] == person_id)
+            and (kind is None or a["kind"] == kind)
+            and (state is None or a["state"] == state)
+            and (start is None or a["start_date"] >= start.isoformat())
+            and (end is None or a["start_date"] <= end.isoformat())
+        ]
+        out.sort(key=lambda a: (a["start_date"], a["id"]))
+        return paginate(out, limit, offset)
+
+    # ── expense lines ────────────────────────────────────────────────────────
+
+    async def list_expense_lines(
+        self,
+        *,
+        person_id: str | None,
+        report_id: str | None,
+        project_id: str | None,
+        state: str | None,
+        start: date | None,
+        end: date | None,
+        rebillable: bool | None,
+        limit: int,
+        offset: int,
+    ) -> Page:
+        rows = _rows(await self.client.walk("/expenses", _window(start, end)))
+        rows = [
+            r
+            for r in rows
+            if (person_id is None or str(r.get("expenses_report__resource__id")) == person_id)
+            and (report_id is None or str(r.get("expenses_report__id")) == report_id)
+            and (project_id is None or str(r.get("project__id")) == project_id)
+            and (rebillable is None or bool(r.get("reinvoiced")) == rebillable)
+            and (start is None or str(r.get("start_date"))[:10] >= start.isoformat())
+            and (end is None or str(r.get("start_date"))[:10] <= end.isoformat())
+        ]
+        rows = [
+            r for r in rows if state is None or mapping.REPORT_STATE.get(str(r.get("expenses_report__state"))) == state
+        ]
+        rows.sort(key=lambda r: (str(r.get("start_date")), _id_key(r)))
+        page = paginate(rows, limit, offset)
+        receipts: dict[str, bool] = {}
+        items = []
+        for row in page.items:
+            has = row.get("has_attachment")
+            if has is None:
+                rid = str(row.get("expenses_report__id"))
+                if rid not in receipts:
+                    report = await self.client.get(f"/expenses-reports/{rid}", missing_is="expenses report")
+                    files = (report.get("data") or {}).get("attributes", {}).get("files") or []
+                    receipts[rid] = bool(files)  # a receipt is a file on the report: no file read means none attached
+                has = receipts[rid]
+            items.append(mapping.expense_line(row, has_receipt=bool(has)))
+        return Page(items=items, total=page.total, limit=limit, offset=offset)
+
+
+def _window(start: date | None, end: date | None) -> dict[str, Any]:
+    if start is None and end is None:
+        return {}
+    return {
+        "period": "inProgress",
+        "startDate": (start or date(1900, 1, 1)).isoformat(),
+        "endDate": (end or date(2099, 12, 31)).isoformat(),
+    }
+
+
+def _lines_of(data: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The invoice's lines from its `invoiceRecords`, only when each one is unambiguous; else none are served."""
+    records = (data.get("attributes") or {}).get("invoiceRecords")
+    if not isinstance(records, list) or not records:
+        return None
+    lines = []
+    try:
+        for record in records:
+            quantity = Decimal(str(record["quantity"]))
+            price = Decimal(str(record["amountExcludingTax"]))
+            lines.append(
+                {
+                    "description": str(record.get("description") or ""),
+                    "quantity": number(quantity),
+                    "unit_price": money(price),
+                    "amount": money(quantity * price),
+                }
+            )
+    except (KeyError, InvalidOperation):
+        return None
+    return lines
+
+
+class ApiWriter:
+    name = "api"
+
+    def __init__(self, client: BoondClient, settings: Settings) -> None:
+        self.client = client
+        self.validator = settings.validator_resource_id
+        self._reader = ApiReader(client, settings)
+
+    # ── invoices ─────────────────────────────────────────────────────────────
+
+    async def drafts_of(self, order_id: str, period: str | None) -> list[dict[str, Any]]:
+        """The drafts of an order for a period, `None` meaning any draft of the order. Costs the pages of
+        `/invoices` (the vendor has no cheaper filter this server can rely on)."""
+        rows = [
+            r
+            for r in _rows(await self.client.walk("/invoices"))
+            if str(r.get("order_id")) == order_id and str(r.get("state")) == "0"
+        ]
+        if period is not None:
+            rows = [r for r in rows if str(r.get("start_date"))[:7] == period]
+        return [await self._reader.get_invoice(str(r["id"])) for r in sorted(rows, key=_id_key)]
+
+    async def draft_of_action(self, order_id: str, action_key: str) -> dict[str, Any] | None:
+        marker = _marker(action_key)
+        for draft in await self.drafts_of(order_id, None):
+            try:
+                body = await self.client.get(f"/invoices/{draft['id']}/information")
+            except NotFound:
+                continue
+            comments = str(((body.get("data") or {}).get("attributes") or {}).get("informationComments") or "")
+            if marker in comments.splitlines():
+                return draft
+        return None
+
+    async def create_invoice_draft(self, new: NewInvoice, *, action_key: str) -> dict[str, Any]:
+        body = await self.client.get(f"/orders/{new.order_id}", missing_is="order")
+        state = normalise_item(body["data"]).get("state")
+        status = mapping.ORDER_STATUS.get(int(str(state))) if str(state).isdigit() else None
+        if status is None:
+            raise NotSupported(f"order state code {state!r} is not one this server knows")
+        if status in ("closed", "cancelled"):
+            raise Conflict(f"order_closed: order {new.order_id} is {status}")
+        first, last = _month_bounds(new.period) if new.period else (_today().isoformat(),) * 2
+        attributes: dict[str, Any] = {
+            "date": _today().isoformat(),
+            "startDate": first,
+            "endDate": last,
+            "invoiceRecords": [
+                {
+                    "invoiceRecordType": None,
+                    "description": _description(line),
+                    "amountExcludingTax": float(Decimal(line.unit_price)),
+                    "quantity": float(Decimal(line.quantity)),
+                    # The tenant's tax dictionary decides the rate; none is named here, so its default applies.
+                    "taxRates": [],
+                    "taxes": [],
+                }
+                for line in new.lines
+            ],
+        }
+        if new.reference:
+            attributes["buyerReference"] = new.reference
+        created = await self.client.request(
+            "POST",
+            "/invoices",
+            params={"method": "legacy"},
+            json_body={
+                "data": {
+                    "type": "invoice",
+                    "attributes": attributes,
+                    "relationships": {"order": {"data": {"id": new.order_id, "type": "order"}}},
+                }
+            },
+        )
+        invoice_id = str(created["data"]["id"])
+        comments = _marker(action_key) + (f"\n{new.note}" if new.note else "")
+        try:
+            await self.client.request(
+                "PUT",
+                f"/invoices/{invoice_id}/information",
+                json_body={"data": {"type": "invoice", "attributes": {"informationComments": comments}}},
+            )
+        except Exception:
+            # No marker, no way to find this draft again after a restart: take it back rather than leave it orphaned.
+            with contextlib.suppress(Exception):  # the first failure is the answer
+                await self.client.request("DELETE", f"/invoices/{invoice_id}")
+            raise
+        invoice = await self._reader.get_invoice(invoice_id)
+        if "lines" not in invoice:
+            # The detail did not echo its records: the lines are the ones this call just posted.
+            invoice["lines"] = [_sent_line(line) for line in new.lines]
+        return invoice
+
+    async def discard_invoice_draft(self, invoice_id: str, reason: str | None) -> dict[str, Any]:
+        body = await self.client.get(f"/invoices/{invoice_id}", missing_is="invoice")
+        code = normalise_item(body["data"]).get("state")
+        if str(code) != "0":
+            known = mapping.INVOICE_STATE.get(int(str(code))) if str(code).isdigit() else None
+            raise Conflict(f"not_a_draft: invoice {invoice_id} is {known or code}")
+        await self.client.request("DELETE", f"/invoices/{invoice_id}")
+        return {"invoice_id": invoice_id, "state": "cancelled", "previous_state": "draft", "discarded": True}
+
+    # ── expense lines (decided on their report) ──────────────────────────────
+
+    async def decide_expense_line(
+        self, expense_line_id: str, target: Literal["validated", "rejected", "submitted"], comment: str | None
+    ) -> dict[str, Any]:
+        report_id, line_id = mapping.split_expense_line_id(expense_line_id)
+        if not report_id or not line_id:
+            raise NotFound(
+                f"expense line {expense_line_id!r}: ids are `<report>:<line>` as list_expense_lines gives them"
+            )
+        report = await self.client.get(f"/expenses-reports/{report_id}", missing_is="expense line")
+        raw_state = str(((report.get("data") or {}).get("attributes") or {}).get("state"))
+        current = mapping.REPORT_STATE.get(raw_state)
+        if current is None:
+            raise NotSupported(f"expenses report state {raw_state!r} is not one this server knows")
+        # BoondManager decides on a whole report. The lines are read to be sure the decision touches this line only.
+        lines = [
+            r for r in _rows(await self.client.walk("/expenses")) if str(r.get("expenses_report__id")) == report_id
+        ]
+        if line_id not in {str(r["id"]) for r in lines}:
+            raise NotFound(f"expense line {expense_line_id} does not exist")
+        if len(lines) > 1:
+            raise NotSupported(
+                f"BoondManager validates, rejects and reopens a whole expenses report, and report {report_id} holds "
+                f"{len(lines)} lines: a decision on one line would silently decide the others; nothing was written. "
+                "Decide it in BoondManager, or split the report there"
+            )
+        result = {"expense_line_id": expense_line_id, "previous_state": current}
+
+        def done(state: str, changed: bool) -> dict[str, Any]:
+            return {**result, "state": state, "changed": changed}
+
+        base = f"/expenses-reports/{report_id}"
+        who = {"expectedValidator": self.validator}
+        if target == "validated":
+            if current == "validated":
+                return done("validated", False)
+            if current != "submitted":
+                raise Conflict(f"not_submitted: the report is {current}")
+            await self.client.request("POST", f"{base}/validate", params=who)  # the RAML has no comment field
+            return done("validated", True)
+        if target == "rejected":
+            if current == "rejected":
+                return done("rejected", False)
+            if current != "submitted":
+                raise Conflict(f"not_submitted: the report is {current}")
+            await self.client.request(
+                "POST",
+                f"{base}/reject",
+                params={**who, "reason": comment or "", "rejectTypeOf": "correctionForPreviousValidator"},
+            )
+            return done("rejected", True)
+        if current == "submitted":
+            return done("submitted", False)
+        if current == "validated":
+            await self.client.request("POST", f"{base}/unvalidate", params=who)
+            return done("submitted", True)
+        raise NotSupported(
+            f"BoondManager has no route to reopen a {current} expenses report (only `unvalidate` of a validated one); "
+            "nothing was written"
+        )
+
+
+def _marker(action_key: str) -> str:
+    return f"tranibor-action:{action_key}"
+
+
+def _description(line: Any) -> str:
+    links = [
+        f"{label} {value}"
+        for label, value in (
+            ("timesheet", line.timesheet_id),
+            ("delivery", line.delivery_id),
+            ("expense", line.expense_line_id),
+            ("person", line.person_id),
+        )
+        if value
+    ]
+    return f"{line.description} [{'; '.join(links)}]" if links else str(line.description)
+
+
+def _sent_line(line: Any) -> dict[str, Any]:
+    return {
+        "description": _description(line),
+        "quantity": line.quantity,
+        "unit": line.unit,
+        "unit_price": line.unit_price,
+        "amount": line.amount,
+    }
+
+
+def build_api_backends(
+    settings: Settings, counter: CallCounter, http: httpx.AsyncClient | None = None
+) -> tuple[ApiReader, ApiWriter, BoondClient]:
+    """The reader, the writer and the client they share (and its counter)."""
+    assert settings.base_url and settings.user_token and settings.client_token and settings.client_key
+    jwt = build_client_jwt(
+        settings.user_token.get_secret_value(),
+        settings.client_token.get_secret_value(),
+        settings.client_key.get_secret_value(),
+    )
+    client = BoondClient(settings.base_url, jwt, counter, http=http)
+    return ApiReader(client, settings), ApiWriter(client, settings), client

@@ -80,6 +80,13 @@ RULES = (
         r"`seed` stays `choregos`|seed: \{ type: string, default: choregos,",
         "the default anonymisation seed is an input to a hash: the template keeps it (the README says why)",
     ),
+    # ─── the window's twins ───
+    Rule(
+        ("plugins/*/templates/*/policy.yaml",),
+        r"\.choregos/\*\*",
+        "the platform's directory in a run's workspace under its former name, which a template's policy written "
+        "from the core's `solo` preset denies beside `.tranibor/**` until 0.32.0",
+    ),
     # ─── the window's twins, read by the servers ───
     Rule(
         (*SERVERS, "CONTRIBUTING.md"),

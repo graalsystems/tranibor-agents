@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# A person's own request, on their own installation: a brief the person approves, then the deliverable the person
+# accepts. The shape of the core's `default-request` (its ADR 0110), with these differences:
+#
+# - the agents are named: `brief-writer` and `assistant`, which the `requests` plugin ships (this plugin requires
+#   it and ships no agent of its own);
+# - every agent stage asks for the `claude-code` backend, whose agent is the vendor's own CLI and so the one a run
+#   on the person's own subscription can use (the core's record "a person's own subscription is used only by the
+#   vendor CLI on that person's runner", plan S87). Where a deployment does not allow it, the stage is refused and
+#   says so, rather than run on a backend that cannot carry that subscription;
+# - the brief must carry its acceptance criteria and the deliverable its check against them: the two phrases the
+#   agents are told to write, which the person decides on;
+# - a decision waits two weeks, with a reminder after three days (`sla_hours`), where `default-request` waits
+#   three: one left unanswered counts as a send-back, and the agent runs again on the person's subscription.
+#
+# Nothing here needs a server, a connector or a repository: no job, no system step, no action, no tracker but the
+# platform's own. A step addressed to the group `owners` is answered by a personal installation's one person alone,
+# freshly signed in and recorded so (the core's record "a personal installation is one person's production", plan
+# S87); in an organisation, by a member of that group.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: personal-request
+  version: 1
+  description: Your request → a brief you approve → the deliverable → your acceptance. Needs no server, no connector and no repository.
+  catalogue:
+    title: Ask your assistant
+    summary: Write what you need. An agent writes a one-page brief you approve or send back, then the deliverable, which you accept or send back with a reason.
+    tags: [personal, requests]
+actors:
+  writer: { type: agent, role: brief, agent: brief-writer, backend: claude-code, model: "profile:by_size" }
+  owner: { type: human, group: owners, sla_hours: 72 }
+  assistant: { type: agent, role: deliver, agent: assistant, backend: claude-code, model: "profile:by_size" }
+states:
+  inbox: { display: Request received, kind: wait }
+  refining: { display: Brief sent back }
+  awaiting_brief_approval: { display: Brief to approve, kind: wait }
+  ready: { display: Brief approved }
+  awaiting_acceptance: { display: Deliverable to accept, kind: wait }
+  done: { display: Done, terminal: true }
+  needs_human: { display: Needs you, kind: wait }
+  abandoned: { display: Abandoned, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-brief
+    from: inbox
+    to: awaiting_brief_approval
+    by: writer
+    outputs: [spec_markdown, size, risk]
+    gates:
+      - outputs_present
+      - name: output_sections
+        params:
+          outputs: { spec_markdown: [] }
+          patterns: { spec_markdown: ["(?i)acceptance\\s+criteri"] }
+    on_fail: { to: inbox, max_attempts: 2, escalate_to: needs_human }
+  - id: t-approve-brief
+    from: awaiting_brief_approval
+    to: ready
+    by: owner
+    on_reject: refining
+    timeout_hours: 336
+  - id: t-brief-again
+    from: refining
+    to: awaiting_brief_approval
+    by: writer
+    inputs: [human_feedback]
+    outputs: [spec_markdown, size, risk]
+    gates:
+      - outputs_present
+      - name: output_sections
+        params:
+          outputs: { spec_markdown: [] }
+          patterns: { spec_markdown: ["(?i)acceptance\\s+criteri"] }
+    on_fail: { to: refining, max_attempts: 2, escalate_to: needs_human }
+  - id: t-deliver
+    from: ready
+    to: awaiting_acceptance
+    by: assistant
+    inputs: [spec_markdown, human_feedback]
+    outputs: [deliverable_markdown]
+    gates:
+      - outputs_present
+      - name: output_sections
+        params:
+          outputs: { deliverable_markdown: [] }
+          patterns: { deliverable_markdown: ["(?i)acceptance\\s+check"] }
+    on_fail: { to: ready, max_attempts: 2, escalate_to: needs_human }
+  - id: t-accept
+    from: awaiting_acceptance
+    to: done
+    by: owner
+    on_reject: ready
+    timeout_hours: 336
+  # Unanswered, it asks again and the request stays in `needs_human`: only the person abandons it.
+  - id: t-abandon
+    from: needs_human
+    to: abandoned
+    by: owner
+    timeout_hours: 336
+artifacts:
+  spec_markdown: { show: tab, title: Brief }
+  deliverable_markdown: { show: tab, title: Deliverable }
+defaults:
+  from_any_agent_state:
+    on_question: needs_human
+    on_budget_exceeded: needs_human
+    on_timeout: needs_human
+  needs_human:
+    on_answer: resume
+    on_abandon: abandoned

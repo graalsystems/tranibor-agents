@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # The boondmanager plugin (back-office plan, lot C2): the provider of the `time-billing/time-billing@1` profile
-# (plugin `time-billing`, frozen) for BoondManager, a services company's CRM and time-and-billing product. It
-# brings one MCP server, `boondmanager`, that serves the profile's nineteen operations, and the procedure that
-# connects it. It brings no agent and no template: the agents that use the profile name the profile, never this
-# product, so another provider replaces it without changing a workflow.
+# (plugin `time-billing`, frozen) for BoondManager, a services company's CRM and time-and-billing product, and,
+# since 0.2.0, of the `hr-admin/hr-admin@1` profile (plugin `hr-admin`): for a company whose absences and pay
+# variables live in BoondManager rather than in a directory-only HR account (a Lucca account without the Absences
+# module, whose key is refused on the variable items). It brings one MCP server, `boondmanager`, that
+# serves the twenty-two operations of the two profiles (they share `get_provider` and `list_absences`), and the
+# procedure that connects it. It brings no agent and no template: the agents that use a profile name the profile,
+# never this product, so another provider replaces it without changing a workflow.
 #
 # The server reads through one of two engines the administrator chooses: BoondManager's REST API, or a PostgreSQL
 # mirror with a documented schema (server/PROFILE.md). Every write goes through the REST API, under a person's
@@ -12,18 +15,20 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.1.0
+  version: 0.2.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
-    BoondManager as a time and billing system: people, projects, orders, activity reports, invoices, absences
-    and expense lines read from its REST API or from a documented mirror, with governed draft-invoice and
-    expense-decision writes and a daily ceiling on the calls it sends.
+    BoondManager as a time and billing system (people, projects, orders, activity reports, invoices, absences, expense
+    lines; governed draft-invoice and expense-decision writes) and, read only, as the HR administration of a company
+    (absences, arrivals and departures, advantages paid as pay variables). Implements time-billing/time-billing@1 and
+    hr-admin/hr-admin@1. No salary, no bank detail.
   homepage: https://github.com/graalsystems/tranibor-agents
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins:
     - {name: time-billing, version: ">=0.1.0,<1.0.0"}
+    - {name: hr-admin, version: ">=0.1.0,<1.0.0"}
   connectors: {}
 contents:
   procedures: ["procedures/*.md"]

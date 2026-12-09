@@ -17,7 +17,7 @@ from tranibor_boondmanager.engines.fake import SCENES
 from tranibor_boondmanager.profile import OPERATIONS, READS, WRITES
 
 from .conftest import World
-from .profile_schema import descriptor_schema, profile
+from .profile_schema import PROFILES, SHARED, declared_by, descriptor_schema, profile, served_tools, tool
 
 PLUGIN = Path(__file__).resolve().parents[2]
 DESCRIPTOR = PLUGIN / "servers" / "boondmanager.yaml"
@@ -40,16 +40,18 @@ def operations() -> dict[str, dict[str, Any]]:
 
 async def test_every_served_tool_is_declared_and_is_the_profiles(world: World) -> None:
     served = await world.mcp.tools()
-    profile_tools = {t["name"]: t for t in profile()["tools"]}
-    assert set(served) == set(operations()) == set(OPERATIONS) == set(profile_tools)
-    assert len(served) == 19
+    every_tool = set(served_tools())
+    assert set(served) == set(operations()) == set(OPERATIONS) == every_tool
+    assert len(served) == 22 == 19 + 5 - len(SHARED)
     for name, op in operations().items():
-        assert op["access"] == profile_tools[name]["access"] == ("read" if name in READS else "write"), name
+        for owner in declared_by(name):
+            assert op["access"] == tool(name, owner)["access"] == ("read" if name in READS else "write"), name
 
 
-def test_the_descriptor_implements_exactly_the_profile_and_carries_its_schemas() -> None:
-    assert descriptor()["implements"] == ["time-billing/time-billing@1"]
-    assert profile()["name"] == "time-billing" and profile()["version"] == 1
+def test_the_descriptor_implements_exactly_the_two_profiles_and_carries_their_schemas() -> None:
+    assert descriptor()["implements"] == ["time-billing/time-billing@1", "hr-admin/hr-admin@1"]
+    for owner in PROFILES:
+        assert profile(owner)["name"] == owner and profile(owner)["version"] == 1
     for name, op in operations().items():
         assert op["input_schema"] == descriptor_schema(name, "input"), name
         assert op["output_schema"] == descriptor_schema(name, "output"), name
@@ -58,19 +60,21 @@ def test_the_descriptor_implements_exactly_the_profile_and_carries_its_schemas()
 async def test_the_live_tools_accept_every_argument_the_profile_does(world: World) -> None:
     """A caller writes the profile's argument names; the live schema (`from`, not `from_`) takes them."""
     served = await world.mcp.tools()
-    for tool in profile()["tools"]:
-        live = set(served[tool["name"]].input_schema.get("properties", {}))
-        wanted = set(tool["input"]["properties"]) | set(tool.get("platform_arguments") or [])
-        assert wanted <= live, (tool["name"], sorted(wanted - live))
-        assert live <= wanted, (tool["name"], sorted(live - wanted))
+    for name in served_tools():
+        live = set(served[name].input_schema.get("properties", {}))
+        wanted: set[str] = set()
+        for owner in declared_by(name):
+            declared = tool(name, owner)
+            wanted |= set(declared["input"]["properties"]) | set(declared.get("platform_arguments") or [])
+        assert wanted <= live, (name, sorted(wanted - live))
+        assert live <= wanted, (name, sorted(live - wanted))
 
 
 def test_every_write_needs_a_person_and_carries_the_idempotency_key_and_reads_do_not() -> None:
-    profile_tools = {t["name"]: t for t in profile()["tools"]}
     for name, op in operations().items():
         if name in WRITES:
             assert op.get("human_approval") is True, name
-            assert op.get("platform_arguments") == ["action_key"] == profile_tools[name]["platform_arguments"], name
+            assert op.get("platform_arguments") == ["action_key"] == tool(name)["platform_arguments"], name
         else:
             assert not op.get("human_approval"), name
             assert "platform_arguments" not in op and "compensation" not in op, name
@@ -89,12 +93,29 @@ async def test_the_declared_compensations_fit_their_targets(world: World) -> Non
         assert "action_key" not in given, name
 
 
-def test_no_schema_names_a_bank_detail_or_a_payment() -> None:
-    text = DESCRIPTOR.read_text()
-    assert not re.search(
-        r"iban|\bbic\b|swift|bank|account_number|routing|sort_code", text.split("operations:")[1], re.I
-    )
-    assert not [name for name in operations() if re.search(r"pay|transfer|wire|send|issue", name)]
+def _field_names(schema: Any) -> set[str]:
+    """Every property name a schema declares, at any depth (descriptions are prose, not names)."""
+    found: set[str] = set()
+    if isinstance(schema, dict):
+        for key, value in schema.items():
+            if key == "properties" and isinstance(value, dict):
+                found |= set(value)
+            found |= _field_names(value)
+    elif isinstance(schema, list):
+        for value in schema:
+            found |= _field_names(value)
+    return found
+
+
+def test_no_schema_names_a_bank_detail_a_salary_or_a_payment() -> None:
+    names = set(operations())
+    for op in operations().values():
+        names |= _field_names(op["input_schema"]) | _field_names(op["output_schema"])
+    assert not [n for n in names if re.search(r"iban|\bbic\b|swift|bank|account_number|routing|sort_code", n, re.I)]
+    assert not [
+        n for n in names if re.search(r"salary|wage|gross|brut|remuneration|daily_?cost|charge_?factor", n, re.I)
+    ]
+    assert not [name for name in operations() if re.search(r"^(pay|transfer|wire|send|issue)(_|$)", name)]
 
 
 def test_the_rest_of_the_descriptor() -> None:
@@ -119,7 +140,7 @@ def test_the_rest_of_the_descriptor() -> None:
         "BOOND_READ_ENGINE", "BOOND_BASE_URL", "BOOND_USER_TOKEN", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY",
         "BOOND_VALIDATOR_RESOURCE_ID", "BOOND_DAILY_CALL_LIMIT", "BOOND_POSTGRES_URL", "BOOND_POSTGRES_DATABASE",
         "BOOND_POSTGRES_USER", "BOOND_POSTGRES_PASSWORD", "BOOND_POSTGRES_SCHEMA", "BOOND_INACTIVE_RESOURCE_STATES",
-        "BOOND_INSTANCE", "BOOND_ENTITY",
+        "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
     }  # fmt: skip
 
 

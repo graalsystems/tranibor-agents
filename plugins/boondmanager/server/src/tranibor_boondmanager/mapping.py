@@ -244,7 +244,11 @@ def timesheet(row: Row, owner: Row | None, times: Iterable[Row], *, with_lines: 
     return out
 
 
-def absence(row: Row) -> dict[str, Any]:
+def absence(row: Row, owner_row: Row | None = None) -> dict[str, Any]:
+    """An absence of the profile. `owner_row` (the person's resource row) gives the work e-mail, the join key of the
+    HR profile; without it the person carries an id and a name only. Only the dates, the days, the state and a kind
+    leave: the type's name and the title are read to choose the kind and are never returned (a sick leave carries
+    no reason)."""
     state = ABSENCE_STATE.get(str(row.get("absences_report__state")))
     if state is None:
         raise NotSupported(f"absence report state {row.get('absences_report__state')!r} is not one this server knows")
@@ -265,7 +269,9 @@ def absence(row: Row) -> dict[str, Any]:
                 "first_name": row.get("absences_report__resource__first_name"),
                 "last_name": row.get("absences_report__resource__last_name"),
             }
-        ),
+        )
+        or full_name(owner_row),
+        _text((owner_row or {}).get("email1")),
     )
     return {
         "id": str(row["id"]),

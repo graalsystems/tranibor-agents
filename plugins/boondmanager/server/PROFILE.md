@@ -1,9 +1,11 @@
 # The BoondManager server: what it serves, and what it assumes
 
-The server implements the profile `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`) as is:
-nineteen operations, the same names, arguments, errors and idempotence. This page holds only what that profile
-cannot say about BoondManager: the two engines, the call ceiling, and every place the mapping is an assumption.
-**Where this page and the code differ, the code wins and this page is a bug.**
+The server implements two profiles as they are: `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`,
+nineteen operations: the same names, arguments, errors and idempotence) and, since 0.2.0, `hr-admin/hr-admin@1`
+(`plugins/hr-admin/profiles/PROFILE.md`, five read operations), which share `get_provider` and `list_absences`:
+twenty-two tools. This page holds only what those profiles cannot say about BoondManager: the two engines, the call
+ceiling, and every place the mapping is an assumption. **Where this page and the code differ, the code wins and this
+page is a bug.**
 
 ## Engines and calls
 
@@ -25,6 +27,69 @@ cannot say about BoondManager: the two engines, the call ceiling, and every plac
 - **Authentication.** `X-Jwt-Client-Boondmanager`: an HS256 JWT over `{userToken, clientToken}` signed with the
   `clientKey`, built per request. Tokens never appear in a log or an error.
 - **No redirect is followed, nothing is retried, and the server reaches only the host of `base_url`.**
+
+## The HR profile (`hr-admin/hr-admin@1`)
+
+Why: for a company whose absences and pay variables live in BoondManager, and whose Lucca account has no Absences
+module and gets 403 on its variable items (Lucca then serves the directory only). Read only, no write, no `human_approval`. **Everything below was
+measured by a nightly extraction of a production tenant (its resource, advantage, contract and absence reads), and the server was proved only on the simulator and a stubbed API: nothing here has run against a real
+BoondManager.**
+
+| Tool | From BoondManager | What it answers instead of a guess |
+|:--|:--|:--|
+| `list_pay_variables` | `GET /resources/{id}/advantages` (the tab "Avantages versés": one row per payment, dated, with its type, quantity and `costPaid`), one call per person | `state`: see below. Nothing is ever a salary |
+| `list_absences` | `GET /absences` (the same read as time-billing's), plus the resource list for the work e-mail | `kind: parental` is `not_supported`; a sick leave carries dates and days only |
+| `list_movements` | `GET /resources/{id}/administrative`, the contracts in `included`: their start and end dates | no `contract_type`, no `departure_category`: not served |
+| `list_leave_balances` | nothing | always `not_supported` |
+| `get_provider` | the settings | the same tool as time-billing's |
+
+- **A pay variable is a paid advantage.** `kind` comes from the advantage type's NAME (its `reference` is an agency's
+  own configuration number, the same integer means two things on two contracts: measured), by words: *prime*, *bonus*,
+  *variable*, *13e*, *commission* a `bonus`; *avance*, *acompte*, *advance* a `bonus_advance`; *frais* a `flat_fee`;
+  *indemnité*, *titre restaurant*, *repas*, *abonnement*, *transport*, *mutuelle*, *forfait*... an `allowance`;
+  anything else `other`. This is a heuristic on a tenant's own labels: the administrator's `pay_kinds` map (type name to
+  kind, any case) wins, and is the way to correct it. `amount` is `costPaid` as written (two decimals, more only when
+  the value has them), `currency` is the code mapped as everywhere (0 is EUR, another code is `not_supported` and
+  fails the listing rather than being guessed), `quantity` is the advantage's quantity with `unit: units`, `label` is
+  the type's name with any IBAN-shaped text replaced by `[redacted]`. `id` is `<person id>:<advantage id>`, and the
+  period is the month of the advantage's date: an advantage with no date belongs to no period and is not listed.
+- **`state` is `draft`, always, and a `state` filter is `not_supported`.** BoondManager has no state on a paid
+  advantage (hr-admin finding tranibor-agents#109 says the same of Lucca), and the profile still requires one. `draft`
+  is the profile's most cautious value; here it only means "BoondManager does not say", not "not final in
+  BoondManager". An agent must not treat it as a fact about payroll.
+- **No salary, ever.** The contract in `included` carries `monthlySalary`, a daily cost, a charge factor and a
+  classification in production. `hr.contract_span` keeps the two dates and drops the rest on the spot; the closed
+  output shapes cannot carry anything else; `clean_output` is the last lock: a field named like a salary, a gross or net
+  amount or a contract's pay makes the answer a `backend_error` (a defect is loud, never dropped), a bank-named key is
+  dropped and an IBAN-shaped text is redacted. No bank detail is read, and one in an argument is refused before any tool
+  runs, as for the other tools.
+- **Movements are employments, not contracts.** A contract that starts the day after the previous one ends (or inside
+  it) continues it: one `arrival` on the first day of an employment, one `departure` on the last day when it has one
+  (`endDate` taken as the effective date; an empty one is a running contract). A contract with no start date dates no
+  movement. A person who leaves and comes back has two arrivals and one departure. A resource with no contract (a
+  freelancer, typically) has no movement.
+- **Absences overlap the range.** `from` and `to` keep the absences that overlap the range, as the HR profile says
+  (time-billing said "by start date"; the two profiles define the same tool differently, and a server can serve only
+  one reading, so it follows the explicit one; a caller of time-billing's `list_absences` therefore also gets an
+  absence that began before `from`). `email` is exact and case-insensitive.
+- **`parental` is never answered.** time-billing's closed `kind` has no `parental`, and the server's answer must fit
+  both profiles, so a parental or maternity absence is served as `other` and asking for `kind: parental` is
+  `not_supported`. Absence types are a tenant's own names, mapped by words as for time-billing.
+- **Leave counters are not served.** that extraction proves no BoondManager route for a counter (accrued, taken,
+  remaining); the absences are the only leave data it extracts. `list_leave_balances` checks its arguments, then
+  answers `not_supported`, naming the leaves as what is served; it reads nothing.
+- **What it costs.** There is no bulk route (`GET /advantages` is a 403 from the WAF, `GET /contracts` a 405), so
+  `list_pay_variables` and `list_movements` each cost one call per person (the whole company without `person_id`: about
+  365 calls in the measured tenant, plus one per extra page of a person's advantages), and `list_absences` adds the
+  resource list (one call per 500). A scan is held 60 seconds, so the pages of one
+  listing and the same people read again do not spend it twice; past that it is read again. Give `person_id` whenever
+  the question is about one person. Both reads **always use the REST API**, also with the `postgres` engine: the
+  documented mirror has no advantages and no contracts table, so they count against `daily_call_limit`. Only
+  `list_absences` reads the mirror on that engine (its `boond_resources.email1` gives the e-mail).
+- **A 403 is an error, not an empty month.** That extraction skips a person whose advantages answer 403 or
+  404, to keep a nightly run alive. A payroll read cannot: a missing right read as "nothing was paid" is a falsehood. A
+  404 on one person's advantages (no tab) skips that person; a 403 is `backend_error` naming the call and the API user's
+  rights.
 
 ## Writes
 
@@ -64,7 +129,7 @@ BoondManager: the proof is the contract tests against the simulator (`boondmanag
 
 ## The postgres engine
 
-`BOOND_READ_ENGINE=postgres` serves the fourteen reads from a **mirror** of BoondManager instead of its REST API.
+`BOOND_READ_ENGINE=postgres` serves the fourteen time-billing reads (not the HR ones that have no table: see above) from a **mirror** of BoondManager instead of its REST API.
 It sends no call to BoondManager (nothing is counted against `BOOND_DAILY_CALL_LIMIT`); the five writes still go
 through the REST API. The engine only reads: its connections are read-only (`default_transaction_read_only=on`,
 `statement_timeout` 15 s), it runs `SELECT` only, and every value is a bound parameter.
@@ -79,7 +144,7 @@ one, is never read into an answer). `engines/postgres_schema.py` holds the refer
 
 | Table | Columns the engine reads |
 |:--|:--|
-| `boond_resources` | `id`, `first_name`, `last_name`, `email1`, `title`, `type_of`, `state` |
+| `boond_resources` | `id`, `first_name`, `last_name`, `email1`, `title`, `type_of`, `state` (also read by `list_absences` for the e-mail) |
 | `boond_companies` | `id`, `name` |
 | `boond_projects` | `id`, `reference`, `title`, `start_date`, `end_date`, `currency`, `company_id`, `main_manager_id` |
 | `boond_orders` | `id`, `number`, `reference`, `state`, `date`, `project_id`, `turnover_ordered_excluding_tax`, `turnover_invoiced_excluding_tax` |
@@ -100,7 +165,8 @@ one, is never read into an answer). `engines/postgres_schema.py` holds the refer
 | `list_orders`, `get_order` | `boond_orders`, `boond_projects`, `boond_companies` |
 | `list_timesheets`, `get_timesheet` | `boond_times_reports`, `boond_times` (days and lines), `boond_resources` |
 | `list_invoices`, `get_invoice` | `boond_invoices`, `boond_orders`, `boond_projects`, `boond_companies` |
-| `list_absences` | `boond_absences` |
+| `list_absences` | `boond_absences`, `boond_resources` (`email1`, the work e-mail) |
+| `list_pay_variables`, `list_movements` | none: always the REST API (no advantages or contracts table in the mirror) |
 | `list_expense_lines` | `boond_expenses` |
 | `list_deliveries` | none: `not_supported` (BoondManager's deliveries are missions, not delivery notes or acceptance reports) |
 

@@ -1,16 +1,16 @@
 ---
 title: "HR administration: the hr-admin plugin and its providers"
 sidebar_label: HR administration
-description: "The hr-admin plugin: the hr-admin/hr-admin@1 profile, the contract any provider's server serves for a company's HR administration system. The provider today: lucca."
+description: "The hr-admin plugin: the hr-admin/hr-admin@1 profile, the contract any provider's server serves for a company's HR administration system. The providers today: lucca and boondmanager."
 profile: hr-admin/hr-admin@1
-provider_labels: "lucca: Lucca"
+provider_labels: "lucca: Lucca; boondmanager: BoondManager"
 ---
 
 # HR administration: the hr-admin plugin and its providers
 
 `hr-admin` is a profile plugin (core ADR 0224): it declares what a server must serve to be a company's HR administration system, whatever
 the product behind it, and runs no server itself. A provider plugin brings a server that implements the profile.
-The provider today is `lucca`, read only, on Lucca's public API; it does not serve leave counters.
+The providers today are `lucca`, read only, on Lucca's public API, and `boondmanager`, read only, on BoondManager's REST API (also a time and billing provider); neither serves leave counters.
 
 ## What the hr-admin plugin brings
 
@@ -23,6 +23,6 @@ tool, is [PROFILE.md](https://github.com/graalsystems/tranibor-agents/blob/main/
 
 ## Install
 
-Install `hr-admin` and a provider plugin: `lucca`, whose setup page follows this one. Agents name the profile, never a product, so a provider can be
+Install `hr-admin` and a provider plugin: `lucca` or `boondmanager`, whose setup pages follow this one. Agents name the profile, never a product, so a provider can be
 replaced without changing a workflow. Several instances of one profile (several companies, for example) are
 distinguished by `get_provider`.

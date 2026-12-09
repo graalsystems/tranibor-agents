@@ -48,8 +48,8 @@ class Mcp:
 class World:
     """One process of the server on the fake, in a scene: its runtime, its MCP client and the fake's write log."""
 
-    def __init__(self, scene: str = "default") -> None:
-        self.runtime = Runtime(Settings.from_env({"BOOND_FAKE": "1", "BOOND_FAKE_SCENE": scene}))
+    def __init__(self, scene: str = "default", **env: str) -> None:
+        self.runtime = Runtime(Settings.from_env({"BOOND_FAKE": "1", "BOOND_FAKE_SCENE": scene, **env}))
         assert self.runtime.fake is not None
         self.fake = self.runtime.fake
         self.mcp = Mcp(build_server(self.runtime))

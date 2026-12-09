@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# The personal assistant: what a person who installs Tranibor for themself finds on a fresh installation (the
+# core's plan of 2026-11-26 for personal use, stream S89: its story S89-31 seeds it into the owner's personal space).
+# One template, `personal-request`: the person's request becomes a brief they approve, then a deliverable they
+# accept. Its agents are the `requests` plugin's `brief-writer` and `assistant`, named by reference, so this plugin
+# ships none and requires that one. It brings no server and asks for no connector, so it runs where nothing is
+# configured; its agent stages ask for the `claude-code` backend, the one whose agent is the vendor's own CLI and
+# so the one a run on the person's own subscription can use (the core's record "a person's own subscription is
+# used only by the vendor CLI on that person's runner").
+# 0.1.0: the template `personal-request` and its own policy (no network host, no web tool of the agent CLI), its
+# eval cases and its structure tests (PP-01).
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: personal-assistant
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    A personal assistant for one person on their own installation: a request becomes a one-page brief the
+    person approves, then the deliverable it asks for, which the person accepts or sends back. Needs no
+    server, no connector and no repository; the agents are the `requests` plugin's, run with Claude Code.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.30.0: the first core that reads `apiVersion: tranibor/v1`, as `requests` 1.1.4 requires too.
+  core: ">=0.30.0,<1.0.0"
+requires:
+  # The agents the workflow names: `brief-writer` and `assistant`. 1.1.4 is the version that installs on the
+  # same cores as this plugin.
+  plugins: [{name: requests, version: ">=1.1.4,<2.0.0"}]
+  connectors: {}
+contents:
+  templates: [templates/personal-request]

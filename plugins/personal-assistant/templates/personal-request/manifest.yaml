@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: personal-request
+  version: 0.1.0
+  display: Personal assistant · your requests
+  description: >-
+    Write what you need, in your own words. An agent turns it into a one-page brief (the need, the
+    expected deliverable, the acceptance criteria, what is out of scope, the sources) that you approve
+    or send back; then an agent writes the deliverable the brief asks for, checked against its criteria,
+    which you accept or send back with a reason. Nothing is written outside the platform, and nothing
+    needs a server, a connector or a repository.
+requires:
+  # None: the work items live in the platform's own tracker, and no step calls a connector.
+  connectors: {}
+defaults:
+  workflows: [./workflows/personal-request.yaml]
+  default_workflow: personal-request
+  # Its own: the `solo` preset's, but no network host and no web tool of the agent CLI (policy.yaml).
+  policy: ./policy.yaml
+  # No agent here: `brief-writer` and `assistant` come with the `requests` plugin, which this plugin requires.
+inputs: []
+steps: []

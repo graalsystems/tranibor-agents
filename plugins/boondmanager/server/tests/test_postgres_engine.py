@@ -380,7 +380,6 @@ async def test_the_two_engines_give_the_same_answers(reader: PostgresReader) -> 
     settings = Settings(
         read_engine="api",
         base_url="https://simulator.example/api",
-        user_token=SecretStr("mock-user-token"),
         client_token=SecretStr("mock-client-token"),
         client_key=SecretStr("mock-client-key"),
         validator_resource_id=2,

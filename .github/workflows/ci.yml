@@ -13,7 +13,7 @@ env:
   # the graalsystems/tranibor v0.30.2 tag (ADR 0232: the `tracker.update` effect; ADR 0233: a template's
   # list of trackers; its template conformance requires `apiVersion: tranibor/v1`; before it, ADR 0224's
   # plugin profiles of 0.30.1, ADRs 0196-0202 and ADR 0181's windows of 0.29.0). publish.yml pins the same commit.
-  TRANIBOR_REF: 5a371694df47d474f52be07824242468fb992edd
+  TRANIBOR_REF: f21af2533b8d8bbfd8a4b8a227b4ed468e86e949
 
 jobs:
   servers:

@@ -35,7 +35,7 @@ from ..errors import Conflict, NotFound, NotSupported
 from ..profile import Page, money, number, overlaps, paginate
 from ..rows import normalise_item
 from .base import NewInvoice
-from .boond_client import BoondClient, build_client_jwt
+from .boond_client import BoondClient
 
 Row = dict[str, Any]
 
@@ -709,11 +709,12 @@ def build_api_backends(
     settings: Settings, counter: CallCounter, http: httpx.AsyncClient | None = None
 ) -> tuple[ApiReader, ApiWriter, BoondClient]:
     """The reader, the writer and the client they share (and its counter)."""
-    assert settings.base_url and settings.user_token and settings.client_token and settings.client_key
-    jwt = build_client_jwt(
-        settings.user_token.get_secret_value(),
+    assert settings.base_url and settings.client_token and settings.client_key
+    client = BoondClient(
+        settings.base_url,
         settings.client_token.get_secret_value(),
         settings.client_key.get_secret_value(),
+        counter,
+        http=http,
     )
-    client = BoondClient(settings.base_url, jwt, counter, http=http)
     return ApiReader(client, settings), ApiWriter(client, settings), client

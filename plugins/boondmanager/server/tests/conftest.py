@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult
+from pydantic import SecretStr
 
 from tranibor_boondmanager.app import Runtime, build_server
 from tranibor_boondmanager.config import Settings
+from tranibor_boondmanager.member import acting_with
 
 
 class Mcp:
@@ -68,3 +70,11 @@ def scene() -> Callable[[str], World]:
 @pytest.fixture
 def mcp(world: World) -> Mcp:
     return world.mcp
+
+
+@pytest.fixture(autouse=True)
+def _a_linked_member() -> Iterator[None]:
+    """Engine tests call the readers directly: they act as a member who has typed a token (core ADR 0278).
+    `test_member_token.py` goes through HTTP, where the header decides, and tests the missing one."""
+    with acting_with(SecretStr("mock-user-token")):
+        yield

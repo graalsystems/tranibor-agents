@@ -10,8 +10,9 @@ Two things are configured apart:
 
 - **how the server reads** (`BOOND_READ_ENGINE`): `api` (BoondManager's REST API) or `postgres` (a mirror
   with the documented schema, `PROFILE.md`, "The postgres engine"). A reading engine never writes.
-- **how it writes**: always the REST API, as a dedicated API user (`BOOND_BASE_URL`, `BOOND_USER_TOKEN`,
-  `BOOND_CLIENT_TOKEN`, `BOOND_CLIENT_KEY`), with `BOOND_DAILY_CALL_LIMIT` as a ceiling on every call this server
+- **how it writes**: always the REST API, signed with the calling member's own API user token (sent per call,
+  never configured here: core ADR 0278; `BOOND_BASE_URL`, `BOOND_CLIENT_TOKEN`, `BOOND_CLIENT_KEY`), with
+  `BOOND_DAILY_CALL_LIMIT` as a ceiling on every call this server
   sends to BoondManager in one UTC day (reads of the `api` engine and writes alike).
 
 `TRANIBOR_SERVER_TOKEN` is the platform's (ADR 0096): the bearer token it presents on every call. The server
@@ -93,7 +94,6 @@ class Settings(BaseModel):
     read_engine: str | None = None
     #: BoondManager's REST API (`https://<host>/api`): writes, and reads of the `api` engine.
     base_url: str | None = None
-    user_token: SecretStr | None = None
     client_token: SecretStr | None = None
     client_key: SecretStr | None = None
     #: The resource id of the dedicated API user: the `expectedValidator` of every validation, rejection or
@@ -172,12 +172,11 @@ class Settings(BaseModel):
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("BOOND_BASE_URL must hold no credential, query or fragment")
         for name, secret in (
-            ("BOOND_USER_TOKEN", self.user_token),
             ("BOOND_CLIENT_TOKEN", self.client_token),
             ("BOOND_CLIENT_KEY", self.client_key),
         ):
             if secret is None or not secret.get_secret_value():
-                raise ValueError(f"{name} is not set (the dedicated API user's credentials)")
+                raise ValueError(f"{name} is not set (the organisation's API access)")
 
     def require_server_token(self) -> SecretStr | None:
         """The token every call must carry; `None` only on the fake in explicit insecure dev mode."""
@@ -212,7 +211,6 @@ class Settings(BaseModel):
         return cls(
             read_engine=source.get("BOOND_READ_ENGINE") or None,
             base_url=(source.get("BOOND_BASE_URL") or "").rstrip("/") or None,
-            user_token=secret("BOOND_USER_TOKEN"),
             client_token=secret("BOOND_CLIENT_TOKEN"),
             client_key=secret("BOOND_CLIENT_KEY"),
             validator_resource_id=int(source["BOOND_VALIDATOR_RESOURCE_ID"])

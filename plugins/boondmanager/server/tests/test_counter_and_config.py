@@ -16,7 +16,6 @@ from tranibor_boondmanager.errors import RateLimited
 ENV = {
     "BOOND_READ_ENGINE": "api",
     "BOOND_BASE_URL": "https://ui.boondmanager.example/api",
-    "BOOND_USER_TOKEN": "u",
     "BOOND_CLIENT_TOKEN": "c",
     "BOOND_CLIENT_KEY": "k",
     "BOOND_VALIDATOR_RESOURCE_ID": "7",
@@ -67,7 +66,6 @@ def test_the_settings_refuse_a_limit_the_budget_does_not_allow(limit: str) -> No
     [
         ({"BOOND_BASE_URL": "http://ui.boondmanager.example/api"}, "https"),
         ({"BOOND_BASE_URL": "https://user:pw@ui.boondmanager.example/api"}, "credential"),
-        ({"BOOND_USER_TOKEN": ""}, "BOOND_USER_TOKEN"),
         ({"BOOND_READ_ENGINE": "graphql"}, "BOOND_READ_ENGINE"),
         ({"BOOND_VALIDATOR_RESOURCE_ID": "abc"}, "BOOND_VALIDATOR_RESOURCE_ID"),
     ],

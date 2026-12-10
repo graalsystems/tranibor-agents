@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """The one door to BoondManager's REST API: authentication, the call counter, and the typed failures.
 
-Every request is counted by `CallCounter.reserve()` BEFORE it is sent: a spent budget raises `RateLimited` and
-nothing leaves. There is no retry of any kind (a retry is a second call against the daily budget, and a write
-must never be replayed blindly): a failure is the answer. Redirects are not followed. A token is never written
-in a message.
+Every request is signed with the calling member's own API user token (`member.current_token()`, never an
+organisation-level one) and counted by `CallCounter.reserve()` BEFORE it is sent: a spent budget raises
+`RateLimited` and nothing leaves. There is no retry of any kind (a retry is a second call against the daily
+budget, and a write must never be replayed blindly): a failure is the answer. Redirects are not followed.
+A token is never written in a message.
+A token is never written in a message.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import httpx
 
 from ..counter import CallCounter
 from ..errors import BackendError, NotFound, RateLimited
+from ..member import current_token
 
 JWT_HEADER_NAME = "X-Jwt-Client-Boondmanager"
 #: BoondManager's page ceiling; above it the vendor silently falls back to its default size (30 rows).
@@ -57,14 +60,16 @@ class BoondClient:
     def __init__(
         self,
         base_url: str,
-        jwt: str,
+        client_token: str,
+        client_key: str,
         counter: CallCounter,
         *,
         http: httpx.AsyncClient | None = None,
         timeout: float = 30.0,
     ) -> None:
         self.counter = counter
-        self._jwt = jwt
+        self._client_token = client_token
+        self._client_key = client_key
         self._owns = http is None
         self._http = http or httpx.AsyncClient(base_url=base_url, timeout=timeout, follow_redirects=False)
 
@@ -82,6 +87,8 @@ class BoondClient:
         missing_is: str | None = None,
     ) -> dict[str, Any]:
         """One counted call. `missing_is` names what a 404 means for the caller (`NotFound`), else it is an error."""
+        # The member's own token signs the call (core ADR 0278): none, and nothing is counted or sent.
+        jwt = build_client_jwt(current_token(), self._client_token, self._client_key)
         self.counter.reserve()
         try:
             response = await self._http.request(
@@ -89,7 +96,7 @@ class BoondClient:
                 path,
                 params=params,
                 json=json_body,
-                headers={JWT_HEADER_NAME: self._jwt, "Accept": "application/json"},
+                headers={JWT_HEADER_NAME: jwt, "Accept": "application/json"},
                 follow_redirects=False,
             )
         except httpx.TimeoutException as error:

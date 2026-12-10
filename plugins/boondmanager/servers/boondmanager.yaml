@@ -10,7 +10,7 @@
 #
 # Two read engines, chosen by the administrator (`read_engine`): `api` reads BoondManager's REST API, `postgres`
 # reads a mirror with the documented schema (server/PROFILE.md, "The postgres engine"). Writes always go through
-# the REST API as a dedicated API user. Every call this server sends to BoondManager is counted against
+# the REST API, signed with the calling member's own API user token. Every call this server sends to BoondManager is counted against
 # `daily_call_limit` (fewer than 2,000 a day, a limit above 1,999 is refused). The fake below serves the
 # platform's own evaluations.
 name: boondmanager
@@ -28,7 +28,7 @@ implements: [time-billing/time-billing@1, hr-admin/hr-admin@1]
 config_schema:
   type: object
   additionalProperties: false
-  required: [read_engine, base_url, user_token, client_token, client_key, validator_resource_id]
+  required: [read_engine, base_url, client_token, client_key, validator_resource_id]
   properties:
     read_engine:
       type: string
@@ -41,13 +41,9 @@ config_schema:
       pattern: "^https://"
       description: BoondManager's REST API, e.g. https://ui.boondmanager.com/api. Always used for the writes, and for the reads of the `api` engine.
       x-env: BOOND_BASE_URL
-    user_token:
-      type: string
-      description: The dedicated API user's userToken (BoondManager, Settings, Security, API access).
-      x-env: BOOND_USER_TOKEN
     client_token:
       type: string
-      description: The clientToken of the same API access.
+      description: The organisation's clientToken (BoondManager, Settings, Security, API access). The user token is not here, each member gives their own (member_secret_fields).
       x-env: BOOND_CLIENT_TOKEN
     client_key:
       type: string
@@ -56,7 +52,7 @@ config_schema:
     validator_resource_id:
       type: integer
       minimum: 1
-      description: The resource id of the dedicated API user in BoondManager, sent as `expectedValidator` on every validation, rejection or reopening. It must be a validator allowed on the reports.
+      description: The resource id of the validating user in BoondManager (a member's own token signs the call, so this is the validator the organisation chooses), sent as `expectedValidator` on every validation, rejection or reopening. It must be a validator allowed on the reports.
       x-env: BOOND_VALIDATOR_RESOURCE_ID
     daily_call_limit:
       type: integer
@@ -112,7 +108,15 @@ config_schema:
         (prime or bonus is a bonus, indemnity, meal or transport an allowance, frais a flat fee, avance or acompte a
         bonus advance) and else is `other`.
       x-env: BOOND_PAY_KINDS
-secret_fields: [user_token, client_token, client_key, postgres_password]
+secret_fields: [client_token, client_key, postgres_password]
+# Each member's own API user token (core ADR 0278): the platform sends it on a call made for that person, in
+# `X-Tranibor-Member-Secret-User-Token`, and the server signs the call to BoondManager with it, so BoondManager
+# decides what that member may read. There is NO organisation-level user token and no fallback: a call without it
+# is answered `not linked`, a scheduled or person-less call included (the platform sends nothing for those).
+member_secret_fields:
+  - name: user_token
+    title: BoondManager API user token
+    description: In BoondManager, your profile > API / configuration (the userToken generated for your own user).
 
 # The hosts the server may reach: BoondManager's API, and the mirror when the `postgres` engine is chosen.
 egress:

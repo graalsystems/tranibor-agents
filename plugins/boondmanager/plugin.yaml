@@ -15,7 +15,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.3.0
+  version: 0.3.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -24,7 +24,7 @@ metadata:
     (absences, arrivals and departures, advantages paid as pay variables). Implements time-billing/time-billing@1 and
     hr-admin/hr-admin@1. No salary, no bank detail.
   homepage: https://github.com/graalsystems/tranibor-agents
-  core: ">=0.30.0,<1.0.0"
+  core: ">=0.31.7,<1.0.0"
 requires:
   plugins:
     - {name: time-billing, version: ">=0.1.0,<1.0.0"}

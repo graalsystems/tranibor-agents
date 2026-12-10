@@ -27,6 +27,8 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.3.1** - requires core 0.31.7, the first release that serves `member_secret_fields` (ADR 0278); a core
+  before it would not carry the member's token. No change to the server's behaviour.
 - **0.3.0** - each member's own API user token (core ADR 0278, `member_secret_fields`): the call to BoondManager is
   signed with the token of the person it is made for. **Breaking:** the organisation-level `user_token` field is
   removed (an installed instance must drop it; `clientToken`/`clientKey` stay the organisation's), and a call without

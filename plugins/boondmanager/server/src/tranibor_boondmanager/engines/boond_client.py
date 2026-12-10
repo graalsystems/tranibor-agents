@@ -124,11 +124,17 @@ class BoondClient:
     ) -> dict[str, Any]:
         return await self.request("GET", path, params=params, missing_is=missing_is)
 
-    async def walk(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Every item of a search: `maxResults` 500, `page` from 1, until `meta.totals.rows` items are read."""
+    async def walk(
+        self, path: str, params: dict[str, Any] | None = None, *, missing_is: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Every item of a search: `maxResults` 500, `page` from 1, until `meta.totals.rows` items are read.
+
+        `missing_is` names what a 404 means (`NotFound`), as for `get`; without it a 404 is an error."""
         items: list[dict[str, Any]] = []
         for page in range(1, MAX_PAGES + 1):
-            body = await self.get(path, {**(params or {}), "maxResults": PAGE_SIZE, "page": page})
+            body = await self.get(
+                path, {**(params or {}), "maxResults": PAGE_SIZE, "page": page}, missing_is=missing_is
+            )
             data = body.get("data") or []
             known = {str(i.get("id")) for i in items}
             items.extend(i for i in data if str(i.get("id")) not in known)  # a drifting walk repeats a row

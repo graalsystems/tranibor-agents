@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The nineteen operations of the time-billing profile, independent of MCP and of the engine.
+"""The operations of the time-billing and hr-admin profiles, independent of MCP and of the engine.
+
+Twenty-two tools: the nineteen of `time-billing/time-billing@1`, and the three more of `hr-admin/hr-admin@1`
+(`list_leave_balances`, `list_movements`, `list_pay_variables`; its `get_provider` and `list_absences` are the same
+tools).
 
 Each method validates its arguments (typed filters, bounded pages, dates, months, decimal amounts written as
 text), calls the backend (`engines/base.py`) and returns a plain dict. The rules that hold whatever the engine is
@@ -28,12 +32,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from .engines.base import Backend, InvoiceLine, NewInvoice
-from .errors import Conflict, Refused
+from .errors import Conflict, NotSupported, Refused
+from .hr import BALANCE_KINDS, MOVEMENT_KINDS, PAY_KINDS, PAY_STATES
 from .profile import (
     DEFAULT_PAGE,
     MAX_LINES,
     MAX_PAGE,
     MAX_TEXT,
+    clean_output,
     decode_cursor,
     money,
     number,
@@ -54,7 +60,9 @@ ORDER_STATUS = ("draft", "active", "closed", "cancelled")
 REPORT_STATE = ("draft", "submitted", "validated", "rejected")
 DELIVERY_STATE = ("planned", "delivered", "accepted", "rejected")
 INVOICE_STATE = ("draft", "issued", "paid", "cancelled")
-ABSENCE_KIND = ("paid_leave", "unpaid_leave", "sick", "time_off_in_lieu", "other")
+#: What a caller may ask for (the HR profile has `parental`, the time-billing one does not); an absence is never
+#: ANSWERED `parental`, because time-billing's closed shape has no such kind: see `list_absences`.
+ABSENCE_KIND = ("paid_leave", "unpaid_leave", "sick", "time_off_in_lieu", "parental", "other")
 ABSENCE_STATE = ("requested", "approved", "rejected", "cancelled")
 
 
@@ -96,6 +104,12 @@ def _paging(limit: int, cursor: str | None) -> tuple[int, int]:
 
 def _page(page: Any, key: str) -> dict[str, Any]:
     return {key: page.items, "total": page.total, "next_cursor": page.next_cursor}
+
+
+def _hr_page(page: Any, key: str) -> dict[str, Any]:
+    """A page of an HR read, through the output lock: no bank-named key, no IBAN-shaped text, no pay-named field."""
+    answer: dict[str, Any] = clean_output(_page(page, key), key)
+    return answer
 
 
 @dataclass
@@ -297,6 +311,7 @@ class TimeBillingTools:
     async def list_absences(
         self,
         person_id: str | None = None,
+        email: str | None = None,
         from_: str | None = None,
         to: str | None = None,
         kind: str | None = None,
@@ -304,17 +319,104 @@ class TimeBillingTools:
         limit: int = DEFAULT_PAGE,
         cursor: str | None = None,
     ) -> dict[str, Any]:
+        """The absences that OVERLAP `from`..`to` (the HR profile's reading; time-billing's said "by start date")."""
         limit, offset = _paging(limit, cursor)
+        if email is not None and not _EMAIL.match(_text(email, "email", limit=254)):
+            raise Refused("email is not an address")
+        start = parse_date(from_, "from") if from_ else None
+        end = parse_date(to, "to") if to else None
+        if start and end and start > end:
+            raise Refused("from is after to")
+        if _choice(kind, "kind", ABSENCE_KIND) == "parental":
+            raise NotSupported(
+                "list_absences: BoondManager's absence types are a tenant's own names and are served as "
+                "paid_leave, unpaid_leave, sick, time_off_in_lieu or other; no absence is answered `parental`, "
+                "and nothing was approximated"
+            )
         page = await self.backend.list_absences(
             person_id=_optional_id(person_id, "person_id"),
-            start=parse_date(from_, "from") if from_ else None,
-            end=parse_date(to, "to") if to else None,
-            kind=_choice(kind, "kind", ABSENCE_KIND),
+            email=email,
+            start=start,
+            end=end,
+            kind=kind,
             state=_choice(state, "state", ABSENCE_STATE),
             limit=limit,
             offset=offset,
         )
-        return _page(page, "absences")
+        return _hr_page(page, "absences")
+
+    async def list_leave_balances(
+        self,
+        person_id: str | None = None,
+        email: str | None = None,
+        kind: str | None = None,
+        as_of: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """Always `not_supported`, after the arguments are checked: nothing is read, nothing is invented."""
+        _paging(limit, cursor)
+        _optional_id(person_id, "person_id")
+        if email is not None and not _EMAIL.match(_text(email, "email", limit=254)):
+            raise Refused("email is not an address")
+        _choice(kind, "kind", BALANCE_KINDS)
+        if as_of is not None:
+            parse_date(as_of, "as_of")
+        raise NotSupported(
+            "list_leave_balances: BoondManager has no read of a leave counter (accrued, taken, remaining) that this "
+            "server could prove on a real tenant: the leaves themselves are served by list_absences, and nothing "
+            "was approximated"
+        )
+
+    async def list_movements(
+        self,
+        kind: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+        person_id: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        start = parse_date(from_, "from") if from_ else None
+        end = parse_date(to, "to") if to else None
+        if start and end and start > end:
+            raise Refused("from is after to")
+        page = await self.backend.list_movements(
+            kind=_choice(kind, "kind", MOVEMENT_KINDS),
+            start=start,
+            end=end,
+            person_id=_optional_id(person_id, "person_id"),
+            limit=limit,
+            offset=offset,
+        )
+        return _hr_page(page, "movements")
+
+    async def list_pay_variables(
+        self,
+        period: str,
+        person_id: str | None = None,
+        kind: str | None = None,
+        state: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        month = parse_month(period, "period")
+        if _choice(state, "state", PAY_STATES) is not None:
+            raise NotSupported(
+                "list_pay_variables: BoondManager has no state on a paid advantage (draft, validated or exported), "
+                "so it cannot be filtered on; every variable reads `draft`, the most cautious value of the profile, "
+                "which here means only that BoondManager does not say"
+            )
+        page = await self.backend.list_pay_variables(
+            period=month,
+            person_id=_optional_id(person_id, "person_id"),
+            kind=_choice(kind, "kind", PAY_KINDS),
+            limit=limit,
+            offset=offset,
+        )
+        return _hr_page(page, "variables")
 
     async def list_expense_lines(
         self,

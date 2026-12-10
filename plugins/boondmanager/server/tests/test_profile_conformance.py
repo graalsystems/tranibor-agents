@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from .conftest import Mcp, World
-from .profile_schema import profile, validate_input, validate_output
+from .profile_schema import served_tools, validate_input, validate_output
 
 KEY = {"action_key": "key-conformance-1"}
 
@@ -28,6 +28,9 @@ CALLS: dict[str, dict[str, Any]] = {
     "get_invoice": {"invoice_id": "INV-2026-0101"},
     "list_absences": {"from": "2026-11-01", "to": "2026-12-31"},
     "list_expense_lines": {"from": "2026-10-01", "state": "submitted"},
+    "list_leave_balances": {"kind": "paid_leave", "as_of": "2026-11-30"},  # always not_supported: see below
+    "list_movements": {"from": "2026-01-01"},
+    "list_pay_variables": {"period": "2026-11"},
     "create_invoice_draft": {
         "order_id": "ORD-2026-014",
         "period": "2026-11",
@@ -50,10 +53,10 @@ CALLS: dict[str, dict[str, Any]] = {
 
 
 def test_there_is_a_call_for_every_tool_of_the_profile() -> None:
-    assert set(CALLS) == {t["name"] for t in profile()["tools"]}
+    assert set(CALLS) == set(served_tools())
 
 
-@pytest.mark.parametrize("tool", sorted(CALLS))
+@pytest.mark.parametrize("tool", sorted(set(CALLS) - {"list_leave_balances"}))
 async def test_every_tool_answers_in_the_profiles_shape(tool: str, world: World) -> None:
     arguments = dict(CALLS[tool])
     if tool == "discard_invoice_draft":
@@ -63,6 +66,11 @@ async def test_every_tool_answers_in_the_profiles_shape(tool: str, world: World)
     validate_input(tool, {k: v for k, v in arguments.items() if k != "action_key"})
     answer = await world.mcp.call(tool, **arguments)
     validate_output(tool, answer)
+
+
+async def test_the_one_tool_that_cannot_answer_says_so_in_the_profiles_error(mcp: Mcp) -> None:
+    validate_input("list_leave_balances", CALLS["list_leave_balances"])
+    assert (await mcp.error("list_leave_balances", **CALLS["list_leave_balances"])).startswith("not_supported: ")
 
 
 async def test_a_listing_is_paged_by_a_cursor_that_only_the_server_reads(mcp: Mcp) -> None:

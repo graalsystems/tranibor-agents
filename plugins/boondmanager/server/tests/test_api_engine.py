@@ -348,14 +348,44 @@ async def test_invoices(world: World) -> None:
 
 async def test_absences(world: World) -> None:
     page = await world.reader.list_absences(
-        person_id=None, start=None, end=None, kind=None, state=None, limit=100, offset=0
+        person_id=None, email=None, start=None, end=None, kind=None, state=None, limit=100, offset=0
     )
     _check("list_absences", _listing("absences", page))
     assert page.total == 54
     inside = await world.reader.list_absences(
-        person_id=None, start=date(2026, 8, 1), end=date(2026, 8, 31), kind=None, state=None, limit=100, offset=0
+        person_id=None,
+        email=None,
+        start=date(2026, 8, 1),
+        end=date(2026, 8, 31),
+        kind=None,
+        state=None,
+        limit=100,
+        offset=0,
     )
-    assert inside.items and all("2026-08-01" <= a["start_date"] <= "2026-08-31" for a in inside.items)
+    # An absence OVERLAPPING the range counts (the HR profile's reading), not only one that starts inside it.
+    assert inside.items and all(a["start_date"] <= "2026-08-31" and a["end_date"] >= "2026-08-01" for a in inside.items)
+    assert all(a["person"].get("email") for a in page.items)  # the work e-mail, the join key of the HR profile
+
+
+async def test_the_hr_reads_on_the_simulator_cost_one_call_per_person_and_return_no_pay(world: World) -> None:
+    people = (await world.reader.list_people(name=None, email=None, status=None, kind=None, limit=100, offset=0)).total
+    pay = await world.reader.list_pay_variables(period="2026-03", person_id=None, kind=None, limit=100, offset=0)
+    _check("list_pay_variables", _listing("variables", pay))
+    assert pay.total > 0 and all(v["state"] == "draft" and v["period"] == "2026-03" for v in pay.items)
+    assert all(v["amount"] and v["currency"] == "EUR" for v in pay.items)
+    spent = world.shim.reached
+    assert spent == 1 + 1 + people  # the people listing above, the walk, one `/advantages` each
+    await world.reader.list_pay_variables(period="2026-03", person_id=None, kind="allowance", limit=100, offset=0)
+    assert world.shim.reached == spent  # the same scan, held
+    moves = await world.reader.list_movements(kind=None, start=None, end=None, person_id=None, limit=100, offset=0)
+    _check("list_movements", _listing("movements", moves))
+    assert {m["kind"] for m in moves.items} == {"arrival", "departure"}
+    mine = await world.reader.list_movements(kind=None, start=None, end=None, person_id="4", limit=100, offset=0)
+    assert mine.total == 1 and mine.items[0]["effective_date"] == "2016-03-15"
+    assert {method for method, _ in world.shim.seen} == {"GET"}
+    text = (str(pay.items) + str(moves.items)).lower()
+    for private in ("salary", "9800", "991.24", "classification", "syntec", "dateofbirth", "healthcare"):
+        assert private not in text
 
 
 async def test_expense_lines_and_their_receipts(world: World) -> None:

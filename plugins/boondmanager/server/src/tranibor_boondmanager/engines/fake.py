@@ -21,8 +21,9 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
+from .. import hr
 from ..errors import Conflict, NotFound
-from ..profile import Page, money, paginate
+from ..profile import Page, money, overlaps, paginate
 from .base import NewInvoice
 
 SCENES = ("default", "draft-exists", "closed-order")
@@ -298,7 +299,7 @@ INVOICES: list[dict[str, Any]] = [
 ABSENCES: list[dict[str, Any]] = [
     {
         "id": "AB-001",
-        "person": _ref("P-001", "Camille Roux"),
+        "person": _ref("P-001", "Camille Roux", "camille.roux@boreal-conseil.example"),
         "kind": "paid_leave",
         "state": "approved",
         "start_date": "2026-11-23",
@@ -307,7 +308,7 @@ ABSENCES: list[dict[str, Any]] = [
     },
     {
         "id": "AB-002",
-        "person": _ref("P-002", "Louis Meyer"),
+        "person": _ref("P-002", "Louis Meyer", "louis.meyer@boreal-conseil.example"),
         "kind": "sick",
         "state": "approved",
         "start_date": "2026-11-09",
@@ -316,7 +317,7 @@ ABSENCES: list[dict[str, Any]] = [
     },
     {
         "id": "AB-003",
-        "person": _ref("P-003", "Inès Garnier"),
+        "person": _ref("P-003", "Inès Garnier", "ines.garnier@freelance.example"),
         "kind": "unpaid_leave",
         "state": "requested",
         "start_date": "2026-12-21",
@@ -401,13 +402,82 @@ EXPENSE_LINES: list[dict[str, Any]] = [
 ]
 
 
+# ── The HR seed, in BoondManager's own JSON:API form ─────────────────────────────────────────────────────────────
+# The fake does not serve the profile's shapes here: it holds records as BoondManager sends them, TRAPS INCLUDED
+# (a contract with its pay, an advantage typed with an IBAN, an advantage with no date) and answers through the same
+# boundary functions as the `api` engine (`hr.advantage_fields`, `hr.contract_span`), so the stories prove them.
+
+
+def _contract(identifier: str, start: str, end: str | None, salary: str) -> dict[str, Any]:
+    """A contract as `included` carries it in production: with its pay, which no answer may ever return."""
+    return {
+        "id": identifier,
+        "type": "contract",
+        "attributes": {
+            "startDate": start,
+            "endDate": end or "",
+            "typeOf": 1,
+            "monthlySalary": salary,
+            "contractAverageDailyCost": "412.5",
+            "classification": "Syntec 2.1 coef 115",
+            "informationComments": "probation extended, see the HR file",
+        },
+    }
+
+
+def _advantage(identifier: str, name: str, day: str | None, quantity: Any, paid: Any) -> dict[str, Any]:
+    return {
+        "id": identifier,
+        "type": "advantage",
+        "attributes": {
+            "advantageType": {"reference": 21, "name": name},
+            "date": day,
+            "quantity": quantity,
+            "costPaid": paid,
+            "currency": 0,
+            "returnDate": None,
+        },
+    }
+
+
+#: Each person's contracts and paid advantages. P-001 left and came back (two employments), P-002's two contracts
+#: follow each other (one employment, merged), P-004 left on 2026-06-30, P-003 is a freelancer with no contract.
+HR_CONTRACTS: dict[str, list[dict[str, Any]]] = {
+    "P-001": [
+        _contract("C-11", "2022-03-01", "2024-02-29", "3900"),
+        _contract("C-12", "2024-06-03", None, "4400"),
+    ],
+    "P-002": [
+        _contract("C-21", "2020-09-14", "2021-09-13", "4100"),
+        _contract("C-22", "2021-09-14", None, "5200"),
+    ],
+    "P-004": [_contract("C-41", "2019-02-04", "2026-06-30", "3600")],
+}
+HR_ADVANTAGES: dict[str, list[dict[str, Any]]] = {
+    "P-001": [
+        _advantage("A-101", "Prime sur lettre d'objectifs", "2026-11-20", None, 1500),
+        _advantage("A-102", "Titre Restaurant / Indemnité repas", "2026-11-30", 19, 129.2),
+        _advantage("A-103", "Frais forfaitaires", "2026-11-30", 1, 40),
+        _advantage("A-104", "Prime exceptionnelle", "2026-10-31", None, 800),
+    ],
+    "P-002": [
+        _advantage("A-201", "Acompte sur prime", "2026-11-15", None, 2000),
+        _advantage("A-202", "Abonnement transport / pass navigo - 90,80€", "2026-11-05", 1, 45.4),
+        _advantage("A-203", "Remboursement FR76 3000 6000 0112 3456 7890 189", "2026-11-28", None, 10),
+        _advantage("A-204", "Composante inconnue", "2026-11-12", None, 75.5),
+        _advantage("A-205", "Prime de vacances", None, None, 600),
+    ],
+}
+
+
 class FakeBoond:
     """The reader and the writer, over copies of the seed (a fresh world per instance)."""
 
     name = "fake"
 
-    def __init__(self, scene: str = "default") -> None:
+    def __init__(self, scene: str = "default", pay_kinds: dict[str, str] | None = None) -> None:
         self.scene = scene_name(scene)
+        self.pay_kinds = dict(pay_kinds or {})
         self.people = copy.deepcopy(PEOPLE)
         self.projects = copy.deepcopy(PROJECTS)
         self.orders = copy.deepcopy(ORDERS)
@@ -608,6 +678,7 @@ class FakeBoond:
         self,
         *,
         person_id: str | None,
+        email: str | None,
         start: date | None,
         end: date | None,
         kind: str | None,
@@ -619,12 +690,41 @@ class FakeBoond:
             a
             for a in self.absences
             if (person_id is None or a["person"]["id"] == person_id)
-            and (start is None or a["start_date"] >= start.isoformat())
-            and (end is None or a["start_date"] <= end.isoformat())
+            and (email is None or a["person"].get("email", "").casefold() == email.casefold())
+            and overlaps(a["start_date"], a["end_date"], start, end)
             and (kind is None or a["kind"] == kind)
             and (state is None or a["state"] == state)
         ]
         return self._page(copy.deepcopy(rows), limit, offset, "start_date", "id")
+
+    # ── the HR reads, through the boundary functions of the `api` engine ──────
+
+    def _owner_rows(self, person_id: str | None) -> list[dict[str, Any]]:
+        rows = []
+        for person in sorted(self.people, key=lambda p: p["id"]):
+            if person_id is not None and person["id"] != person_id:
+                continue
+            first, _, last = person["name"].partition(" ")
+            rows.append({"id": person["id"], "first_name": first, "last_name": last, "email1": person["email"]})
+        return rows
+
+    async def list_pay_variables(
+        self, *, period: str, person_id: str | None, kind: str | None, limit: int, offset: int
+    ) -> Page:
+        scan = [
+            (owner, [hr.advantage_fields(item) for item in HR_ADVANTAGES.get(owner["id"], [])])
+            for owner in self._owner_rows(person_id)
+        ]
+        return paginate(hr.pay_variables(scan, period, kind, self.pay_kinds), limit, offset)
+
+    async def list_movements(
+        self, *, kind: str | None, start: date | None, end: date | None, person_id: str | None, limit: int, offset: int
+    ) -> Page:
+        found: list[dict[str, Any]] = []
+        for owner in self._owner_rows(person_id):
+            spans = [s for c in HR_CONTRACTS.get(owner["id"], []) if (s := hr.contract_span(c)) is not None]
+            found.extend(hr.movements(owner, spans))
+        return paginate(hr.select_movements(found, kind, start, end), limit, offset)
 
     async def list_expense_lines(
         self,

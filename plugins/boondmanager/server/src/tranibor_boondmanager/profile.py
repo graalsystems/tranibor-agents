@@ -16,7 +16,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-from .errors import Refused
+from .errors import BackendError, Refused
 
 MAX_PAGE = 100
 DEFAULT_PAGE = 100
@@ -38,6 +38,11 @@ READS = (
     "get_invoice",
     "list_absences",
     "list_expense_lines",
+    # The reads of `hr-admin/hr-admin@1` that `time-billing/time-billing@1` does not have (`get_provider` and
+    # `list_absences` are in both, and are one tool each).
+    "list_leave_balances",
+    "list_movements",
+    "list_pay_variables",
 )
 WRITES = (
     "create_invoice_draft",
@@ -90,6 +95,54 @@ def refuse_bank_details(value: Any, where: str = "arguments") -> None:
             refuse_bank_details(item, f"{where}[{index}]")
     elif isinstance(value, str) and _IBAN_SHAPE.search(value):
         raise Refused(f"{where}: the text holds an IBAN-shaped value; the profile never takes or returns payment data")
+
+
+# What the HR profile (`hr-admin/hr-admin@1`) never carries, by the NAME of a field: a base salary, a gross or net
+# amount, a contract's pay. An engine's mapping must not produce one; this is the second lock on its output.
+_PAY_NAME = re.compile(r"salary|wage|gross|brut|net_?pay|remuneration|payslip|daily_?cost|charge_?factor|hourly", re.I)
+REDACTED = "[redacted]"
+
+
+def _long_enough(found: re.Match[str]) -> bool:
+    """An IBAN has 15 to 34 letters and digits: a French VAT number (13) or a 14-character reference is not one."""
+    return 15 <= len(found.group().replace(" ", "")) <= 34
+
+
+_IBAN_GROUPS = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{4}){2,7}(?: ?[A-Za-z0-9]{1,3})?(?![A-Za-z0-9])"
+)
+
+
+def redact(text: str) -> str:
+    """The text with every IBAN-shaped run replaced: a pay label is typed by a person, who may type one."""
+    return _IBAN_GROUPS.sub(lambda found: REDACTED if _long_enough(found) else found.group(), text)
+
+
+def clean_output(value: Any, where: str = "answer") -> Any:
+    """What an HR read may return: a copy without a bank-named key and without an IBAN-shaped text.
+
+    A field named like a salary, a gross or net amount or a contract's pay is not dropped but REFUSED, as a
+    `backend_error`: a mapping that produced one is a defect, and silently dropping it would hide it."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if _PAY_NAME.search(str(key)):
+                raise BackendError(f"{where}: a mapping produced `{key}`; the HR profile never carries pay")
+            if _BANK_NAME.search(str(key)):
+                continue
+            out[key] = clean_output(item, f"{where}.{key}")
+        return out
+    if isinstance(value, list):
+        return [clean_output(item, where) for item in value]
+    if isinstance(value, str):
+        return redact(value)
+    return value
+
+
+def overlaps(first: str, last: str, start: date | None, end: date | None) -> bool:
+    """Whether an absence from `first` to `last` (YYYY-MM-DD, `last` empty for one day) overlaps `start`..`end`."""
+    last = last or first
+    return (start is None or last >= start.isoformat()) and (end is None or first <= end.isoformat())
 
 
 def encode_cursor(offset: int) -> str:

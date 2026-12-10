@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import mapping
 from ..errors import BackendError, NotFound, NotSupported
-from ..profile import Page, paginate
+from ..profile import Page, overlaps, paginate
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -430,6 +430,7 @@ class PostgresReader:
         self,
         *,
         person_id: str | None,
+        email: str | None,
         start: date | None,
         end: date | None,
         kind: str | None,
@@ -441,15 +442,16 @@ class PostgresReader:
         if person_id:
             where.append(("absences_report__resource__id", person_id))
         rows = await self._select("boond_absences", where)
-        absences = [mapping.absence(r) for r in rows]
+        # The person's work e-mail (the join key of the HR profile) is the mirror's `boond_resources.email1`.
+        owners = await self._by_id("boond_resources", (r.get("absences_report__resource__id") for r in rows))
+        absences = [mapping.absence(r, owners.get(str(r.get("absences_report__resource__id")))) for r in rows]
+        if email:
+            absences = [a for a in absences if a["person"].get("email", "").casefold() == email.casefold()]
         if kind:
             absences = [a for a in absences if a["kind"] == kind]
         if state:
             absences = [a for a in absences if a["state"] == state]
-        if start:
-            absences = [a for a in absences if a["start_date"] >= start.isoformat()]
-        if end:
-            absences = [a for a in absences if a["start_date"] <= end.isoformat()]
+        absences = [a for a in absences if overlaps(a["start_date"], a["end_date"], start, end)]
         absences.sort(key=lambda a: (a["start_date"], _idkey(a["id"])))
         return paginate(absences, limit, offset)
 

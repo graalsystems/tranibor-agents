@@ -122,7 +122,9 @@ def test_a_providers_procedure_says_whose_provider_it_is(profile: str, plugin: P
         before = re.search(r"^## Before you start\n\n(.*?)\n\n", path.read_text(), re.S | re.M)
         assert before, f"{path}: no 'Before you start' paragraph"
         opening = " ".join(before.group(1).split())
-        assert re.match(rf"This is the \*\*.+ provider\*\* of the `{re.escape(owner)}` plugin", opening), (
-            f"{path}: 'Before you start' does not open on the plugin it is a provider of"
-        )
+        # A server may implement profiles of several plugins (`boondmanager`: time-billing and hr-admin): the opening
+        # names the first, and every owner of a profile it implements.
+        assert re.match(r"This is the \*\*.+ provider\*\* of the `[a-z0-9-]+` plugin", opening) and (
+            f"`{owner}` plugin" in opening
+        ), f"{path}: 'Before you start' does not open on the plugin it is a provider of"
         assert f"`{profile}`" in opening, f"{path}: the opening does not name the profile `{profile}`"

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Print the `operations` of `servers/boondmanager.yaml` from the time-billing profile.
+"""Print the `operations` of `servers/boondmanager.yaml` from the time-billing and hr-admin profiles.
 
-The descriptor must serve every tool of the profile with the same access, a governance never weaker and schemas
+The descriptor must serve every tool of both profiles with the same access, a governance never weaker and schemas
 the core's validator can compare with the profile's (`input_schema` and `output_schema`, `$defs` at their root,
 core ADR 0224). They are the profile's own, so they are generated, never typed: run this when the profile moves
 and paste the result (`tests/test_descriptor.py` fails on any difference).
@@ -18,7 +18,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from profile_schema import descriptor_schema, profile
+from profile_schema import descriptor_schema, served_tool, served_tools
 
 COMPENSATIONS = {
     "create_invoice_draft": (
@@ -43,7 +43,8 @@ class NoAliases(yaml.SafeDumper):
 
 def operations() -> list[dict[str, object]]:
     out: list[dict[str, object]] = []
-    for tool in profile()["tools"]:
+    for name in served_tools():
+        tool, _ = served_tool(name)
         op: dict[str, object] = {"name": tool["name"], "access": tool["access"]}
         if tool["access"] == "write":
             op["human_approval"] = True

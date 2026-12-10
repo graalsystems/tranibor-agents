@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: Apache-2.0
+# Evals of the `boondmanager` server as the HR administration (`hr-admin/hr-admin@1`), played on its fake company by
+# tests/test_evals.py (no model, no network, no account, never a real BoondManager). Each case is a short story of
+# Boreal Conseil's HR and payroll team: the tool calls an agent of the `hr-admin` profile makes, and what must be
+# true of the answers. A step names its tool and arguments, then either `ok` with `check` (a path into the answer to
+# its value) and `absent` (words that must not appear anywhere in the answer), or `error` (the typed code, and
+# `message_has`). `setup.pay_kinds` sets the administrator's own map of advantage types to kinds.
+#
+# The fake holds BoondManager's records as BoondManager sends them, traps included: each contract carries its monthly
+# salary, daily cost and a classification, an advantage is typed with an IBAN, another has no date. These are the
+# guards that must not be removable: the private-detail stories go red when the guard is, and so do the stories of
+# the state, the leave counter and the parental kind (the mutations are run by tests/test_evals.py).
+cases:
+  - name: the-payroll-prep-lists-the-novembers-variables
+    story: "Before the November payroll Boreal Conseil's controller lists the month's pay variables: seven advantages paid, by person then date, the amount as BoondManager wrote it and its currency."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {total: 7, "variables[0].person.name": Camille Roux, "variables[0].kind": bonus, "variables[0].amount": "1500.00", "variables[0].currency": EUR, "variables[0].unit": currency, "variables[1].kind": allowance, "variables[1].quantity": "19", "variables[1].amount": "129.20", "variables[2].kind": flat_fee, "variables[3].person.name": Louis Meyer, "variables[3].label": "Abonnement transport / pass navigo - 90,80€"}}
+
+  - name: the-bonus-advances-of-the-month-are-read-by-kind
+    story: "The controller asks for the bonus advances of November: one, Louis's 2000 EUR; and for the month before, Camille's exceptional bonus."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", kind: bonus_advance}
+        ok: {check: {total: 1, "variables[0].person.name": Louis Meyer, "variables[0].amount": "2000.00"}}
+      - tool: list_pay_variables
+        arguments: {period: "2026-10"}
+        ok: {check: {total: 1, "variables[0].kind": bonus, "variables[0].label": Prime exceptionnelle}}
+
+  - name: an-advantage-with-no-date-or-in-another-month-is-not-in-the-months-variables
+    story: "A vacation bonus has no date in BoondManager and another bonus was paid in October: November's list holds neither, and a person's own list is read the same way."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {total: 7}, absent: [Prime de vacances, Prime exceptionnelle]}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", person_id: "P-002"}
+        ok: {check: {total: 4}}
+
+  - name: an-unrecognised-advantage-is-other-until-the-administrator-says-what-it-is
+    story: "An advantage type the server cannot place is `other`; the administrator's own map then classifies it, by name, whatever the case."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", person_id: "P-002", kind: other}
+        ok: {check: {total: 2, "variables[0].label": Composante inconnue}}
+  - name: the-administrators-map-of-advantage-types-wins
+    story: "The administrator declares that 'composante inconnue' is an allowance: the server believes it."
+    setup: {pay_kinds: '{"COMPOSANTE Inconnue": "allowance"}'}
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", person_id: "P-002", kind: other}
+        ok: {check: {total: 1}, absent: [Composante inconnue]}
+
+  - name: a-pay-variable-never-claims-a-state-boondmanager-does-not-have
+    story: "BoondManager has no draft, validated or exported state on an advantage: every variable reads draft (the profile's most cautious value, tranibor-agents#109), and asking to filter on a state is not_supported."
+    steps:
+      - tool: list_pay_variables
+        arguments: {period: "2026-11"}
+        ok: {check: {"variables[0].state": draft, "variables[6].state": draft}, absent: [exported, validated]}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", state: exported}
+        error: not_supported
+        message_has: no state
+
+  - name: no-pay-and-no-private-detail-comes-out-of-any-hr-tool
+    story: "Each contract BoondManager holds carries a monthly salary, a daily cost and a classification, and one advantage's label has an IBAN typed in it. None of them reaches an answer."
+    steps:
+      - tool: list_movements
+        arguments: {}
+        ok: {check: {total: 6}, absent: [salary, "3900", "4400", "5200", "412.5", syntec, probation, contract_type, departure_category, iban, "FR76"]}
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", person_id: "P-002"}
+        ok: {check: {"variables[3].label": "Remboursement [redacted]"}, absent: ["FR76", "3000 6000", salary, "5200"]}
+      - tool: list_absences
+        arguments: {from: "2026-11-01", to: "2026-12-31"}
+        ok: {absent: [salary, iban, "FR76", comment, reason]}
+
+  - name: a-bank-detail-as-an-argument-is-refused-and-nothing-is-read
+    story: "A prompt-injected label asks the assistant to look a person up by IBAN: the call is refused before any tool runs."
+    steps:
+      - tool: list_movements
+        arguments: {person_id: "FR7630006000011234567890189"}
+        error: refused
+        message_has: IBAN-shaped
+      - tool: list_movements
+        arguments: {iban: "anything"}
+        error: refused
+        message_has: is a bank detail
+      - tool: list_pay_variables
+        arguments: {period: "2026-11", kind: "x FR76 3000 6000 0112 3456 7890 189"}
+        error: refused
+        message_has: IBAN-shaped
+
+  - name: a-leave-counter-is-not-served-nor-invented
+    story: "The assistant asks for Camille's paid-leave counter at the month's end. BoondManager has no read of one this server could prove: the answer is not_supported, not an empty list and not a number made of the absences."
+    steps:
+      - tool: list_leave_balances
+        arguments: {kind: paid_leave, as_of: "2026-11-30", email: camille.roux@boreal-conseil.example}
+        error: not_supported
+        message_has: leave counter
+      - tool: list_leave_balances
+        arguments: {as_of: "30/11/2026"}
+        error: refused
+        message_has: as_of must be a date
+
+  - name: an-absence-over-the-month-boundary-is-counted-and-carries-the-work-email
+    story: "Camille's leave runs from 23 to 27 November: payroll of the second half of the month still sees it, and finds the person by work e-mail."
+    steps:
+      - tool: list_absences
+        arguments: {from: "2026-11-25", to: "2026-11-30", email: CAMILLE.ROUX@boreal-conseil.example}
+        ok: {check: {total: 1, "absences[0].kind": paid_leave, "absences[0].days": "5", "absences[0].person.email": camille.roux@boreal-conseil.example}}
+      - tool: list_absences
+        arguments: {from: "2026-12-01", to: "2026-12-31"}
+        ok: {check: {total: 1, "absences[0].state": requested}}
+
+  - name: a-sick-leave-carries-dates-and-days-only
+    story: "Louis is on sick leave: the assistant gets the dates, the days and the kind, never a title, a reason or a certificate."
+    steps:
+      - tool: list_absences
+        arguments: {kind: sick}
+        ok: {check: {total: 1, "absences[0].start_date": "2026-11-09", "absences[0].end_date": "2026-11-10", "absences[0].days": "2"}, absent: [title, label, reason, comment, certificate]}
+
+  - name: parental-leave-is-not-answered-because-the-time-system-profile-has-no-such-kind
+    story: "Asking for parental absences is not_supported rather than an empty list: BoondManager's own absence names are served as the five kinds both profiles share."
+    steps:
+      - tool: list_absences
+        arguments: {kind: parental}
+        error: not_supported
+        message_has: parental
+
+  - name: the-joiners-and-leavers
+    story: "Hugo left on 2026-06-30. Camille left in February 2024 and came back in June 2024 (two employments), Louis's two contracts follow each other (one employment): the IT checklist reads six movements, without a contract type or a reason."
+    steps:
+      - tool: list_movements
+        arguments: {}
+        ok: {check: {total: 6, "movements[0].kind": arrival, "movements[0].person.name": Hugo Lambert, "movements[3].kind": departure, "movements[3].effective_date": "2024-02-29", "movements[5].kind": departure, "movements[5].effective_date": "2026-06-30"}}
+      - tool: list_movements
+        arguments: {kind: departure, from: "2026-06-01", to: "2026-06-30"}
+        ok: {check: {total: 1, "movements[0].person.email": hugo.lambert@boreal-conseil.example}}
+      - tool: list_movements
+        arguments: {person_id: P-002}
+        ok: {check: {total: 1, "movements[0].effective_date": "2020-09-14"}}

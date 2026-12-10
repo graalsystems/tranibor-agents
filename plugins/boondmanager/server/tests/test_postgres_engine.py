@@ -243,27 +243,36 @@ async def test_invoices_and_no_bank_detail_leaks(executor: SqliteExecutor, datas
 
 
 async def test_absences(reader: PostgresReader) -> None:
-    page = await reader.list_absences(person_id=None, start=None, end=None, kind=None, state=None, **ALL)
+    page = await reader.list_absences(person_id=None, email=None, start=None, end=None, kind=None, state=None, **ALL)
     assert page.total == 54
     validate("list_absences", {"absences": page.items, "total": page.total, "next_cursor": None})
     first = page.items[0]
     mine = await reader.list_absences(
-        person_id=first["person"]["id"], start=None, end=None, kind=None, state=None, **ALL
+        person_id=first["person"]["id"], email=None, start=None, end=None, kind=None, state=None, **ALL
     )
     assert first in mine.items and all(a["person"]["id"] == first["person"]["id"] for a in mine.items)
     window = await reader.list_absences(
-        person_id=None, start=date(2026, 8, 1), end=date(2026, 8, 31), kind=None, state=None, **ALL
+        person_id=None, email=None, start=date(2026, 8, 1), end=date(2026, 8, 31), kind=None, state=None, **ALL
     )
-    assert window.items and all("2026-08-01" <= a["start_date"] <= "2026-08-31" for a in window.items)
+    assert window.items and all(a["start_date"] <= "2026-08-31" and a["end_date"] >= "2026-08-01" for a in window.items)
+    # The work e-mail, the HR profile's join key, comes from the mirror's `boond_resources.email1`.
+    assert all(a["person"].get("email") for a in page.items)
+    who = first["person"]["email"].upper()
+    by_email = await reader.list_absences(person_id=None, email=who, start=None, end=None, kind=None, state=None, **ALL)
+    assert by_email.items and all(a["person"]["email"] == first["person"]["email"] for a in by_email.items)
     kinds = {a["kind"] for a in page.items}
     one_kind = next(iter(kinds))
     assert all(
         a["kind"] == one_kind
         for a in (
-            await reader.list_absences(person_id=None, start=None, end=None, kind=one_kind, state=None, **ALL)
+            await reader.list_absences(
+                person_id=None, email=None, start=None, end=None, kind=one_kind, state=None, **ALL
+            )
         ).items
     )
-    approved = await reader.list_absences(person_id=None, start=None, end=None, kind=None, state="approved", **ALL)
+    approved = await reader.list_absences(
+        person_id=None, email=None, start=None, end=None, kind=None, state="approved", **ALL
+    )
     assert all(a["state"] == "approved" for a in approved.items)
 
 
@@ -396,7 +405,7 @@ async def test_the_two_engines_give_the_same_answers(reader: PostgresReader) -> 
             "list_invoices",
             {"client_id": None, "order_id": None, "project_id": None, "period": None, "state": None, "number": None},
         ),
-        ("list_absences", {"person_id": None, "start": None, "end": None, "kind": None, "state": None}),
+        ("list_absences", {"person_id": None, "email": None, "start": None, "end": None, "kind": None, "state": None}),
     ]
 
     def by_id(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -474,7 +483,10 @@ async def test_on_a_real_postgres(dataset: dict[str, Any]) -> None:
                     "number": None,
                 },
             ),
-            ("list_absences", {"person_id": None, "start": date(2026, 8, 1), "end": None, "kind": None, "state": None}),
+            (
+                "list_absences",
+                {"person_id": None, "email": None, "start": date(2026, 8, 1), "end": None, "kind": None, "state": None},
+            ),
             (
                 "list_expense_lines",
                 {

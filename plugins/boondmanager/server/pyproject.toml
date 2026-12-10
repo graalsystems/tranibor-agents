@@ -1,7 +1,7 @@
 [project]
 name = "tranibor-boondmanager"
-version = "0.1.0"
-description = "MCP server for BoondManager (time, orders, invoices, expenses), implementing the time-billing profile, governed by Tranibor."
+version = "0.2.0"
+description = "MCP server for BoondManager (time, orders, invoices, expenses, HR administration), implementing the time-billing and hr-admin profiles, governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "GRAAL.SYSTEMS SAS" }]

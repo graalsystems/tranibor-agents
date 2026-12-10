@@ -9,23 +9,30 @@ answer is never staler than its call. Every HTTP request goes through the shared
 
 What BoondManager cannot say honestly answers `not_supported`: the deliveries (missions, not delivery notes),
 the projects of a person.
+
+The two HR reads that have no collection (`list_pay_variables`, `list_movements`) cost one call per person:
+`GET /resources/{id}/advantages` and `GET /resources/{id}/administrative` (measured in production; the bulk
+`/advantages` is a 403 and `GET /contracts` a 405). A scan is held for `HR_SNAPSHOT_TTL` seconds, so the pages of
+one listing do not each spend it again, and no longer: an answer is never staler than that.
 """
 
 from __future__ import annotations
 
 import calendar
 import contextlib
+import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 import httpx
 
-from .. import mapping
+from .. import hr, mapping
 from ..config import Settings
 from ..counter import CallCounter
 from ..errors import Conflict, NotFound, NotSupported
-from ..profile import Page, money, number, paginate
+from ..profile import Page, money, number, overlaps, paginate
 from ..rows import normalise_item
 from .base import NewInvoice
 from .boond_client import BoondClient, build_client_jwt
@@ -33,6 +40,9 @@ from .boond_client import BoondClient, build_client_jwt
 Row = dict[str, Any]
 
 _ENTITY = {"resources": "person", "companies": "company", "projects": "project", "orders": "order"}
+
+#: How long the per-person scan of an HR read is kept (seconds): long enough to page through it, fresh enough.
+HR_SNAPSHOT_TTL = 60.0
 
 
 def _today() -> date:
@@ -89,9 +99,12 @@ class _Lookups:
 class ApiReader:
     name = "api"
 
-    def __init__(self, client: BoondClient, settings: Settings) -> None:
+    def __init__(self, client: BoondClient, settings: Settings, clock: Callable[[], float] = time.monotonic) -> None:
         self.client = client
         self.inactive = settings.inactive_resource_states
+        self.pay_kinds = dict(settings.pay_kinds)
+        self._clock = clock
+        self._held: dict[tuple[str, str | None], tuple[float, Any]] = {}
 
     # ── people ───────────────────────────────────────────────────────────────
 
@@ -324,6 +337,7 @@ class ApiReader:
         self,
         *,
         person_id: str | None,
+        email: str | None,
         start: date | None,
         end: date | None,
         kind: str | None,
@@ -332,18 +346,92 @@ class ApiReader:
         offset: int,
     ) -> Page:
         params = _window(start, end)
-        out = [mapping.absence(r) for r in _rows(await self.client.walk("/absences", params))]
+        owners = {str(r["id"]): r for r in _rows(await self.client.walk("/resources"))}  # the work e-mail is theirs
+        out = [
+            mapping.absence(r, owners.get(str(r.get("absences_report__resource__id"))))
+            for r in _rows(await self.client.walk("/absences", params))
+        ]
         out = [
             a
             for a in out
             if (person_id is None or a["person"]["id"] == person_id)
+            and (email is None or a["person"].get("email", "").casefold() == email.casefold())
             and (kind is None or a["kind"] == kind)
             and (state is None or a["state"] == state)
-            and (start is None or a["start_date"] >= start.isoformat())
-            and (end is None or a["start_date"] <= end.isoformat())
+            and overlaps(a["start_date"], a["end_date"], start, end)
         ]
         out.sort(key=lambda a: (a["start_date"], a["id"]))
         return paginate(out, limit, offset)
+
+    # ── the HR reads: one call per person ────────────────────────────────────
+
+    async def _snapshot(self, name: str, person_id: str | None, load: Callable[[], Awaitable[Any]]) -> Any:
+        key = (name, person_id)
+        now = self._clock()
+        kept = self._held.get(key)
+        if kept is not None and kept[0] > now:
+            return kept[1]
+        value = await load()
+        self._held = {k: v for k, v in self._held.items() if v[0] > now}
+        self._held[key] = (now + HR_SNAPSHOT_TTL, value)
+        return value
+
+    async def _owners(self, person_id: str | None) -> list[Row]:
+        """The people an HR read goes through: the one asked for (none when unknown), or every resource."""
+        if person_id is None:
+            return sorted(_rows(await self.client.walk("/resources")), key=_id_key)
+        try:
+            body = await self.client.get(f"/resources/{person_id}", missing_is="person")
+        except NotFound:
+            return []
+        return [normalise_item(body["data"])]
+
+    async def list_pay_variables(
+        self, *, period: str, person_id: str | None, kind: str | None, limit: int, offset: int
+    ) -> Page:
+        async def load() -> list[tuple[Row, list[Row]]]:
+            scan: list[tuple[Row, list[Row]]] = []
+            for owner in await self._owners(person_id):
+                # A 404 is a person without the tab: nothing paid. A 403 is the API user's right and is an ERROR, not
+                # an empty answer: "nothing was paid" must never be what a missing right reads as.
+                try:
+                    items = await self.client.walk(f"/resources/{owner['id']}/advantages", missing_is="advantages")
+                except NotFound:
+                    items = []
+                scan.append((owner, [hr.advantage_fields(item) for item in items]))
+            return scan
+
+        scan = await self._snapshot("pay", person_id, load)
+        return paginate(hr.pay_variables(scan, period, kind, self.pay_kinds), limit, offset)
+
+    async def list_movements(
+        self, *, kind: str | None, start: date | None, end: date | None, person_id: str | None, limit: int, offset: int
+    ) -> Page:
+        async def load() -> list[dict[str, Any]]:
+            found: list[dict[str, Any]] = []
+            for owner in await self._owners(person_id):
+                try:
+                    body = await self.client.get(f"/resources/{owner['id']}/administrative", missing_is="person")
+                except NotFound:
+                    continue
+                data = body.get("data") or {}
+                wanted = {
+                    str(ref.get("id"))
+                    for ref in ((data.get("relationships") or {}).get("contracts") or {}).get("data") or []
+                }
+                # The contract in `included` carries its pay in production: only its two dates are kept, here.
+                spans = [
+                    span
+                    for item in body.get("included") or []
+                    if item.get("type") == "contract"
+                    and str(item.get("id")) in wanted
+                    and (span := hr.contract_span(item)) is not None
+                ]
+                found.extend(hr.movements(owner, spans))
+            return found
+
+        every = await self._snapshot("movements", person_id, load)
+        return paginate(hr.select_movements(every, kind, start, end), limit, offset)
 
     # ── expense lines ────────────────────────────────────────────────────────
 

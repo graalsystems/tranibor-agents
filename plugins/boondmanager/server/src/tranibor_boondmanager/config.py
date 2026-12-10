@@ -22,6 +22,7 @@ read when the new name is absent (former name, read until 0.32.0, ADR 0226).
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Mapping
 from urllib.parse import quote, urlsplit
@@ -29,6 +30,7 @@ from urllib.parse import quote, urlsplit
 from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
 
 from .engines.fake import scene_name
+from .hr import PAY_KINDS, normalise_name
 
 #: The platform's token variable, the current core's name first, then an older core's.
 TOKEN_ENVS = ("TRANIBOR_SERVER_TOKEN", "CHOREGOS_SERVER_TOKEN")
@@ -52,6 +54,22 @@ def _states(raw: str, name: str) -> tuple[int, ...]:
         return tuple(sorted({int(part) for part in raw.replace(" ", "").split(",") if part}))
     except ValueError as error:
         raise ValueError(f"{name} must be a comma-separated list of integers, got {raw!r}") from error
+
+
+def _pay_kinds(raw: str) -> dict[str, str]:
+    """`BOOND_PAY_KINDS`: a JSON object, the name of an advantage type to the profile's kind of pay variable."""
+    if not raw.strip():
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except ValueError:
+        raise ValueError('BOOND_PAY_KINDS must be a JSON object such as {"Prime exceptionnelle": "bonus"}') from None
+    if not isinstance(loaded, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in loaded.items()):
+        raise ValueError("BOOND_PAY_KINDS must be a JSON object of text to text")
+    bad = sorted({v for v in loaded.values() if v not in PAY_KINDS})
+    if bad:
+        raise ValueError(f"BOOND_PAY_KINDS: {', '.join(bad)} is not a kind of pay variable ({', '.join(PAY_KINDS)})")
+    return {normalise_name(k): v for k, v in loaded.items()}
 
 
 def _integer(source: Mapping[str, str], name: str, default: int) -> int:
@@ -98,6 +116,9 @@ class Settings(BaseModel):
     #: The name this instance reports in `get_provider` (the platform's connector name is not visible here).
     instance: str = "boondmanager"
     entity: str | None = None
+    #: The administrator's own map of an advantage type's name (casefolded) to a kind of pay variable; what it
+    #: does not list is classified by `hr.classify`.
+    pay_kinds: dict[str, str] = {}
 
     @model_validator(mode="after")
     def _a_configuration_this_version_serves(self) -> Settings:
@@ -180,6 +201,7 @@ class Settings(BaseModel):
             "insecure_dev": _first(source, INSECURE_DEV_ENVS) == "1",
             "instance": source.get("BOOND_INSTANCE") or "boondmanager",
             "entity": source.get("BOOND_ENTITY") or None,
+            "pay_kinds": _pay_kinds(source.get("BOOND_PAY_KINDS") or ""),
         }
         if source.get("BOOND_FAKE", "") in ("1", "true", "yes"):
             return cls(fake=True, scene=scene_name(source.get("BOOND_FAKE_SCENE") or "default"), **common)

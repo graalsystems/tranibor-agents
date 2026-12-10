@@ -130,6 +130,7 @@ class Reader(Protocol):
         self,
         *,
         person_id: str | None,
+        email: str | None,
         start: date | None,
         end: date | None,
         kind: str | None,
@@ -151,6 +152,22 @@ class Reader(Protocol):
         limit: int,
         offset: int,
     ) -> Page: ...
+
+
+class HrReader(Protocol):
+    """The two reads of `hr-admin/hr-admin@1` that need BoondManager's per-person routes (advantages, contracts)."""
+
+    async def list_pay_variables(
+        self, *, period: str, person_id: str | None, kind: str | None, limit: int, offset: int
+    ) -> Page:
+        """The paid advantages of `period` as pay variables (hr.py). `person_id` narrows the calls to one person."""
+        ...
+
+    async def list_movements(
+        self, *, kind: str | None, start: date | None, end: date | None, person_id: str | None, limit: int, offset: int
+    ) -> Page:
+        """Arrivals and departures from the contracts' dates (hr.py)."""
+        ...
 
 
 class Writer(Protocol):
@@ -181,7 +198,7 @@ class Writer(Protocol):
         ...
 
 
-class Backend(Reader, Writer, Protocol):
+class Backend(Reader, HrReader, Writer, Protocol):
     """One reader and one writer, as the server composes them."""
 
     def describe(self) -> dict[str, Any]:
@@ -198,6 +215,8 @@ class Composite:
     reader: Reader
     writer: Writer
     provider: dict[str, Any]
+    #: Who serves the HR reads whose routes the mirror does not hold: always the REST reader.
+    hr: HrReader | None = None
     closers: list[Any] = field(default_factory=list)
     name: str = "composite"
 
@@ -211,9 +230,12 @@ class Composite:
     def __getattr__(self, attribute: str) -> Any:
         if attribute in _WRITER_METHODS:
             return getattr(self.writer, attribute)
+        if attribute in _HR_METHODS and self.hr is not None:
+            return getattr(self.hr, attribute)
         return getattr(self.reader, attribute)
 
 
+_HR_METHODS = frozenset({"list_pay_variables", "list_movements"})
 _WRITER_METHODS = frozenset(
     {"draft_of_action", "drafts_of", "create_invoice_draft", "discard_invoice_draft", "decide_expense_line"}
 )

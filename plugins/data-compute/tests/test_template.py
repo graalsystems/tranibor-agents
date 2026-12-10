@@ -81,14 +81,6 @@ def test_the_workflow_follows_the_core_s_schema_but_for_the_tools_of_a_job() -> 
     jsonschema.validate(document, schema)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "core 0.30.2 (and main): `workflow.schema.json` `$defs/jobActor` has additionalProperties false and no "
-        "`tools`, while `JobTools` is in the pydantic model, accepted by `tranibor workflow validate` and "
-        "documented by ADR 0056. Remove this marker when the core's schema carries it."
-    ),
-)
 def test_the_core_s_json_schema_accepts_the_tools_of_a_job() -> None:
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.loads(

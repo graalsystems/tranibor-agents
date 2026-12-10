@@ -39,7 +39,9 @@ from .counter import CallCounter
 from .engines.base import Backend, Composite
 from .engines.fake import FakeBoond
 from .errors import BoondError, Refused
+from .member import acting_with, token_from_headers
 from .profile import DEFAULT_PAGE, refuse_bank_details
+from .redaction import RedactingFilter
 from .tools import TimeBillingTools
 
 HEALTH_PATH = "/healthz"
@@ -89,6 +91,7 @@ def configure_logging() -> None:
             ],
         )
     )
+    handler.addFilter(RedactingFilter())  # a member's secret is masked in any line, whoever wrote it
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.INFO)
@@ -184,7 +187,10 @@ class BoondServer(MCPServer):
                 raise ToolError(f"Error executing tool {name}: refused: {name} takes no argument {', '.join(unknown)}")
         # The profile's `from` is the parameter `from_` of the function, and the pydantic model the SDK builds.
         arguments = {("from_" if key == "from" else key): value for key, value in arguments.items()}
-        return await super().call_tool(name, arguments, context)
+        # The member's own token (core ADR 0278), for this call only; absent, a call that reaches BoondManager is
+        # answered `not linked` (see member.py).
+        with acting_with(token_from_headers(getattr(context, "headers", None))):
+            return await super().call_tool(name, arguments, context)
 
 
 def build_server(runtime: Runtime) -> MCPServer:

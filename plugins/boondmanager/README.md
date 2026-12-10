@@ -25,6 +25,15 @@ from the profile (`server/scripts/render_descriptor.py`).
 Everything HR was proved on the BoondManager simulator and a stubbed API only; **nothing has run against a real
 BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
+## Versions
+
+- **0.3.0** - each member's own API user token (core ADR 0278, `member_secret_fields`): the call to BoondManager is
+  signed with the token of the person it is made for. **Breaking:** the organisation-level `user_token` field is
+  removed (an installed instance must drop it; `clientToken`/`clientKey` stay the organisation's), and a call without
+  the member's token, a scheduled or person-less call included, is `not linked`. Needs a core that serves ADR 0278.
+  The `postgres` read engine needs no token; writes and `api` reads do.
+- **0.2.0** - also the `hr-admin/hr-admin@1` provider.
+
 Develop in `server/`: `uv run ruff check . && uv run mypy --strict src && uv run pytest -q`. The tests run on the
 server's fake; `tests/test_api_engine.py` also plays the REST engine against the private BoondManager simulator
 when it is installed (`uv pip install -e <boondmanager-mock>`) and skips otherwise, and the real-PostgreSQL test

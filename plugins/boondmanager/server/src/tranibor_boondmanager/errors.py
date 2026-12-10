@@ -49,3 +49,10 @@ class BackendError(BoondError):
     """Anything else the system answered, or no answer."""
 
     code = "backend_error"
+
+
+class NotLinked(BoondError):
+    """The call is made for a person who has not given the server their own BoondManager API user token.
+    Nothing was sent to BoondManager (and nothing was counted): no other token is ever substituted."""
+
+    code = "not linked"

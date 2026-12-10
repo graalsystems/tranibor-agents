@@ -12,10 +12,9 @@ values: []
 fields:
   read_engine: "`api` to read BoondManager's REST API, `postgres` to read a mirror of it"
   base_url: "`https://<your BoondManager host>/api`, without a trailing slash"
-  user_token: "the userToken of the dedicated API access"
-  client_token: "the clientToken of the same access"
-  client_key: "the clientKey of the same access"
-  validator_resource_id: "the BoondManager resource id of the dedicated API user"
+  client_token: "the organisation's clientToken (the API access)"
+  client_key: "the organisation's clientKey (the API access)"
+  validator_resource_id: "the BoondManager resource id of the validating user"
   daily_call_limit: "the most calls sent to BoondManager in a UTC day, 1 to 1999 (1000 when empty)"
   postgres_url: "the mirror's address as `http://<host>:<port>`, for the `postgres` engine only"
   postgres_database: "the mirror's database name, for the `postgres` engine only"
@@ -36,8 +35,11 @@ any HR administration server serves, so an agent that uses either profile works 
 other provider. Where your absences and pay variables live in BoondManager rather than in a separate HR product, it is
 your HR provider. Install both plugins with it.
 
-- **The server reaches BoondManager's REST API** with an API access (`userToken`, `clientToken`, `clientKey`) and
-  signs each call as BoondManager asks (the `X-Jwt-Client-Boondmanager` header). Writes always go this way.
+- **The server reaches BoondManager's REST API** with the organisation's API access (`clientToken`, `clientKey`) **and the
+  API user token (`userToken`) of the member the call is made for**, and signs each call as BoondManager asks (the
+  `X-Jwt-Client-Boondmanager` header). Writes always go this way. A call made for a person without their token is
+  answered `not linked` and sends nothing; so is a call with no person (a schedule, a trigger): there is no
+  organisation-level user token and no fallback.
 - **Reads come from one of two engines**, your choice per instance. `api` reads BoondManager directly: always
   current, and every read is a call that counts against the ceiling. `postgres` reads a mirror of BoondManager
   that your own pipeline fills, with the schema written in the plugin's `PROFILE.md`, "The postgres engine": it
@@ -82,9 +84,11 @@ your HR provider. Install both plugins with it.
    its paid advantages** (a missing right on those answers `backend_error … 403`, never an empty month); create and delete on **draft invoices**; the right to validate, reject and
    reopen **expenses reports** (and be a validator allowed on them). No administration right, no access to
    banking or payment data.
-3. **An API access** for that user (Settings, Security, API access, or your administrator's tool for it): it gives
-   the `userToken`, the `clientToken` and the `clientKey`. Copy each into the matching field of Tranibor once; the
-   console never shows them again. Revoke the access at BoondManager if one leaks.
+3. **An API access** (Settings, Security, API access, or your administrator's tool for it): it gives the
+   `clientToken` and the `clientKey`, which an administrator copies into the matching fields of Tranibor once; the
+   console never shows them again. **Each member** then types their own `userToken` once in Tranibor, My account >
+   linked accounts (it is sealed and never shown again), and BoondManager decides what that member may read. Revoke
+   a token at BoondManager if one leaks; an administrator can also delete a member's token in Tranibor.
 4. If you chose `postgres`: create the mirror by the schema of `PROFILE.md`, load it with your pipeline, and a
    **read-only** database user for it (`SELECT` on that schema's tables and nothing else).
 
@@ -100,7 +104,7 @@ by discarding it, a validation or a rejection by reopening the line.
 ## In Tranibor
 
 1. Catalogue, **Plugins**, `boondmanager`, **Configure**.
-2. Fill `read_engine`, `base_url`, `user_token`, `client_token`, `client_key` and `validator_resource_id`, and
+2. Fill `read_engine`, `base_url`, `client_token`, `client_key` and `validator_resource_id`, and
    for `postgres` the mirror's four fields. Raise or lower `daily_call_limit` to what your deployment can spare.
    The server refuses to start on a `base_url` that is not https, that carries a credential, on a missing field,
    or on a limit of 2,000 or more, and says which in its log; it opens no connection until its first call.

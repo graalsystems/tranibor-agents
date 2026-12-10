@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
+from pydantic import SecretStr
 
 from tranibor_boondmanager.config import Settings
 from tranibor_boondmanager.counter import CallCounter
@@ -34,6 +35,7 @@ from tranibor_boondmanager.errors import (
     NotSupported,
     RateLimited,
 )
+from tranibor_boondmanager.member import acting_with
 
 os.environ.setdefault("BOOND_MOCK_ADMIN_ENABLED", "true")
 os.environ.setdefault("BOOND_MOCK_EVOLUTION_INTERVAL", "3600")
@@ -46,7 +48,6 @@ def _settings(base_url: str = "https://boond.example/api", **over: Any) -> Setti
     values: dict[str, Any] = {
         "read_engine": "api",
         "base_url": base_url,
-        "user_token": SECRETS["user"],
         "client_token": SECRETS["client"],
         "client_key": SECRETS["key"],
         "validator_resource_id": 2,
@@ -192,9 +193,9 @@ async def test_a_429_of_the_system_is_rate_limited_and_not_retried(world: World)
 
 async def test_wrong_credentials_are_a_backend_error_that_names_no_token(world: World) -> None:
     http = httpx.AsyncClient(base_url="http://boond.test/api", transport=world.shim)
-    bad = _settings(client_key="the-wrong-key-xyz", user_token="secret-user-abc")
+    bad = _settings(client_key="the-wrong-key-xyz")
     reader, _, _ = build_api_backends(bad, CallCounter(10), http)
-    with pytest.raises(BackendError) as caught:
+    with acting_with(SecretStr("secret-user-abc")), pytest.raises(BackendError) as caught:
         await reader.get_person("1")
     message = str(caught.value)
     for leaked in ("the-wrong-key-xyz", "secret-user-abc", "mock-client-token", "eyJ"):

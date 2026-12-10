@@ -129,15 +129,13 @@ def test_the_rest_of_the_descriptor() -> None:
     )
     assert "webhook" not in d
     properties = d["config_schema"]["properties"]
-    assert (
-        set(d["secret_fields"]) == {"user_token", "client_token", "client_key", "postgres_password"} <= set(properties)
-    )
+    assert set(d["secret_fields"]) == {"client_token", "client_key", "postgres_password"} <= set(properties)
     assert properties["read_engine"]["enum"] == list(READ_ENGINES) == ["api", "postgres"]
     assert properties["daily_call_limit"]["maximum"] == 1999 and properties["daily_call_limit"]["default"] == 1000
     assert set(d["config_schema"]["required"]) <= set(properties)
     assert set(d["egress"]["from_fields"]) == {"base_url", "postgres_url"} <= set(properties)
     assert {p["x-env"] for p in properties.values()} == {
-        "BOOND_READ_ENGINE", "BOOND_BASE_URL", "BOOND_USER_TOKEN", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY",
+        "BOOND_READ_ENGINE", "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY",
         "BOOND_VALIDATOR_RESOURCE_ID", "BOOND_DAILY_CALL_LIMIT", "BOOND_POSTGRES_URL", "BOOND_POSTGRES_DATABASE",
         "BOOND_POSTGRES_USER", "BOOND_POSTGRES_PASSWORD", "BOOND_POSTGRES_SCHEMA", "BOOND_INACTIVE_RESOURCE_STATES",
         "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
@@ -149,7 +147,6 @@ def test_every_field_of_the_form_is_one_the_settings_read_and_the_other_way_roun
     env = {
         "BOOND_READ_ENGINE": "api",
         "BOOND_BASE_URL": "https://ui.boondmanager.example/api",
-        "BOOND_USER_TOKEN": "u",
         "BOOND_CLIENT_TOKEN": "c",
         "BOOND_CLIENT_KEY": "k",
         "BOOND_VALIDATOR_RESOURCE_ID": "7",

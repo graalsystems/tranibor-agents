@@ -25,7 +25,11 @@ page is a bug.**
   distinct report on the page to know whether a receipt is attached; a decision on an expense line walks
   `/expenses` to count the report's lines. Prefer the `postgres` engine for heavy reading.
 - **Authentication.** `X-Jwt-Client-Boondmanager`: an HS256 JWT over `{userToken, clientToken}` signed with the
-  `clientKey`, built per request. Tokens never appear in a log or an error.
+  `clientKey`, built per request. The `clientToken` and `clientKey` are the organisation's; the `userToken` is the
+  calling member's own, read per call from `X-Tranibor-Member-Secret-User-Token` (core ADR 0278), never configured.
+  Without it a call that reaches BoondManager is `not linked` (nothing is sent or counted); there is no
+  organisation-level user token and no fallback, because the platform sends nothing both for a call with no person
+  and for a person who has set nothing. Tokens never appear in a log or an error.
 - **No redirect is followed, nothing is retried, and the server reaches only the host of `base_url`.**
 
 ## The HR profile (`hr-admin/hr-admin@1`)

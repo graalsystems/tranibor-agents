@@ -29,7 +29,6 @@ def _settings() -> Settings:
     return Settings(
         read_engine="api",
         base_url=BASE,
-        user_token="u",
         client_token="c",
         client_key="k",
         validator_resource_id=2,

@@ -3,7 +3,8 @@
 The profile `documents/documents@1` of live, permission-exact document search: what any document source's MCP server
 must serve so that an agent can search and read what a person may see, wherever it lives. This plugin holds only the
 profile and its conformance suite; a provider plugin brings the server that `implements: [documents/documents@1]`
-([`documents-sharepoint`](../documents-sharepoint/README.md) today), and the agents that use it come with the
+([`documents-sharepoint`](../documents-sharepoint/README.md) and
+[`documents-confluence`](../documents-confluence/README.md) today), and the agents that use it come with the
 workflows that need them.
 
 | Part | Path | What it is |
@@ -41,5 +42,6 @@ conformance package's own tests.
 ## Not proven
 
 The profile has been run against a fake only, never against a real SharePoint or Confluence. `read_document` is
-text-only by design: a provider says which file types it renders in `capabilities` (`read:xlsx`), and answers
-`unsupported_format` for the others.
+text-only by design: a provider says which file types it renders in `capabilities` (`read:xlsx`, `read:docx`, `read:html`),
+and answers `unsupported_format` for the others. A provider may add a typed error of its own: `documents-sharepoint`
+answers `no_text_layer` for a PDF with no text, which the profile's list does not name yet.

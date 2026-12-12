@@ -38,6 +38,7 @@ SERVERS = (
     "plugins/microsoft-365/*",
     "plugins/microsoft-365-desk/*",
     "plugins/documents-sharepoint/*",
+    "plugins/documents-confluence/*",
 )
 
 RULES = (

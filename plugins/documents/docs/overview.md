@@ -1,9 +1,9 @@
 ---
 title: "Documents: the documents plugin and its providers"
 sidebar_label: Documents
-description: "The documents plugin: the documents/documents@1 profile, live and permission-exact search and reading of the documents a person may see at a source, nothing indexed or stored. Provider: SharePoint."
+description: "The documents plugin: the documents/documents@1 profile, live and permission-exact search and reading of the documents a person may see at a source, nothing indexed or stored. Providers: SharePoint, Confluence."
 profile: documents/documents@1
-provider_labels: "documents-sharepoint: SharePoint"
+provider_labels: "documents-sharepoint: SharePoint; documents-confluence: Confluence"
 ---
 
 # Documents: the documents plugin and its providers
@@ -16,7 +16,7 @@ An agent that can find and read what a person may see, wherever it lives. The wo
   `documents/documents@1` for one product, and ships the setup page of its connector.
 
 You install `documents` and at least one provider. An agent names the profile, never a product, so the same agent
-works with SharePoint today and another source tomorrow, or with several at once.
+works with SharePoint or Confluence, and with another source tomorrow, or with several at once.
 
 ## The promise
 
@@ -40,7 +40,8 @@ no agent yet: the agents that use the profile come with the workflows that need 
 
 | Provider | Plugin | What it serves | Setup |
 |:--|:--|:--|:--|
-| SharePoint | `documents-sharepoint` | SharePoint and OneDrive through Microsoft Graph, as each person (delegated `Files.Read.All` and `Sites.Read.All`); searches every file type, reads Excel workbooks as text | [Connect SharePoint and OneDrive documents](https://graal.systems/en/docs/agentic-platform/connectors/profiles/documents/documents-sharepoint) |
+| SharePoint | `documents-sharepoint` | SharePoint and OneDrive through Microsoft Graph, as each person (delegated `Files.Read.All` and `Sites.Read.All`); searches every file type, reads Excel workbooks as text and, with the tenant's hosts set, Word, PowerPoint, PDF (text layer), text, Markdown, CSV and HTML files | [Connect SharePoint and OneDrive documents](https://graal.systems/en/docs/agentic-platform/connectors/profiles/documents/documents-sharepoint) |
+| Confluence | `documents-confluence` | Confluence Cloud pages and blog posts, as each person with their own Atlassian email and API token; reads a page as Markdown | [Connect Confluence Cloud documents](https://graal.systems/en/docs/agentic-platform/connectors/profiles/documents/documents-confluence) |
 
 ## Install the documents plugin and a provider
 

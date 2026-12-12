@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: documents-confluence
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Search Confluence Cloud as each person, with their own Atlassian credentials and so their own rights: live,
+    permission-exact, nothing indexed or stored. Find pages and blog posts by words, narrow to a space or a date, list the
+    spaces a person sees, and read a page as Markdown with its links made absolute.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.31.7: the first core that sends a plugin's server a member's own secrets (`member_secret_fields`, ADR 0278),
+  # which is how each person's email and API token reach this server; it also knows profiles (`implements`, ADR 0224).
+  core: ">=0.31.7,<1.0.0"
+requires:
+  plugins: [{name: documents, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/documents-confluence.yaml]

@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-documents-sharepoint"
-version = "0.1.0"
+version = "0.2.0"
 description = "The `documents/documents@1` profile served for SharePoint and OneDrive (Microsoft Graph, delegated permissions only), governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
@@ -11,6 +11,12 @@ dependencies = [
   "pydantic>=2.10,<3",
   "structlog>=24.4",
   "uvicorn>=0.32",
+  # What `read_document` turns a downloaded file into Markdown with (src/.../convert.py): all pure Python.
+  "mammoth>=1.9,<2",            # .docx to HTML (MIT)
+  "pypdf>=5,<7",                # a PDF's text layer (BSD-3-Clause)
+  "markdownify>=1.1,<2",        # HTML to Markdown (MIT)
+  "beautifulsoup4>=4.12,<5",    # the HTML tree markdownify reads, and the links made absolute (MIT)
+  "defusedxml>=0.7.1,<1",       # every XML part of a .pptx is parsed with it (PSF)
 ]
 
 [project.scripts]
@@ -26,6 +32,10 @@ dev = [
   "types-pyyaml>=6.0",
   "jsonschema>=4.23",
   "types-jsonschema>=4.23",
+  "types-defusedxml>=0.7",
+  # Writers of the test documents only (a .docx, a .pptx): never in the image.
+  "python-docx>=1.1,<2",
+  "python-pptx>=1.0,<2",
   "tranibor-documents-conformance",
 ]
 
@@ -55,6 +65,11 @@ ignore = ["S101"]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# mammoth ships no stubs and no py.typed marker; convert.py is its only user and types what it takes from it.
+module = ["mammoth", "mammoth.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

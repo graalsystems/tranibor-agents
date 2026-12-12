@@ -3,17 +3,25 @@
 # of SharePoint and OneDrive through Microsoft Graph as the person a call is made for (delegated permissions only, a
 # `user_consent` connected account), and the procedure to register its Entra application. The profile, and whatever
 # uses it, live in the `documents` plugin, which this one requires.
+#
+# History. 0.1.0: search, sites, and the text of Excel workbooks (Graph's workbook API); every other file answers
+# `unsupported_format`. 0.2.0: `read_document` also reads Word, PowerPoint, PDF (text layer), text, Markdown, CSV and
+# HTML files, when the administrator sets the tenant's SharePoint and OneDrive hosts. The connector's configuration
+# gains `graph_url` (REQUIRED: the egress now comes from fields, `hosts` and `from_fields` being exclusive in the
+# core's schema, so a connector configured under 0.1.0 must set it, `https://graph.microsoft.com`, to start again),
+# `sharepoint_url` and `onedrive_url` (optional); a new error code, `no_text_layer`.
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: documents-sharepoint
-  version: 0.1.0
+  version: 0.2.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
     Search SharePoint and OneDrive as each person, with their delegated permissions only: live, permission-exact, nothing
     indexed or stored. Find documents by words, narrow to a site or a date, list the sites a person sees, and read an
-    Excel workbook as text; any other file is found, with its snippet and address, but not read here.
+    Excel workbook as text; with the tenant's SharePoint and OneDrive hosts set, also Word, PowerPoint, PDF (its text
+    layer), text, Markdown, CSV and HTML files. Any other file is found, with its snippet and address, but not read here.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.30.1: the first core that knows profiles (`implements`, ADR 0224); it also sends a plugin's server the person's
   # token of a `user_consent` connected account in X-Tranibor-User-Token (ADR 0135, ADR 0226), which a core before

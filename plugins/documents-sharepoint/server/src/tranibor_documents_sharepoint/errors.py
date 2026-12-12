@@ -7,8 +7,11 @@
 - `forbidden`: Graph refused the person (a permission the tenant has not consented to, a policy, a right).
 - `not_found`: the document or site does not exist, or the person may not see it (Graph does not tell, and
   neither does this server).
-- `unsupported_format`: the document exists and the person may see it, but this server cannot render it as text.
-- `too_large`: the document is over the size this server reads.
+- `unsupported_format`: the document exists and the person may see it, but this server cannot render it as text:
+  a format it does not read, a file that is corrupt or protected, or a connector with no download host set.
+- `no_text_layer`: a PDF that holds no text to extract (a scan, images only). This server does no OCR. Not one of
+  the profile's codes: it says why the document is unreadable, so that an agent does not retry or look for a fix.
+- `too_large`: the document is over the size this server reads (or converts to more than it can hold).
 - `rate_limited`, `upstream_error`: what Graph answered, or that it could not be reached.
 """
 
@@ -22,6 +25,7 @@ Code = Literal[
     "forbidden",
     "not_found",
     "unsupported_format",
+    "no_text_layer",
     "too_large",
     "rate_limited",
     "upstream_error",

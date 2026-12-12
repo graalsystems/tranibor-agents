@@ -26,6 +26,7 @@ TENANT = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9"
 CLIENT = "11111111-2222-4333-8444-555555555555"
 SCOPES = ["offline_access", "Files.Read.All", "Sites.Read.All"]
 CONFIG: dict[str, Any] = {
+    "graph_url": "https://graph.microsoft.com",
     "identity_modes": ["user_consent"],
     "user_consent": {
         "authorization_endpoint": f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/authorize",
@@ -92,7 +93,15 @@ def test_the_rest_of_the_descriptor() -> None:
         "mcp-http",
         {"mcp": "/mcp", "health": "/healthz"},
     )
-    assert d["egress"] == {"hosts": ["graph.microsoft.com"]}, "egress is Graph alone: never widened for a download host"
+    # `hosts` and `from_fields` are exclusive in the core's schema, and a field gives one https address: Graph is a
+    # fixed field (an enum of one value), and the tenant's two hosts are optional fields of their own.
+    assert d["egress"] == {"from_fields": ["graph_url", "sharepoint_url", "onedrive_url"]}
+    properties = d["config_schema"]["properties"]
+    assert properties["graph_url"]["enum"] == ["https://graph.microsoft.com"]
+    assert d["config_schema"]["required"] == ["graph_url"], "Graph is the one host that is never optional"
+    assert (
+        "sharepoint_url" not in d["config_schema"]["required"] and "onedrive_url" not in d["config_schema"]["required"]
+    )
     assert "secret_fields" not in d  # the server holds no credential
     assert "member_secret_fields" not in d and "webhook" not in d
 
@@ -108,10 +117,44 @@ def test_the_manifest_requires_the_profile_plugin_and_lists_the_server() -> None
 
 def test_the_consent_configuration_is_accepted() -> None:
     assert errors(CONFIG) == []
-    assert errors({}) == []  # a connector nobody configured yet: the server still deploys, and serves no one
+    assert errors({}) == ["'graph_url' is a required property"], "Graph's address is the one thing that is required"
     reordered = copy.deepcopy(CONFIG)
     reordered["user_consent"]["scopes"] = list(reversed(SCOPES))
     assert errors(reordered) == []
+
+
+HOSTS_SET = {"sharepoint_url": "https://contoso.sharepoint.com", "onedrive_url": "https://contoso-my.sharepoint.com"}
+
+
+def test_the_tenants_hosts_are_optional_and_are_accepted_as_urls_of_the_tenant() -> None:
+    assert errors({**CONFIG, **HOSTS_SET}) == []
+    assert errors({**CONFIG, "sharepoint_url": "https://contoso.sharepoint.com/"}) == []
+    assert errors({**CONFIG, "sharepoint_url": "https://contoso.sharepoint.com"}) == []  # one without the other
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("sharepoint_url", "http://contoso.sharepoint.com"),
+        ("sharepoint_url", "https://contoso.sharepoint.com/sites/team"),
+        ("sharepoint_url", "https://contoso.sharepoint.com:8443"),
+        ("sharepoint_url", "https://user@contoso.sharepoint.com"),
+        ("sharepoint_url", "https://sharepoint.com.evil.example"),
+        ("sharepoint_url", "https://evil.example"),
+        ("sharepoint_url", "https://*.sharepoint.com"),
+        ("sharepoint_url", "https://graph.microsoft.com"),
+        ("sharepoint_url", ["https://contoso.sharepoint.com"]),
+        ("sharepoint_url", "contoso.sharepoint.com"),
+        ("onedrive_url", "https://contoso.sharepoint.com"),
+        ("onedrive_url", "https://contoso-my.sharepoint.com.evil.example"),
+        ("onedrive_url", "https://evil.example/-my.sharepoint.com"),
+        ("graph_url", "https://graph.microsoft.us"),
+        ("graph_url", "https://evil.example"),
+        ("graph_url", "http://graph.microsoft.com"),
+    ],
+)
+def test_a_tenant_host_cannot_be_anything_but_a_sharepoint_one(field: str, value: Any) -> None:
+    assert errors({**CONFIG, field: value}), (field, value)
 
 
 @pytest.mark.parametrize(
@@ -146,6 +189,20 @@ def test_the_configuration_cannot_widen_the_consent(path: tuple[str, ...], value
         target = target[key]
     target[path[-1]] = value
     assert errors(config), path
+
+
+def test_the_server_reads_the_two_tenant_hosts_from_the_variables_the_descriptor_names() -> None:
+    from tranibor_documents_sharepoint.config import DOWNLOAD_HOST_ENVS
+
+    properties = descriptor()["config_schema"]["properties"]
+    assert (properties["sharepoint_url"]["x-env"], properties["onedrive_url"]["x-env"]) == DOWNLOAD_HOST_ENVS
+    settings = Settings.from_env(
+        {
+            properties["sharepoint_url"]["x-env"]: HOSTS_SET["sharepoint_url"],
+            properties["onedrive_url"]["x-env"]: HOSTS_SET["onedrive_url"],
+        }
+    )
+    assert settings.download_hosts == {"contoso.sharepoint.com", "contoso-my.sharepoint.com"}
 
 
 def test_the_declared_fake_is_what_switches_the_server_to_its_fake_and_no_administrator_reaches_it() -> None:

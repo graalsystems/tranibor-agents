@@ -10,12 +10,17 @@ that could answer for someone else or outlive a right withdrawn. It adds only li
 - the agent's words are quoted one by one into the KQL query (`kql.py`), the restrictions are built by the server;
 - an id is decoded and checked before it reaches a URL (`ids.py`).
 
-Reading a document's text is limited by egress, not by choice: see `workbook.py`. Only Excel workbooks (`.xlsx`)
-are read; every other file answers `unsupported_format`.
+Reading a document's text has two paths. An Excel workbook (`.xlsx`) is read through Graph's workbook API, on
+Graph itself (`workbook.py`). Word, PowerPoint, PDF (its text layer), text, Markdown, CSV and HTML are downloaded
+and converted in this process (`convert.py`), which needs the tenant's SharePoint and OneDrive hosts to be set on
+the connector (the download is a redirect to them, `graph.py`); without them those files answer
+`unsupported_format` and say which setting to fill. Any other file, the legacy binary formats (`.doc`, `.xls`,
+`.ppt`) included, answers `unsupported_format` too.
 """
 
 from __future__ import annotations
 
+import asyncio
 import html
 import mimetypes
 import re
@@ -25,7 +30,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel
 
-from . import ids, kql, workbook
+from . import convert, ids, kql, workbook
 from .errors import Failure, invalid
 from .graph import Graph
 
@@ -37,8 +42,8 @@ URL_CHARS = 2000
 MAX_QUERY = 500
 MAX_CONTAINER_QUERY = 100
 MIN_CHARS, MAX_CHARS, DEFAULT_CHARS = 1000, 60000, 20000
-#: The largest workbook this server asks Graph to open (bytes).
-MAX_WORKBOOK_BYTES = 25 * 1024 * 1024
+#: The largest file this server reads (bytes): a workbook it asks Graph to open, a file it downloads.
+MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_SITE_LOOKUPS = MAX_ITEMS
 SITE_PAGE = 50
 MAX_PAGES = 3
@@ -54,7 +59,18 @@ CAPABILITIES = [
     "acts_as_user",
     "read:xlsx",
 ]
+#: What a connector with a SharePoint or OneDrive host set reads besides workbooks.
+DOWNLOADED = [f"read:{extension}" for extension in convert.EXTENSIONS]
 SUPPORTED = "Excel workbooks (.xlsx)"
+SUPPORTED_DOWNLOADED = (
+    "Excel workbooks (.xlsx), Word (.docx), PowerPoint (.pptx), PDF with a text layer, "
+    "and .txt, .md, .csv and .html files"
+)
+NO_HOST = (
+    "this connector reads Excel workbooks (.xlsx) only until an administrator sets the SharePoint or OneDrive host "
+    "of the tenant (the connector's `sharepoint_url` and `onedrive_url`, for example https://contoso.sharepoint.com "
+    "and https://contoso-my.sharepoint.com), which is where Microsoft Graph serves a file's content from"
+)
 
 _TAG = re.compile(r"<[^>]*>")
 _BLANK = re.compile(r"\s+")
@@ -166,7 +182,8 @@ class Tools:
     # ---- get_provider ---------------------------------------------------------------------------
 
     def get_provider(self) -> Provider:
-        return Provider(name=NAME, product=PRODUCT, capabilities=list(CAPABILITIES))
+        reads = DOWNLOADED if self.graph.download_hosts else []
+        return Provider(name=NAME, product=PRODUCT, capabilities=[*CAPABILITIES, *reads])
 
     # ---- search_documents -----------------------------------------------------------------------
 
@@ -278,16 +295,13 @@ class Tools:
         if url is None:
             raise Failure("upstream_error", "Microsoft Graph gave no address for the document")
         mime = mime_of(name, meta.get("file"))
-        if not (name.lower().endswith(".xlsx") or mime == workbook.XLSX_MIME):
-            raise Failure(
-                "unsupported_format",
-                f"this server reads {SUPPORTED} only; {name!r} is {mime or 'of a type it does not know'}. "
-                "Its content is out of reach here: the person can open it at its url",
-            )
         size = meta.get("size")
-        if isinstance(size, int) and size > MAX_WORKBOOK_BYTES:
-            raise Failure("too_large", f"the workbook is {size} bytes; this server opens at most {MAX_WORKBOOK_BYTES}")
-        text = await workbook.render(self.graph, token, drive, item)
+        if name.lower().endswith(".xlsx") or mime == workbook.XLSX_MIME:
+            if isinstance(size, int) and size > MAX_FILE_BYTES:
+                raise Failure("too_large", f"the workbook is {size} bytes; this server opens at most {MAX_FILE_BYTES}")
+            text = await workbook.render(self.graph, token, drive, item)
+        else:
+            text = await self._converted(token, path, name, mime, url, size)
         page = text[offset : offset + max_chars]
         more = offset + len(page) < len(text)
         return Document(
@@ -300,6 +314,42 @@ class Tools:
             next_offset=offset + len(page) if more else None,
             modified_at=clip(meta.get("lastModifiedDateTime"), 40),
         )
+
+    async def _converted(self, token: str, path: str, name: str, mime: str | None, url: str, size: object) -> str:
+        """The text of a file this server downloads and converts; a typed failure for one it cannot."""
+        extension = convert.extension_of(name, mime)
+        if extension is None:
+            raise Failure(
+                "unsupported_format",
+                f"this server reads {SUPPORTED_DOWNLOADED if self.graph.download_hosts else SUPPORTED} only; "
+                f"{name!r} is {mime or 'of a type it does not know'} (a legacy binary format such as .doc, .xls "
+                "or .ppt is never read). Its content is out of reach here: the person can open it at its url",
+            )
+        if not self.graph.download_hosts:
+            raise Failure("unsupported_format", f"{name!r} is not read: {NO_HOST}. The person can open it at its url")
+        if isinstance(size, int) and size > MAX_FILE_BYTES:
+            raise Failure("too_large", f"the file is {size} bytes; this server reads at most {MAX_FILE_BYTES}")
+        data = await self.graph.download(token, f"{path}/content", MAX_FILE_BYTES)
+        try:
+            return await asyncio.to_thread(convert.to_markdown, extension, data)
+        except convert.NoText:
+            raise Failure(
+                "no_text_layer",
+                f"{name!r} is a PDF with no text layer (a scan, or images only) and this server does no OCR: "
+                f"the person can open it at {url}",
+            ) from None
+        except convert.Protected:
+            raise Failure(
+                "unsupported_format", f"{name!r} is protected by a password: the person can open it at {url}"
+            ) from None
+        except convert.TooBig as big:
+            raise Failure("too_large", f"{name!r} is too large to convert here ({big})") from None
+        except convert.Unreadable as unreadable:
+            raise Failure(
+                "unsupported_format",
+                f"{name!r} could not be read as a .{extension} file ({unreadable}): it may be corrupt, or not what "
+                f"its name says. The person can open it at {url}",
+            ) from None
 
     # ---- list_containers ------------------------------------------------------------------------
 

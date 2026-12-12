@@ -4,7 +4,8 @@
 # made for, with that person's token only (a `user_consent` connected account, the core's ADR 0135, sent in
 # X-Tranibor-User-Token, X-Choregos-User-Token from a core before 0.30.0), and refuses a call without one: it
 # holds no credential and no identity of its own, and indexes and stores nothing. Graph decides what each person
-# sees, at each call.
+# sees, at each call. The person's token goes to Graph and to nothing else: a file's download address, which Graph
+# names, is fetched without it.
 name: documents-sharepoint
 # The profile this server serves (declared by the `documents` plugin, which this plugin requires). The tools below
 # are the profile's, with at least its governance; the profile's conformance suite runs in ../server/tests.
@@ -23,10 +24,49 @@ paths: {mcp: /mcp, health: /healthz}
 # one Entra tenant (never `common` or `organizations`), and the scopes are the three delegated permissions
 # search and read need, nothing else. The server reads neither variable. See
 # procedures/connector.mcp.documents-sharepoint.md.
+#
+# The other three fields are the server's network, and the platform derives its egress from them (`egress.from_fields`
+# below reads one https address from each field, and takes `hosts` OR `from_fields`, never both): `graph_url`, the one
+# Graph address, fixed; and the tenant's own SharePoint and OneDrive addresses, optional, which are where Graph
+# redirects a file's download to (0.2.0). The server reads the last two only (DOCUMENTS_SHAREPOINT_SHAREPOINT_URL,
+# DOCUMENTS_SHAREPOINT_ONEDRIVE_URL) and downloads from no other host.
 config_schema:
   type: object
   additionalProperties: false
+  required: [graph_url]
   properties:
+    graph_url:
+      type: string
+      title: Microsoft Graph URL
+      enum: ["https://graph.microsoft.com"]
+      description: >-
+        Always https://graph.microsoft.com. It is the only Microsoft Graph address, and it is a field only because the
+        platform opens the network from fields: a connector cannot be given a fixed host beside them.
+      x-env: DOCUMENTS_SHAREPOINT_GRAPH_URL
+      x-help: Type it as it is. Required.
+    sharepoint_url:
+      type: string
+      title: SharePoint host of the tenant
+      pattern: "^https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.sharepoint\\.com/?$"
+      description: >-
+        Optional. The tenant's SharePoint address, for example https://contoso.sharepoint.com. Set it, with
+        onedrive_url, to let read_document read Word, PowerPoint, PDF (its text layer), text, Markdown, CSV and HTML
+        files: Microsoft Graph serves their content from this host, and the platform opens the network to it from
+        this field. Left empty, only Excel workbooks are read.
+      x-env: DOCUMENTS_SHAREPOINT_SHAREPOINT_URL
+      x-help: "The address of any site of the tenant, without the /sites/... part. Goes with onedrive_url."
+      x-link: https://learn.microsoft.com/en-us/graph/api/driveitem-get-content
+    onedrive_url:
+      type: string
+      title: OneDrive host of the tenant
+      pattern: "^https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?-my\\.sharepoint\\.com/?$"
+      description: >-
+        Optional. The tenant's OneDrive address, for example https://contoso-my.sharepoint.com: where the files of
+        people's OneDrive are served from. Set it with sharepoint_url. Left empty, a OneDrive file other than an
+        Excel workbook is not read.
+      x-env: DOCUMENTS_SHAREPOINT_ONEDRIVE_URL
+      x-help: "Your SharePoint host with -my added before .sharepoint.com. Goes with sharepoint_url."
+      x-link: https://learn.microsoft.com/en-us/graph/api/driveitem-get-content
     identity_modes:
       type: array
       description: Always [user_consent]; each person connects their own Microsoft 365 account.
@@ -74,12 +114,14 @@ config_schema:
             - contains: {const: Sites.Read.All}
       x-env: DOCUMENTS_SHAREPOINT_USER_CONSENT
 
-# The only host the server may reach. The platform, not the server, calls login.microsoftonline.com. Graph answers a
-# file's `/content` with a redirect to the tenant's own SharePoint host, which this egress does not include and the
-# server never requests: it reads Excel workbooks through Graph's workbook API, on graph.microsoft.com itself (see
-# README.md, "What it reads").
+# The hosts the server may reach: Graph, and the tenant's SharePoint and OneDrive hosts when the administrator set
+# them. The platform, not the server, calls login.microsoftonline.com. Graph answers a file's `/content` with a
+# redirect to the tenant's own host, which the server follows by hand, for one hop, only to a host listed here and
+# without the person's token (README.md, "What it reads"). `egress` takes `hosts` or `from_fields`, never both (the
+# core's schema), and a field gives one address, so Graph is a field too (`graph_url`, fixed) and each of the two
+# tenant hosts is its own.
 egress:
-  hosts: [graph.microsoft.com]
+  from_fields: [graph_url, sharepoint_url, onedrive_url]
 
 # Four reads, the profile's. Graph decides what the person may see; the server minimises what it returns.
 operations:
@@ -200,9 +242,11 @@ operations:
               description: The document's media type at the source.
   - name: read_document
     access: read
-    description: 'The text of a document by the id search_documents returned, as the person: an Excel workbook (.xlsx) as Markdown
-      tables, read through Graph''s workbook API; any other file answers unsupported_format, a workbook over 25 MiB too_large.
-      Paged by offset.'
+    description: >-
+      The text of a document by the id search_documents returned, as the person, as Markdown: an Excel workbook (.xlsx)
+      through Graph's workbook API and, when the SharePoint and OneDrive hosts are set (see get_provider's read:*),
+      a Word, PowerPoint, PDF (text layer, no OCR), text, Markdown, CSV or HTML file. Another format answers
+      unsupported_format, a PDF without text no_text_layer, a file over 25 MiB too_large. Paged by offset.
     input_schema:
       type: object
       additionalProperties: false

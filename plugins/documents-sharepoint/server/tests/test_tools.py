@@ -341,12 +341,12 @@ async def test_read_arguments_out_of_range_are_refused_before_graph(max_chars: i
     assert fake.calls == []
 
 
-async def test_a_word_document_is_found_but_not_read_and_its_content_is_never_asked_for() -> None:
+async def test_a_legacy_word_document_is_found_but_not_read_and_its_content_is_never_asked_for() -> None:
     tools, fake = over_fake()
     identifier = await first_id(tools, CAMILLE_T, "sandstone")
     failure = await refused(tools.read_document(CAMILLE_T, identifier))
     assert failure.code == "unsupported_format"
-    assert "Excel workbooks (.xlsx)" in str(failure) and "Sandstone offer.docx" in str(failure)
+    assert "Excel workbooks (.xlsx)" in str(failure) and "Sandstone offer.doc" in str(failure)
     assert not [c for c in fake.calls if "/workbook" in c[1] or "/content" in c[1]]
 
 
@@ -550,7 +550,8 @@ async def test_a_next_page_outside_graph_is_refused() -> None:
 
 async def test_the_server_keeps_nothing_between_calls_and_between_people() -> None:
     tools, fake = over_fake()
-    assert set(vars(tools)) == {"graph"} and set(vars(tools.graph)) == {"base_url", "transport"}
+    assert set(vars(tools)) == {"graph"}
+    assert set(vars(tools.graph)) == {"base_url", "transport", "download_hosts"}
     mine = await tools.search_documents(CAMILLE_T, "tangerine")
     theirs = await tools.search_documents(ALEX_T, "tangerine")
     again = await tools.search_documents(CAMILLE_T, "tangerine")

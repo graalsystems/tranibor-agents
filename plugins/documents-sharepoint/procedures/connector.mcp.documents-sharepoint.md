@@ -14,12 +14,16 @@ vendor_docs:
   - {title: "Search query API (searchRequest)", url: "https://learn.microsoft.com/en-us/graph/api/search-query"}
   - {title: "Keyword Query Language (KQL) syntax reference", url: "https://learn.microsoft.com/en-us/sharepoint/dev/general-development/keyword-query-language-kql-syntax-reference"}
   - {title: "Search for sites (site: list)", url: "https://learn.microsoft.com/en-us/graph/api/site-search"}
+  - {title: "Download the contents of a driveItem (Graph's redirect to a pre-authenticated address)", url: "https://learn.microsoft.com/en-us/graph/api/driveitem-get-content"}
   - {title: "Working with Excel in Microsoft Graph (workbook API)", url: "https://learn.microsoft.com/en-us/graph/api/resources/excel"}
   - {title: "OAuth 2.0 authorization code flow", url: "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"}
   - {title: "user: revokeSignInSessions", url: "https://learn.microsoft.com/en-us/graph/api/user-revokesigninsessions"}
-egress: ["graph.microsoft.com", "login.microsoftonline.com"]
+egress: ["graph.microsoft.com", "login.microsoftonline.com", "<tenant>.sharepoint.com and <tenant>-my.sharepoint.com, to read Word, PowerPoint, PDF and text files"]
 values: ["api_url", "public_url", "org"]
 fields:
+  graph_url: "always https://graph.microsoft.com (required): the one Graph address, a field because the platform opens the network from fields"
+  sharepoint_url: "optional, https://<tenant>.sharepoint.com: where Graph serves the content of a SharePoint file from; set it, with onedrive_url, to read Word, PowerPoint, PDF and text files"
+  onedrive_url: "optional, https://<tenant>-my.sharepoint.com: where Graph serves the content of a OneDrive file from; set it with sharepoint_url"
   identity_modes: "[user_consent]: each person connects their own account; the server has no identity of its own"
   user_consent: "the tenant's authorize and token endpoints, the application's client id, the client secret's reference, and the three scopes: offline_access, Files.Read.All, Sites.Read.All"
 ---
@@ -44,13 +48,16 @@ You also need:
   - **Live and permission-exact.** Every call is made with the signed-in person's own Microsoft token, so Microsoft's
     search returns only what that person may open in SharePoint and OneDrive, and a right withdrawn in Microsoft 365
     is gone at the next call. The server keeps no index, no copy, no cache and no log of what was searched.
-  - **It searches every kind of file, and reads Excel workbooks only.** A search finds Word, PDF, PowerPoint, text and
-    other files too, with a snippet and the address to open them. `read_document` returns the text of a workbook
-    (`.xlsx`, as Markdown tables); any other file answers `unsupported_format`. The reason is the network, not the
-    server: Microsoft Graph serves a file's content from a redirect to the tenant's own `*.sharepoint.com` address,
-    and this connector may reach `graph.microsoft.com` only. The workbook API answers on Graph itself. Reading Word and
-    PDF would need that egress to be opened deliberately, in a later version of this plugin: nothing here does it by
-    itself.
+  - **It searches every kind of file, and reads some of them.** A search finds Word, PDF, PowerPoint, text and other
+    files too, with a snippet and the address to open them. `read_document` returns the text, as Markdown, of:
+    Excel workbooks (`.xlsx`) always; and, once you have set the tenant's SharePoint and OneDrive addresses (step 2
+    of "In Tranibor"), Word (`.docx`), PowerPoint (`.pptx`), PDF (**its text layer only: there is no OCR, a scan answers
+    `no_text_layer`**), `.txt`, `.md`, `.csv` and `.html`. **It never reads** the legacy binary formats (`.doc`,
+    `.xls`, `.ppt`), Open Document, RTF, images, archives, SharePoint pages, nor a file over 25 MiB: they answer
+    `unsupported_format` or `too_large`, with the address to open them. Why two addresses: Microsoft Graph serves a
+    file's content from a redirect to the tenant's own `*.sharepoint.com` host, and the platform opens this connector's
+    network only to hosts it reads from its configuration. The server fetches that redirect without the person's
+    token, from those two hosts only, for one hop, and keeps nothing.
 - This procedure was written from Microsoft's documentation and the plugin's fake tenant; it has **not** been run
   against a real tenant (see the end of "Test it").
 
@@ -86,7 +93,7 @@ You also need:
 - The provider writes nothing: its four tools are reads (`get_provider`, `search_documents`, `read_document`,
   `list_containers`), none needs an approval and none has an undo.
 - The server stores nothing. It returns at most 20 documents per search, snippets of at most 300 characters as plain
-  text, and at most 60000 characters of a workbook's text per call.
+  text, and at most 60000 characters of a document's text per call.
 - The client secret stays with the platform, which redeems each person's code and refreshes their token; the server
   never receives it.
 
@@ -95,12 +102,16 @@ You also need:
 1. **The client secret (platform administrator).** Put the secret's value in the API's environment as
    `CONNECTOR_DOCUMENTS_SHAREPOINT_CLIENT_SECRET` (from your secret manager, as for any `env:` reference of the
    deployment), and allow `login.microsoftonline.com` and `graph.microsoft.com` in the organisation's network
-   bounds.
+   bounds, **and your tenant's two hosts, `<tenant>.sharepoint.com` and `<tenant>-my.sharepoint.com`, if you set them
+   in the next step** (the platform checks each host against the bounds when it is typed).
 2. **Declare the consent on the connector.** The plugin's install created the connector `documents-sharepoint`. Set
    its configuration (Connectors, `documents-sharepoint`, or `PATCH {{api_url}}/api/v1/orgs/{{org}}/connectors/documents-sharepoint`
    with a `config` body) to:
 
    ```yaml
+   graph_url: https://graph.microsoft.com        # required, always this value
+   sharepoint_url: https://<tenant>.sharepoint.com      # optional, with the next one
+   onedrive_url: https://<tenant>-my.sharepoint.com     # optional, with the previous one
    identity_modes: [user_consent]
    user_consent:
      authorization_endpoint: https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/authorize
@@ -112,6 +123,15 @@ You also need:
 
    The server's schema refuses another mode, a multi-tenant endpoint (`common`, `organizations`), a missing scope
    and any other scope. Microsoft offers no revocation endpoint for these tokens: leave none.
+
+   **`sharepoint_url` and `onedrive_url`** are your tenant's own addresses: the name before `.sharepoint.com` in the
+   address of any of your SharePoint sites (`https://contoso.sharepoint.com/sites/team` gives `contoso`), and the same
+   name followed by `-my` for OneDrive. Set them both to let `read_document` read Word, PowerPoint, PDF and text
+   files; leave them out and the connector reads Excel workbooks only, and a Word or PDF file answers
+   `unsupported_format` with a message that names these two settings. They accept `https://<name>.sharepoint.com` and
+   `https://<name>-my.sharepoint.com` only (no path, no port, no other domain): a tenant with a custom domain for its
+   file links, or a sovereign cloud, is not served by this version. **`graph_url` is required**: a connector set up
+   with version 0.1.0 of this plugin stays unconfigured after the upgrade until you add it.
 3. **Bind it.** An assistant that needs documents binds its need to this connector with the `user_consent`
    identity (the installation's bindings), or names the profile `documents/documents@1` and lets every instance of
    it answer. Its tools are `<need>__search_documents`, `<need>__read_document`, `<need>__list_containers` and
@@ -130,8 +150,11 @@ Use two people whose rights differ: Alex has a file on a SharePoint site that Ca
    gave answers `not_found`. This is the check that matters: do it before anyone else relies on the connector.
 3. Ask for the sites Camille sees (`list_containers`), then for the same word inside one of them (`container`).
 4. Ask to read an Excel workbook found by a search: the text comes as Markdown tables, a sheet per heading, with a
-   line in italics when rows or columns were left out. Ask to read a Word document: the answer is
-   `unsupported_format` and the assistant gives its address instead.
+   line in italics when rows or columns were left out. With the two addresses set, ask to read a Word document, a
+   PowerPoint deck and a PDF of your own, and one that lives in somebody's OneDrive: the text comes as Markdown (a
+   heading per slide or page). Ask to read a scanned PDF: the answer is `no_text_layer` with its address. Ask to read
+   an old `.doc`: the answer is `unsupported_format`. Then remove `sharepoint_url` and `onedrive_url`: the Word
+   document answers `unsupported_format` and names the settings.
 5. Disconnect your account at `{{public_url}}/me/connected-accounts`: the next call answers `account_not_connected`
    and nothing reaches Microsoft.
 **Not confirmed.** Everything above is from Microsoft's documentation and the plugin's fake; it has not run against a
@@ -143,7 +166,11 @@ real tenant. On the first one, check:
 - that the search's `path:"<site address>"` restriction narrows a search to one site as intended;
 - that a workbook's `usedRange` and `range(address=...)` answer for every `.xlsx` the person may open (a workbook
   Microsoft cannot open, an encrypted or a very large one, answers an error the server reports as
-  `upstream_error` or `invalid_arguments`).
+  `upstream_error` or `invalid_arguments`);
+- that `/content` answers a 302 to exactly `<tenant>.sharepoint.com` or `<tenant>-my.sharepoint.com`, on a library file
+  and on a OneDrive file, and that the address downloads **without** an `Authorization` header (the server never sends
+  one). A redirect to any other host answers `upstream_error` naming it: tell the plugin's maintainers which one;
+- that the platform opens the network to the two hosts you set (a download that times out means it did not).
 
 ## When it fails
 
@@ -156,8 +183,13 @@ real tenant. On the first one, check:
   policy refuses the platform. Grant the consent again; check the sign-in logs of the application.
 - **`not_found`** on a document the person was just told about: they may no longer see it, or it was deleted or
   moved. Microsoft does not say which, and neither does the server.
-- **`unsupported_format`**: the file is not an Excel workbook. Open it at the `url` the search returned.
-- **`too_large`**: the workbook is over 25 MiB. Open it at its `url`.
+- **`unsupported_format`**: the file is a format this server does not read (a legacy `.doc`, `.xls`, `.ppt`, an image,
+  an archive), is damaged or has a password, or is a Word, PowerPoint, PDF or text file on a connector whose
+  `sharepoint_url` and `onedrive_url` are not set (the message says which). Open it at the `url` the search returned.
+- **`no_text_layer`**: a PDF with no text to extract (a scan). This server does no OCR; open it at its `url`.
+- **`upstream_error`** that says Graph redirected the download to a host that is not set: add that tenant host to
+  `sharepoint_url` or `onedrive_url` if it is one of your tenant's, otherwise leave it refused.
+- **`too_large`**: the file is over 25 MiB, or converts to more than the server holds. Open it at its `url`.
 - **AADSTS50011** at sign-in: the redirect URI is not exactly `{{api_url}}/api/v1/me/connected-accounts/callback`.
 - **AADSTS65001** at sign-in: admin consent was not granted, or a scope asked is not on the application.
 - **`rate_limited`**: Microsoft throttled the calls; the message says when to retry.

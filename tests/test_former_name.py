@@ -33,7 +33,12 @@ class Rule:
     why: str
 
 
-SERVERS = ("plugins/servicenow/*", "plugins/microsoft-365/*", "plugins/microsoft-365-desk/*")
+SERVERS = (
+    "plugins/servicenow/*",
+    "plugins/microsoft-365/*",
+    "plugins/microsoft-365-desk/*",
+    "plugins/documents-sharepoint/*",
+)
 
 RULES = (
     # ─── whole files: the window's own code and tests ───

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# The SharePoint provider of the `documents` profile (ADR 0224): one MCP server that searches and reads the documents
+# of SharePoint and OneDrive through Microsoft Graph as the person a call is made for (delegated permissions only, a
+# `user_consent` connected account), and the procedure to register its Entra application. The profile, and whatever
+# uses it, live in the `documents` plugin, which this one requires.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: documents-sharepoint
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Search SharePoint and OneDrive as each person, with their delegated permissions only: live, permission-exact, nothing
+    indexed or stored. Find documents by words, narrow to a site or a date, list the sites a person sees, and read an
+    Excel workbook as text; any other file is found, with its snippet and address, but not read here.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.30.1: the first core that knows profiles (`implements`, ADR 0224); it also sends a plugin's server the person's
+  # token of a `user_consent` connected account in X-Tranibor-User-Token (ADR 0135, ADR 0226), which a core before
+  # 0.30.0 sent only as X-Choregos-User-Token: the server reads both.
+  core: ">=0.30.1,<1.0.0"
+requires:
+  plugins: [{name: documents, version: ">=0.1.0,<1.0.0"}]
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/documents-sharepoint.yaml]

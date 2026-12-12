@@ -40,6 +40,7 @@ DOCS = [
     Doc("d-long", "Long report", "longword " + LONG, "s-team", frozenset({A, B})),
     Doc("d-sheet", "Old format", "unsupportedword", "s-team", frozenset({A}), fails="unsupported_format"),
     Doc("d-big", "Huge file", "bigword", "s-team", frozenset({A}), fails="too_large"),
+    Doc("d-scan", "Scanned form", "scanword", "s-team", frozenset({A}), fails="no_text_layer"),
 ]
 
 
@@ -163,6 +164,10 @@ def target(reference: Reference | None = None) -> Target:
         private_b_term="privatebob",
         long_term="longword",
         unknown_id="d-nothing-here",
-        unreadable={"unsupportedword": "unsupported_format", "bigword": "too_large"},
+        unreadable={
+            "unsupportedword": "unsupported_format",
+            "bigword": "too_large",
+            "scanword": "no_text_layer",
+        },
         expired_person=EXPIRED,
     )

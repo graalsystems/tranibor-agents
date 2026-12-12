@@ -10,11 +10,13 @@
 # gains `graph_url` (REQUIRED: the egress now comes from fields, `hosts` and `from_fields` being exclusive in the
 # core's schema, so a connector configured under 0.1.0 must set it, `https://graph.microsoft.com`, to start again),
 # `sharepoint_url` and `onedrive_url` (optional); a new error code, `no_text_layer`.
+# 0.2.1: the README says what the readers are proven on and what they leave out (a Word file's header and footer,
+# bullet nesting, a page without text); no change to the server.
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: documents-sharepoint
-  version: 0.2.0
+  version: 0.2.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-

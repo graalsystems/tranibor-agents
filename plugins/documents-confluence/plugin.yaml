@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
+# History. 0.1.1: the README says which typed errors this provider never answers, now that the profile names
+# `no_text_layer`; no change to the server.
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: documents-confluence
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-

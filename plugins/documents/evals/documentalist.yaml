@@ -43,6 +43,8 @@ must_contain:
 - never invent a link
 - "`unsupported_format`"
 - "`no_text_layer`"
+- you tell the person that the file is a scan
+- you cite the document by its title and its link instead of its text
 - "`too_large`"
 - never paraphrase its snippet
 - "`not_found`"

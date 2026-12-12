@@ -28,7 +28,7 @@ by the provider.**
 |:--|:--|:--|:--|
 | `get_provider` | none | `{name, product, capabilities}`: which source this instance is and what it can do; needs no person | none |
 | `search_documents` | `query` (1 to 500 characters), `limit?` (1 to 20, 10 when absent), `container?`, `modified_after?` (RFC 3339) | `{items, truncated}`; an item is `{id, title, url, snippet, container?, modified_at?, author?, mime?}`; the snippet is plain text of at most 300 characters; best first | `identity_unavailable`, `invalid_arguments`, `not_found` (a `container` the person may not see), `forbidden`, `rate_limited`, `upstream_error` |
-| `read_document` | `id`, `max_chars?` (1000 to 60000, 20000 when absent), `offset?` (0 or more, 0 when absent) | `{id, title, url, text, truncated, next_offset?, mime?, modified_at?}`; `text` is plain text or Markdown | the same, and `not_found`/`forbidden` for a document the person may not see, `unsupported_format`, `too_large` |
+| `read_document` | `id`, `max_chars?` (1000 to 60000, 20000 when absent), `offset?` (0 or more, 0 when absent) | `{id, title, url, text, truncated, next_offset?, mime?, modified_at?}`; `text` is plain text or Markdown | the same, and `not_found`/`forbidden` for a document the person may not see, `unsupported_format`, `too_large`, `no_text_layer` |
 | `list_containers` | `query?` (1 to 100 characters), `limit?` (1 to 50, 20 when absent) | `{items}`; each `{id, name, url}` | `identity_unavailable`, `invalid_arguments`, `forbidden`, `rate_limited`, `upstream_error` |
 
 - **`id`** is opaque and provider-defined: only the server that issued it reads it, it is the **same for everyone
@@ -51,8 +51,14 @@ by the provider.**
 Reach the agent as `<code>: <why>`: `identity_unavailable` (no person, or the source refused their credential),
 `invalid_arguments`, `forbidden`, `not_found`, `unsupported_format` (the person may see it, the provider cannot render
 it as text; the item's `url` is how a person opens it), `too_large` (over the size the provider reads),
+`no_text_layer` (the file has pages but no extractable text, e.g. a scan; the provider does no OCR, and the item's `url`
+is how a person opens it; a provider that reads no such file never answers it),
 `rate_limited` (retry later), `upstream_error`. `account_not_connected` is the platform's own answer when a person has
 not connected their account: the call never reaches the server.
+
+Naming one more typed error does not change the profile's version: the version is the tools, their access and their
+schemas (what the installer checks), and a provider may already answer an error of its own. `no_text_layer` joined the
+list in the plugin's 0.2.1; `documents@1` stays.
 
 ## Conformance
 

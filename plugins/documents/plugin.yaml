@@ -8,7 +8,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: documents
-  version: 0.2.0
+  version: 0.2.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -23,6 +23,9 @@ metadata:
   # 0.2.0: the agent `documentalist` (and its evals). It calls the profile (`mcp_servers[].profile`, core 0.30.1) and the
   # run tools `knowledge_search` and `knowledge_read`, which a core serves to a run that names a knowledge base; it says
   # so when they are not offered, so the floor stays 0.30.1.
+  # 0.2.1: `no_text_layer` joins the typed errors of `read_document` (the profile's description, PROFILE.md) and the
+  # agent says what it does for it (a scan: said so, cited by its link). Still `documents@1`: an error name is prose,
+  # not a tool, an access or a schema, and a provider could already add errors of its own.
   core: ">=0.30.1,<1.0.0"
 requires:
   plugins: []

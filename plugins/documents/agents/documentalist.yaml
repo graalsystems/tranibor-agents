@@ -91,7 +91,11 @@ agent:
       A document you found but could not read (`unsupported_format`, `no_text_layer`, `too_large`) is given
       with its link and the reason, in your own words ("a scanned PDF, with no text to read", "a file type
       this source cannot read", "too large to read"): you **never paraphrase its snippet as if you had read
-      it**, and you say that you could not read it, so that the person opens it. A snippet may be quoted as
+      it**, and you say that you could not read it, so that the person opens it. For `no_text_layer`
+      (the file has pages but no extractable text, a scan):
+      you tell the person that the file is a scan,
+      you cite the document by its title and its link instead of its text,
+      and you state nothing of its content: the person opens it to read it. A snippet may be quoted as
       what the search showed, labelled as such, never as what the document says.
 
       ## Rights, and silence

@@ -7,13 +7,13 @@ names the profile.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-sharepoint` 0.2.0, requires `documents`; core `>=0.30.1,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-sharepoint` 0.2.1, requires `documents`; core `>=0.30.1,<1.0.0` |
 | Server | [`servers/documents-sharepoint.yaml`](servers/documents-sharepoint.yaml), [`server/`](server) | `implements: [documents/documents@1]`, four reads over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.documents-sharepoint.md`](procedures/connector.mcp.documents-sharepoint.md) | the Entra application, its consent, the connector's `user_consent` settings, the two-people test |
 
 ```sh
 tranibor plugin validate plugins/documents-sharepoint --profiles-from plugins
-tranibor plugin pack plugins/documents-sharepoint -o documents-sharepoint-0.2.0.tar.gz   # same bytes every time
+tranibor plugin pack plugins/documents-sharepoint -o documents-sharepoint-0.2.1.tar.gz   # same bytes every time
 cd plugins/documents-sharepoint/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 
@@ -72,8 +72,8 @@ does not say, and neither does the server), `unsupported_format`, `no_text_layer
 | File | How | What you get |
 |:--|:--|:--|
 | Excel `.xlsx` | Graph's **workbook API**, on `graph.microsoft.com`; always | a `##` heading per visible sheet and its used range as a table |
-| Word `.docx` | download, then `mammoth` and `markdownify` | headings, paragraphs, lists, tables (the first row as the header); pictures are dropped, never embedded |
-| PowerPoint `.pptx` | download, then the slides' XML (`defusedxml`) | a `## Slide n: title` per slide, its text, its tables, its speaker notes |
+| Word `.docx` | download, then `mammoth` and `markdownify` | headings, paragraphs, lists, tables (the first row as the header), footnotes; pictures, headers and footers are dropped, never embedded |
+| PowerPoint `.pptx` | download, then the slides' XML (`defusedxml`) | a `## Slide n: title` per slide, its text (every bullet level, at one level), its tables, its speaker notes |
 | PDF `.pdf` | download, then `pypdf` | the **text layer** only, a `## Page n` per page; **no OCR**: a PDF with no extractable text (a scan) answers `no_text_layer` with the document's address; a PDF with a password answers `unsupported_format` |
 | `.txt`, `.md` | download | the text (UTF-8, UTF-16 with a BOM, or Windows-1252) |
 | `.csv` | download | a table (`,` `;` tab or `|`, sniffed), 500 rows and 30 columns at most, said when clipped |
@@ -158,5 +158,17 @@ Not exercised against a real tenant, and to check first: that `/content` answers
 with a vanity domain, a sovereign cloud, or a CDN host in the redirect would be refused as `upstream_error`: the message names
 the host, and `sharepoint_url` takes only `*.sharepoint.com` addresses); that the platform really opens the network to a host
 read from a field of this connector (the core's `egress_of` was run on the descriptor, not a cluster's network policy); that
-`mammoth` and `pypdf` read the files the tenant's people actually write (nothing but small generated files was converted here).
+`mammoth`, `pypdf` and the slide reader convert the files the tenant's people actually write. What is covered
+(`server/tests/test_realistic_files.py`, files built at test time with `python-docx`, `python-pptx` and a hand-written
+PDF, none from an authoring tool): a French Word report (a title, four heading levels in order, accents and typography,
+a 5000-character paragraph read whole and paged back, nested bullets, a numbered list, a table, a footnote), a French deck
+(four slides in order, three bullet levels, two-line speaker notes, a table, a text box, a slide with notes only), a PDF
+(accents, two columns read left then right, table cells, a scanned page among pages with text, which is not `no_text_layer`)
+and a PDF of images only (`no_text_layer`), and the size cap at its edge (a file exactly at the cap is read, one byte over
+is `too_large`, announced or streamed). What these files show the reader leaves out, said here so that nobody is
+surprised: a Word file's header and footer, the `Title` style (plain text, not a heading), the indentation of nested
+bullets (Word and PowerPoint: every level is written at one level), and a PDF page with no text (left out without a
+note). Still not proven: files saved by Word, PowerPoint, LibreOffice or a PDF printer (styles, SmartArt, text boxes and
+shapes in Word, grouped shapes, embedded fonts, a PDF whose text is drawn as outlines or has no usable font map),
+a scan read by OCR (there is none), and files of tens of megabytes.
 The procedure ("Test it") lists what to check first.

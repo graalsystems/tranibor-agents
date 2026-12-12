@@ -90,7 +90,9 @@ def make_target(mcp: Mcp) -> Target:
     import yaml
 
     from tranibor_documents_sharepoint import ids
-    from tranibor_documents_sharepoint.fake import TEAM_DRIVE
+    from tranibor_documents_sharepoint.fake import ALEX, CAMILLE, TEAM, TEAM_DRIVE, FakeFile
+
+    from . import documents as make
 
     async def call(tool: str, arguments: dict[str, Any], person: str | None) -> dict[str, Any]:
         result = mcp.raw(tool, arguments, person)
@@ -103,6 +105,19 @@ def make_target(mcp: Mcp) -> Target:
     async def served() -> dict[str, dict[str, Any]]:
         return {str(t["name"]): dict(t["inputSchema"]) for t in mcp.rpc("tools/list", {})["tools"]}
 
+    # A scanned PDF that Camille and Alex may see: reading it answers `no_text_layer` (the profile names it).
+    mcp.fake.files.append(
+        FakeFile(
+            "scanform",
+            TEAM,
+            "Scanned form.pdf",
+            frozenset({CAMILLE, ALEX}),
+            "2026-11-05T10:00:00Z",
+            mime=make.PDF_MIME,
+            content=make.pdf(None, drawing_only=True),
+            extra_text="scanword",
+        )
+    )
     unknown = ids.encode(TEAM_DRIVE, "01NOSUCHITEMFAKEITEM")
     assert unknown is not None
     return Target(
@@ -116,7 +131,7 @@ def make_target(mcp: Mcp) -> Target:
         private_b_term="graphite",
         long_term="marathon",
         unknown_id=unknown,
-        unreadable={"sandstone": "unsupported_format", "obsidian": "too_large"},
+        unreadable={"sandstone": "unsupported_format", "obsidian": "too_large", "scanword": "no_text_layer"},
         expired_person=EXPIRED,
     )
 

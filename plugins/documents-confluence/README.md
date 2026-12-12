@@ -7,13 +7,13 @@ names the profile.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-confluence` 0.1.0, requires `documents`; core `>=0.31.7,<1.0.0` (the first core with per-member secrets) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-confluence` 0.1.1, requires `documents`; core `>=0.31.7,<1.0.0` (the first core with per-member secrets) |
 | Server | [`servers/documents-confluence.yaml`](servers/documents-confluence.yaml), [`server/`](server) | `implements: [documents/documents@1]`, four reads over Confluence, and its `fake` |
 | Procedure | [`procedures/connector.mcp.documents-confluence.md`](procedures/connector.mcp.documents-confluence.md) | the connector's `base_url`, each person's email and API token, the two-people test |
 
 ```sh
 tranibor plugin validate plugins/documents-confluence --profiles-from plugins
-tranibor plugin pack plugins/documents-confluence -o documents-confluence-0.1.0.tar.gz   # same bytes every time
+tranibor plugin pack plugins/documents-confluence -o documents-confluence-0.1.1.tar.gz   # same bytes every time
 cd plugins/documents-confluence/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 
@@ -68,7 +68,8 @@ where to set them), `forbidden` (403), `not_found` (404 or 410, a page that is t
 not see: Confluence does not say which, and neither does the server), `invalid_arguments`, `too_large` (an answer over
 12 MiB), `rate_limited` (a 429 is retried **once** when `Retry-After` is 10 s or less; otherwise the message says when to
 retry), `upstream_error` (including a timeout). Only Confluence's short error code is ever repeated, never its message,
-which may quote data. `no_text_layer`, which `documents-sharepoint` adds for a PDF without text, does not occur here.
+which may quote data. `unsupported_format` never occurs here, and neither does `no_text_layer`, which the profile names for a file
+with pages but no extractable text (a scan): a page is read from its storage format, never from a file.
 
 ## What it does not do
 

@@ -57,9 +57,10 @@ tools:
     access: read
     description: >-
       One document's text (plain text or Markdown), by the `id` `search_documents` returned, as the person this call
-      runs for: a document that person may not see answers `not_found` or `forbidden`, as one that does not exist. `max_chars` is
-      1000 to 60000 (20000 when absent); when `truncated`, call again with `offset` = `next_offset` for the rest. A
-      format the provider cannot render as text answers `unsupported_format`, a file over its size cap `too_large`.
+      runs for: a document that person may not see answers `not_found` or `forbidden`, like one that does not exist. `max_chars` is
+      1000 to 60000 (20000 when absent); when `truncated`, call again with `offset` = `next_offset`. An
+      unreadable file answers `unsupported_format` (no text rendering), `too_large` (over the size cap) or
+      `no_text_layer` (pages but no extractable text, a scan).
     input:
       type: object
       additionalProperties: false

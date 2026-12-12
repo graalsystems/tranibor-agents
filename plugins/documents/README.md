@@ -9,7 +9,7 @@ brings the server that `implements: [documents/documents@1]`
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `documents` 0.2.0, `contents.profiles`, `contents.agents`, `contents.evals`; core `>=0.30.1,<1.0.0` (the first core that knows profiles) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `documents` 0.2.1, `contents.profiles`, `contents.agents`, `contents.evals`; core `>=0.30.1,<1.0.0` (the first core that knows profiles) |
 | Profile | [`profiles/documents.yaml`](profiles/documents.yaml) | `documents/documents@1`: 4 reads (`get_provider`, `search_documents`, `read_document`, `list_containers`) and no write |
 | Contract | [`profiles/PROFILE.md`](profiles/PROFILE.md) | the promise, arguments, caps, ids, typed errors, and what v1 does not prove |
 | Agent | [`agents/documentalist.yaml`](agents/documentalist.yaml) | `documentalist`: answers a question from the organisation's documents, with citations; read only |
@@ -20,7 +20,7 @@ brings the server that `implements: [documents/documents@1]`
 
 ```sh
 tranibor plugin validate plugins/documents --profiles-from plugins
-tranibor plugin pack plugins/documents -o documents-0.2.0.tar.gz   # same bytes every time
+tranibor plugin pack plugins/documents -o documents-0.2.1.tar.gz   # same bytes every time
 cd plugins/documents/conformance && uv sync --all-extras --dev && uv run pytest -q
 ```
 
@@ -99,10 +99,10 @@ conformance package's own tests.
 
 The profile has been run against a fake only, never against a real SharePoint or Confluence. `read_document` is
 text-only by design: a provider says which file types it renders in `capabilities` (`read:xlsx`, `read:docx`, `read:html`),
-and answers `unsupported_format` for the others. A provider may add a typed error of its own: `documents-sharepoint`
-answers `no_text_layer` for a PDF with no text, which the profile's list does not name yet.
+and answers `unsupported_format` for the others, `too_large` over its size cap and `no_text_layer` for a file with pages
+but no extractable text (a scan; a provider that reads no such file never answers it). A provider may add a typed error of
+its own.
 
 The agent has been checked statically only: its instructions against its level-1 suite, and the files against each other
 (`tests/`). **It has never run against a model, a real knowledge base, a tenant or a site**, and its seven live cases have
-not been played: how well it plans, cites and keeps its silences apart is unproven until they are. It also adds a rule the
-profile does not state: it treats `no_text_layer` like `unsupported_format`.
+not been played: how well it plans, cites and keeps its silences apart is unproven until they are.

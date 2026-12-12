@@ -28,7 +28,7 @@ class Target:
     - `long_term`: a word found by one document that A may see, whose text is longer than 3000 characters.
     - `unknown_id`: a well-formed `id` that names nothing.
     - `unreadable`: optional, {word: typed code}: A may see the document that word finds, and `read_document`
-      on it fails with that code (`unsupported_format`, `too_large`).
+      on it fails with that code (`unsupported_format`, `too_large`, `no_text_layer`).
     - `expired_person`: optional, a credential the source refuses (expired, revoked).
     """
 

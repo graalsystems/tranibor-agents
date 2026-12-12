@@ -24,7 +24,7 @@ EVALS_FILE = PLUGIN / "evals" / "documentalist.yaml"
 PROFILE_ID = "documents/documents@1"
 #: The four reads of the profile; the agent has no other tool of its own and no write.
 READS = {"get_provider", "search_documents", "read_document", "list_containers"}
-#: The typed errors a provider answers (PROFILE.md, and `no_text_layer` of `documents-sharepoint`), plus the
+#: The typed errors a provider answers (PROFILE.md, `no_text_layer` included), plus the
 #: platform's own `account_not_connected`: the agent must know what each one means for the person.
 ERRORS = {
     "account_not_connected",
@@ -139,3 +139,15 @@ def test_the_level_1_suite_holds_on_the_agent_s_own_instructions_and_bites() -> 
 @pytest.mark.parametrize("needle", ["never answer from general knowledge", "never invent a link"])
 def test_the_suite_demands_the_two_rules_that_keep_an_answer_honest(needle: str) -> None:
     assert needle in _yaml(EVALS_FILE)["must_contain"]
+
+
+def test_the_profile_and_its_contract_page_name_the_scan_error_and_the_agent_has_its_rule() -> None:
+    """`no_text_layer` (a file with pages and no extractable text) is part of the profile's read_document contract,
+    and the agent's rule for it is demanded by the level-1 suite, not only written."""
+    tool = next(t for t in _yaml(PROFILE_FILE)["tools"] if t["name"] == "read_document")
+    assert "`no_text_layer`" in tool["description"]
+    page = (PLUGIN / "profiles" / "PROFILE.md").read_text()
+    assert page.count("`no_text_layer`") >= 2, "in the read_document row and in the list of errors"
+    must = _yaml(EVALS_FILE)["must_contain"]
+    assert "you tell the person that the file is a scan" in must
+    assert "you cite the document by its title and its link instead of its text" in must

@@ -18,6 +18,7 @@ def documents_target(...) -> Target:
         long_term="marathon",      # a word found by a document A may see whose text is over 3000 characters
         unknown_id=a_well_formed_id_that_names_nothing,
         unreadable={"sandstone": "unsupported_format"},  # optional: a word -> the code reading that document fails with
+                                                     # (`unsupported_format`, `too_large`, `no_text_layer`)
         expired_person=a_credential_the_source_refuses,  # optional
     )
 

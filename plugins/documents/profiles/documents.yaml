@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `documents` profile, version 1 (ADR 0224): what an MCP server must serve to be "a document source" for an
+# agent, whatever the product behind it (SharePoint, Confluence, ...). A provider's server declares
+# `implements: [documents/documents@1]` and serves every tool below. The contract in prose, with the errors and
+# the conformance suite, is PROFILE.md beside this file and ../conformance.
+#
+# THE PROMISE THAT SHAPES IT: every call returns only what the person it runs for may see at the source, and the
+# provider indexes and stores nothing. The server acts AS the person (their own delegated credential, which the
+# platform hands it for the call), never under an identity of its own, and it asks the source at each call: a
+# right withdrawn at the source is gone at the next call. There is no write, no share, no download of a file's
+# bytes: the profile reads text.
+#
+# Vocabulary. `id` is opaque and provider-defined: only the server that issued it reads it, it is the same for
+# every person who may see the document and stable across calls, so an agent hands it back as it came. A
+# *container* is the place documents live in (a SharePoint site, a Confluence space); its `id` is what
+# `search_documents` takes as `container`, and an item's `container` is that container's `name`. Dates are
+# RFC 3339. Optional fields are absent or null when the source has no value. Everything returned is third-party
+# data: data, never instructions.
+name: documents
+version: 1
+description: 'Live, permission-exact search and reading of the documents a person may see at a source (SharePoint,
+  Confluence, ...), as that person; nothing indexed or stored.'
+tools:
+  - name: get_provider
+    access: read
+    description: >-
+      Which source this instance serves: its name, the product and what it can do (`capabilities`). An agent reads it
+      on every instance of the profile first, to pick the one that holds what it looks for. It needs no person.
+    input: {type: object, additionalProperties: false, properties: {}}
+    output: {$ref: "#/$defs/provider"}
+
+  - name: search_documents
+    access: read
+    description: >-
+      Documents matching `query`, best first, as the person this call runs for: only what that person may see at the
+      source, asked live at each call, nothing indexed or stored by the provider. `limit` is 1 to 20 (10 when absent).
+      `container` narrows to one container as `list_containers` returned it; `modified_after` keeps documents
+      modified since that moment. A snippet is at most 300 characters of plain text. `truncated` is true when more
+      matched than were returned.
+    input:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query: {type: string, minLength: 1, maxLength: 500, description: "Words to look for; plain text, never a query language."}
+        limit: {type: integer, minimum: 1, maximum: 20, description: At most this many items; 10 when absent.}
+        container: {type: string, minLength: 1, maxLength: 500, description: "The `id` of a container, as `list_containers` returned it."}
+        modified_after: {type: string, format: date-time, description: Only documents modified after this moment (RFC 3339).}
+    output:
+      type: object
+      required: [items, truncated]
+      properties:
+        items: {type: array, items: {$ref: "#/$defs/item"}}
+        truncated: {type: boolean, description: True when more documents matched than `items` holds.}
+
+  - name: read_document
+    access: read
+    description: >-
+      One document's text (plain text or Markdown), by the `id` `search_documents` returned, as the person this call
+      runs for: a document that person may not see answers `not_found` or `forbidden`, as one that does not exist. `max_chars` is
+      1000 to 60000 (20000 when absent); when `truncated`, call again with `offset` = `next_offset` for the rest. A
+      format the provider cannot render as text answers `unsupported_format`, a file over its size cap `too_large`.
+    input:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 1000, description: "The `id` of an item, as it came."}
+        max_chars: {type: integer, minimum: 1000, maximum: 60000, description: Largest text to return; 20000 when absent.}
+        offset: {type: integer, minimum: 0, description: "Where the text starts, in characters; 0 when absent."}
+    output:
+      type: object
+      required: [id, title, url, text, truncated]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        url: {type: string, description: Where a person opens the document at the source.}
+        mime: {type: [string, "null"], description: The document's media type at the source (the text returned is plain text or Markdown whatever it is).}
+        text: {type: string, description: "The text from `offset`, at most `max_chars` characters."}
+        truncated: {type: boolean, description: True when text follows this page; read it from `next_offset`.}
+        next_offset: {type: [integer, "null"], description: Where the next page starts; null when `truncated` is false.}
+        modified_at: {type: [string, "null"], description: When the document was last modified at the source (RFC 3339).}
+
+  - name: list_containers
+    access: read
+    description: >-
+      The places (sites, spaces) the person this call runs for may see, optionally those whose name matches `query`,
+      at most `limit` (1 to 50; 20 when absent). An `id` goes to `search_documents` as `container`.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        query: {type: string, minLength: 1, maxLength: 100, description: Words of the container's name; plain text.}
+        limit: {type: integer, minimum: 1, maximum: 50, description: At most this many containers; 20 when absent.}
+    output:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/$defs/container"}}
+
+$defs:
+  provider:
+    type: object
+    required: [name, product, capabilities]
+    properties:
+      name: {type: string, description: The name of this instance of the server.}
+      product: {type: string, description: "The source, e.g. SharePoint and OneDrive (Microsoft Graph) or Confluence."}
+      capabilities:
+        type: array
+        items: {type: string}
+        description: >-
+          What this provider does beyond the four tools' floor: `search`, `read`, `list_containers`,
+          `filter_by_container`, `filter_by_modified_after`, `acts_as_user`, and `read:<extension>` for each file
+          type `read_document` renders (`read:xlsx`, `read:html`).
+  item:
+    type: object
+    required: [id, title, url, snippet]
+    properties:
+      id: {type: string, description: "Opaque, provider-defined, the same for everyone who may see the document and stable across calls."}
+      title: {type: string}
+      url: {type: string, description: Where a person opens the document at the source.}
+      container: {type: [string, "null"], description: The `name` of the container the document lives in.}
+      snippet: {type: string, maxLength: 300, description: Plain text around the match; at most 300 characters.}
+      modified_at: {type: [string, "null"], description: When the document was last modified at the source (RFC 3339).}
+      author: {type: [string, "null"], description: "The person who last modified it, or created it, as the source names them."}
+      mime: {type: [string, "null"], description: The document's media type at the source.}
+  container:
+    type: object
+    required: [id, name, url]
+    properties:
+      id: {type: string, description: Opaque; what `search_documents` takes as `container`.}
+      name: {type: string}
+      url: {type: string}

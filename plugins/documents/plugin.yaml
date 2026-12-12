@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `documents` plugin (ADR 0224): the `documents/documents@1` profile, the contract any document source's
+# server must serve so that an agent can search and read what a person may see, wherever it lives (SharePoint,
+# Confluence, ...). It brings no server, agent or template yet: a provider plugin brings a server that
+# `implements: [documents/documents@1]`, and the agents that use the profile come with the workflows that need them.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: documents
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of live, permission-exact document search: search a person's documents, read one as text and list the
+    places they live in (sites, spaces), each call answering only what the person it runs for may see at the source,
+    nothing indexed or stored by the provider. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.30.1: the first core that knows `contents.profiles` (ADR 0224); the other plugins of this repository say 0.30.0,
+  # which cannot load a profile.
+  core: ">=0.30.1,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/documents.yaml]

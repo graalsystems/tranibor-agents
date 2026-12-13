@@ -34,7 +34,7 @@ import httpx
 from .. import hr, mapping
 from ..config import Settings
 from ..counter import CallCounter
-from ..errors import Conflict, NotFound, NotSupported
+from ..errors import Conflict, Forbidden, NotFound, NotSupported
 from ..member import current_token
 from ..profile import Page, money, number, overlaps, paginate
 from ..rows import normalise_item
@@ -44,6 +44,10 @@ from .boond_client import BoondClient
 Row = dict[str, Any]
 
 _ENTITY = {"resources": "person", "companies": "company", "projects": "project", "orders": "order"}
+
+#: The related rows that only bring a NAME to an answer (a manager, a client), whose id is on the row itself. The other
+#: two (an order, a project) decide which client and project a record belongs to: they are never guessed missing.
+_LABELS = frozenset({"resources", "companies"})
 
 #: How long the per-person scan of an HR read is kept (seconds): long enough to page through it, fresh enough.
 HR_SNAPSHOT_TTL = 60.0
@@ -70,7 +74,13 @@ def _id_key(row: Row) -> tuple[int, str]:
 
 
 class _Lookups:
-    """The related rows of ONE tool call: walked once (a listing) or fetched by id (a detail), then dropped."""
+    """The related rows of ONE tool call: walked once (a listing) or fetched by id (a detail), then dropped.
+
+    A member sees what their BoondManager rights show them, so a project they may read can have a manager they may
+    not. That label is then absent (the id stays); the record is still the answer. A label missing from a collection
+    already walked is not asked for again: it is out of the member's sight, and one call per hidden person would
+    spend the day's limit on one listing. A hidden order or project is an error, as before: read as "none", it would
+    drop an invoice from its client's list without a word."""
 
     def __init__(self, client: BoondClient) -> None:
         self.client = client
@@ -91,10 +101,16 @@ class _Lookups:
         table = self._rows.setdefault(kind, {})
         key = str(identifier)
         if key not in table:
+            if kind in _LABELS and kind in self._walked:
+                return None
             try:
                 body = await self.client.get(f"/{kind}/{key}", missing_is=_ENTITY[kind])
                 table[key] = normalise_item(body.get("data") or {})
             except NotFound:
+                table[key] = None
+            except Forbidden:
+                if kind not in _LABELS:
+                    raise
                 table[key] = None
         return table[key]
 
@@ -157,10 +173,10 @@ class ApiReader:
                 "list_projects: BoondManager has no project filter by person that costs fewer calls than a walk of "
                 "every mission and time row; ask by `list_timesheets` for the person's month instead"
             )
+        rows = _rows(await self.client.walk("/projects"))  # first: a member without the right spends one call
         lk = _Lookups(self.client)
         await lk.walk("companies")
         await lk.walk("resources")
-        rows = _rows(await self.client.walk("/projects"))
         if client_id is not None:
             rows = [r for r in rows if str(r.get("company_id")) == client_id]
         projects = [await self._project(r, lk) for r in rows]
@@ -189,11 +205,12 @@ class ApiReader:
         limit: int,
         offset: int,
     ) -> Page:
+        rows = sorted(_rows(await self.client.walk("/orders")), key=_id_key)  # first: see `list_projects`
         lk = _Lookups(self.client)
         projects = await lk.walk("projects")
         companies = await lk.walk("companies")
         out = []
-        for row in sorted(_rows(await self.client.walk("/orders")), key=_id_key):
+        for row in rows:
             if project_id is not None and str(row.get("project_id")) != project_id:
                 continue
             if customer_po_reference is not None and str(row.get("reference")) != customer_po_reference:

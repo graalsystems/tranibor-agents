@@ -51,6 +51,10 @@ class BackendError(BoondError):
     code = "backend_error"
 
 
+class Forbidden(BackendError):
+    """BoondManager answered 403: the member's own rights do not cover this record or this collection."""
+
+
 class NotLinked(BoondError):
     """The call is made for a person who has not given the server their own BoondManager API user token.
     Nothing was sent to BoondManager (and nothing was counted): no other token is ever substituted."""

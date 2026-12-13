@@ -6,10 +6,10 @@ The BoondManager provider of two profiles: [`time-billing`](../time-billing) (`t
 `list_absences`: twenty-two tools, for a services company's BoondManager. It brings no agent and no workflow; agents
 name a profile, never the product.
 
-- **Two read engines**, chosen per instance: BoondManager's REST API, or a PostgreSQL mirror with a documented
-  schema.
-- **Writes** (a draft invoice and its discard, the validation, rejection and reopening of an expense line) go
-  through the REST API, always under a person's approval, idempotent through the platform's `action_key`.
+- **Reads and writes go through BoondManager's REST API**, signed with the token of the member the call is made for, so
+  BoondManager decides what each member may read.
+- **Writes** (a draft invoice and its discard, the validation, rejection and reopening of an expense line) are
+  always under a person's approval, idempotent through the platform's `action_key`.
 - **A daily call ceiling**, below BoondManager's budget, counts every call the server sends.
 - **No bank detail** in or out; nothing is paid, issued or sent.
 - **HR administration, read only** (`hr-admin/hr-admin@1`), for a company whose absences and pay variables live in
@@ -27,6 +27,16 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.4.0** - the `postgres` read engine is removed, with its settings (`read_engine` and the five `postgres_*`
+  fields): it asked every administrator for a database the connector does not need, and it answered from the mirror
+  without looking at the member's token, so any user of the connector could read what BoondManager would refuse them.
+  **Breaking** for an instance on `read_engine: postgres`: its reads now go to the REST API, count against
+  `daily_call_limit` and need the member's token. An instance on `api` changes nothing; its stored `read_engine` is
+  ignored. `validator_resource_id` becomes optional: without it the three expense decisions are `not_supported` and
+  everything else is served.
+  Two changes to the per-person HR reads (`list_pay_variables`, `list_movements`). **Security:** the answer held for 60
+  seconds is now the calling member's alone; since 0.3.0 it could be served to another member, even one with no token.
+  And asked for the whole company, they are `not_supported` when the headcount exceeds a quarter of `daily_call_limit`.
 - **0.3.1** - requires core 0.31.7, the first release that serves `member_secret_fields` (ADR 0278); a core
   before it would not carry the member's token. No change to the server's behaviour.
 - **0.3.0** - each member's own API user token (core ADR 0278, `member_secret_fields`): the call to BoondManager is
@@ -38,5 +48,4 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 Develop in `server/`: `uv run ruff check . && uv run mypy --strict src && uv run pytest -q`. The tests run on the
 server's fake; `tests/test_api_engine.py` also plays the REST engine against the private BoondManager simulator
-when it is installed (`uv pip install -e <boondmanager-mock>`) and skips otherwise, and the real-PostgreSQL test
-runs with `BOOND_TEST_PG_DSN` set.
+when it is installed (`uv pip install -e <boondmanager-mock>`) and skips otherwise.

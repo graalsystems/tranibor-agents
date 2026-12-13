@@ -3,18 +3,14 @@
 The server implements two profiles as they are: `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`,
 nineteen operations: the same names, arguments, errors and idempotence) and, since 0.2.0, `hr-admin/hr-admin@1`
 (`plugins/hr-admin/profiles/PROFILE.md`, five read operations), which share `get_provider` and `list_absences`:
-twenty-two tools. This page holds only what those profiles cannot say about BoondManager: the two engines, the call
+twenty-two tools. This page holds only what those profiles cannot say about BoondManager: the call
 ceiling, and every place the mapping is an assumption. **Where this page and the code differ, the code wins and this
 page is a bug.**
 
-## Engines and calls
+## Calls
 
-| | `api` engine | `postgres` engine |
-|:--|:--|:--|
-| Reads | BoondManager REST, `GET`, one call per page (and a few detail calls) | `SELECT` on the mirror, no call to BoondManager |
-| Fresh | always | as of the pipeline's last load |
-| Counts against the ceiling | every request | nothing (only the writes) |
-| Writes | REST | REST (always) |
+Every read is a `GET` on BoondManager's REST API (one call per page, and a few detail calls), every write a REST call
+too: answers are always current, and every request counts against the ceiling.
 
 - **The counter.** Every HTTP request to BoondManager is reserved against `daily_call_limit` (UTC day) before it
   is sent; past it the call answers `rate_limited` and nothing is sent. A 429 from BoondManager is `rate_limited`
@@ -23,7 +19,7 @@ page is a bug.**
   count and limit.
 - **A listing costs calls.** One page of up to 100 rows is one call; `list_expense_lines` adds one call per
   distinct report on the page to know whether a receipt is attached; a decision on an expense line walks
-  `/expenses` to count the report's lines. Prefer the `postgres` engine for heavy reading.
+  `/expenses` to count the report's lines.
 - **Authentication.** `X-Jwt-Client-Boondmanager`: an HS256 JWT over `{userToken, clientToken}` signed with the
   `clientKey`, built per request. The `clientToken` and `clientKey` are the organisation's; the `userToken` is the
   calling member's own, read per call from `X-Tranibor-Member-Secret-User-Token` (core ADR 0278), never configured.
@@ -86,10 +82,10 @@ BoondManager.**
   `list_pay_variables` and `list_movements` each cost one call per person (the whole company without `person_id`: about
   365 calls in the measured tenant, plus one per extra page of a person's advantages), and `list_absences` adds the
   resource list (one call per 500). A scan is held 60 seconds, so the pages of one
-  listing and the same people read again do not spend it twice; past that it is read again. Give `person_id` whenever
-  the question is about one person. Both reads **always use the REST API**, also with the `postgres` engine: the
-  documented mirror has no advantages and no contracts table, so they count against `daily_call_limit`. Only
-  `list_absences` reads the mirror on that engine (its `boond_resources.email1` gives the e-mail).
+  listing and the same people read again do not spend it twice; past that it is read again. It is held for the member whose
+  token read it, never served to another. **Without `person_id`, a company whose headcount exceeds a quarter of
+  `daily_call_limit` is `not_supported`**, after the one call that counts the people: one question must not spend the day.
+  Give `person_id`.
 - **A 403 is an error, not an empty month.** That extraction skips a person whose advantages answer 403 or
   404, to keep a nightly run alive. A payroll read cannot: a missing right read as "nothing was paid" is a falsehood. A
   404 on one person's advantages (no tab) skips that person; a 403 is `backend_error` naming the call and the API user's
@@ -101,7 +97,7 @@ BoondManager.**
 |:--|:--|:--|
 | `create_invoice_draft` | `POST /invoices?method=legacy`, then `PUT /invoices/{id}/information` | the information carries `tranibor-<hash of action_key>`, which lets a replay after a restart find the draft; if that second call fails the draft is deleted, so no orphan blocks the one-draft-per-period rule |
 | `discard_invoice_draft` | `DELETE /invoices/{id}` | only a draft; the answer says `state: cancelled`, BoondManager keeps no such state |
-| `validate_expense_line` | `POST /expenses-reports/{id}/validate` | `expectedValidator` is `validator_resource_id`; BoondManager's validate takes no comment, so `comment` is not sent |
+| `validate_expense_line` | `POST /expenses-reports/{id}/validate` | `expectedValidator` is `validator_resource_id`, and without that setting the three expense decisions are `not_supported` and send nothing; BoondManager's validate takes no comment, so `comment` is not sent |
 | `reject_expense_line` | `POST /expenses-reports/{id}/reject` | `reason` is the comment; `rejectTypeOf` is `correctionForPreviousValidator` |
 | `reopen_expense_line` | `POST /expenses-reports/{id}/unvalidate` | only a validated report; a rejected or draft one is `not_supported` |
 
@@ -111,15 +107,14 @@ extended. The server never issues, numbers, sends or pays an invoice.
 ## What BoondManager cannot serve
 
 - **Deliveries.** `GET /deliveries` does not exist (405) and what BoondManager calls a delivery is a mission.
-  `list_deliveries` answers `not_supported` on both engines.
+  `list_deliveries` answers `not_supported`.
 - **Expense decisions are per report.** BoondManager validates a whole expenses report; the profile decides on a
   line. A report with one line is served; with several, the decision is `not_supported` and nothing is written. A
   line's id is `<report id>:<line number>`.
 - **Orders.** `remaining_days`, `ordered_days` and `rates` are not served (BoondManager's order has amounts, not
   a day rate); `remaining_amount` is computed by the server as ordered minus invoiced.
 - **Invoices.** A credit note's amounts are negative. `cancelled` is never returned (BoondManager deletes a draft).
-  The mirror returns no `lines`.
-- **Projects.** `list_projects` with `person_id` is `not_supported` on the `api` engine.
+- **Projects.** `list_projects` with `person_id` is `not_supported`.
 
 ## Assumptions (to check on your tenant)
 
@@ -129,56 +124,4 @@ draft, 1 active, 2 closed, 3 cancelled; invoice states 0 draft, 1 issued, 2 paid
 is `not_supported`); people are inactive when their state is in `inactive_resource_states`. A project is `closed`
 once its end date is past. An invoice's `period` is its start month. Timesheet states map `savedAndNoValidation`
 to `draft`, `waitingForValidation` to `submitted`, `validated`, `rejected`. Nothing here was run against a real
-BoondManager: the proof is the contract tests against the simulator (`boondmanager-mock`) and the mirror tests.
-
-## The postgres engine
-
-`BOOND_READ_ENGINE=postgres` serves the fourteen time-billing reads (not the HR ones that have no table: see above) from a **mirror** of BoondManager instead of its REST API.
-It sends no call to BoondManager (nothing is counted against `BOOND_DAILY_CALL_LIMIT`); the five writes still go
-through the REST API. The engine only reads: its connections are read-only (`default_transaction_read_only=on`,
-`statement_timeout` 15 s), it runs `SELECT` only, and every value is a bound parameter.
-
-**The mirror.** A PostgreSQL schema (`BOOND_POSTGRES_SCHEMA`, default `raw`) in which each BoondManager
-collection is one table, loaded by a pipeline that reads the REST API (for example a dlt pipeline) in this row form:
-`id` and `type`; every attribute a snake_case column (`startDate` is `start_date`, `email1` stays `email1`); each
-relationship `<rel>` two columns `<rel>_id` and `<rel>_type`; a nested object flattened with `__`
-(`expensesReport.resource.id` is `expenses_report__resource__id`); a list is not a column. A table may hold more
-columns than listed (the engine reads every column and uses only these; a `bank_detail_*` column, if the mirror has
-one, is never read into an answer). `engines/postgres_schema.py` holds the reference DDL.
-
-| Table | Columns the engine reads |
-|:--|:--|
-| `boond_resources` | `id`, `first_name`, `last_name`, `email1`, `title`, `type_of`, `state` (also read by `list_absences` for the e-mail) |
-| `boond_companies` | `id`, `name` |
-| `boond_projects` | `id`, `reference`, `title`, `start_date`, `end_date`, `currency`, `company_id`, `main_manager_id` |
-| `boond_orders` | `id`, `number`, `reference`, `state`, `date`, `project_id`, `turnover_ordered_excluding_tax`, `turnover_invoiced_excluding_tax` |
-| `boond_invoices` | `id`, `reference`, `state`, `date`, `start_date`, `end_date`, `expected_payment_date`, `currency`, `is_credit_note`, `turnover_invoiced_excluding_tax`, `turnover_invoiced_including_tax`, `order_id` |
-| `boond_times` | `id`, `start_date`, `duration`, `times_report_id`, `project_id`, `work_unit_type__activity_type` |
-| `boond_times_reports` | `id`, `term`, `state`, `resource_id` |
-| `boond_absences` | `id`, `start_date`, `end_date`, `duration`, `title`, `work_unit_type__name`, `absences_report__state`, `absences_report__resource__id`, `absences_report__resource__first_name`, `absences_report__resource__last_name` |
-| `boond_expenses` | `id`, `start_date`, `reinvoiced`, `amount_including_tax`, `tax`, `title`, `currency`, `expense_type__name`, `expenses_report__id`, `expenses_report__state`, `expenses_report__resource__id`, `expenses_report__resource__first_name`, `expenses_report__resource__last_name`, `project__id`, `has_attachment` |
-
-`has_attachment` of `boond_expenses` is **not** a BoondManager attribute: the loading pipeline must add it
-(true when a receipt is attached to the line's expenses report). Without that column, `list_expense_lines` answers
-`not_supported`, because `has_receipt` is required and a guess would be a falsehood.
-
-| Tool | Tables |
-|:--|:--|
-| `list_people`, `get_person` | `boond_resources` |
-| `list_projects`, `get_project` | `boond_projects`, `boond_companies` (client name), `boond_resources` (manager); `person_id` also `boond_times_reports`, `boond_times` |
-| `list_orders`, `get_order` | `boond_orders`, `boond_projects`, `boond_companies` |
-| `list_timesheets`, `get_timesheet` | `boond_times_reports`, `boond_times` (days and lines), `boond_resources` |
-| `list_invoices`, `get_invoice` | `boond_invoices`, `boond_orders`, `boond_projects`, `boond_companies` |
-| `list_absences` | `boond_absences`, `boond_resources` (`email1`, the work e-mail) |
-| `list_pay_variables`, `list_movements` | none: always the REST API (no advantages or contracts table in the mirror) |
-| `list_expense_lines` | `boond_expenses` |
-| `list_deliveries` | none: `not_supported` (BoondManager's deliveries are missions, not delivery notes or acceptance reports) |
-
-What the mirror does not serve, and the answer: an invoice's `lines` (a list, so a child table) are left out of
-`get_invoice`; an order's `rates` are left out of `get_order`; days on an order (`ordered_days`) are not served.
-A missing table is `backend_error` naming it; a mirror that cannot be reached is `backend_error: the mirror could
-not be reached` (the connection string is never written in a message or a log).
-
-**Freshness.** The mirror lags the pipeline that fills it, by its schedule (hours, typically): an answer is as old
-as the last load. Decisions that must see the current state read it from BoondManager: every write checks the
-record through the REST API before it writes, and answers `conflict` on what it finds there, not on the mirror.
+BoondManager: the proof is the contract tests against the simulator (`boondmanager-mock`).

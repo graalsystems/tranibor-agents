@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The row form both reading engines map from: what the mirror holds, and what the REST API is turned into.
+"""The flat row `mapping.py` reads, built from what BoondManager's REST API answers.
 
-BoondManager answers JSON:API items (`{id, type, attributes, relationships}`). The mirror is that same data
-loaded by dlt: `attributes` lifted to columns, each relationship `<rel>` as `<rel>_id` and `<rel>_type`, every
-name in snake_case, a nested object flattened with `__` (`expensesReport.resource.id` is
-`expenses_report__resource__id`), a list dropped from the row (dlt moves it to a child table). `normalise_item`
-produces that form from an API item, so `mapping.py` reads one shape whatever the engine is.
+BoondManager answers JSON:API items (`{id, type, attributes, relationships}`). `normalise_item` lifts `attributes` to
+keys, each relationship `<rel>` to `<rel>_id` and `<rel>_type`, writes every name in snake_case and flattens a nested
+object with `__` (`expensesReport.resource.id` is `expenses_report__resource__id`); a list is left out of the row.
 """
 
 from __future__ import annotations
@@ -17,7 +15,7 @@ _CAMEL = re.compile(r"(?<!^)(?=[A-Z])")
 
 
 def snake(name: str) -> str:
-    """dlt's snake_case for the names Boond uses: `startDate` is `start_date`, `email1` stays `email1`."""
+    """snake_case for the names Boond uses: `startDate` is `start_date`, `email1` stays `email1`."""
     return _CAMEL.sub("_", name).lower()
 
 
@@ -26,13 +24,13 @@ def _flatten(prefix: str, value: Any, out: dict[str, Any]) -> None:
         for key, item in value.items():
             _flatten(f"{prefix}__{snake(key)}" if prefix else snake(key), item, out)
     elif isinstance(value, list):
-        return  # a child table in the mirror, no column
+        return  # no list in a row
     else:
         out[prefix] = value
 
 
 def normalise_item(item: dict[str, Any]) -> dict[str, Any]:
-    """A JSON:API item as the row the mirror holds for it."""
+    """A JSON:API item as a flat row."""
     row: dict[str, Any] = {"id": item.get("id"), "type": item.get("type")}
     _flatten("", item.get("attributes") or {}, row)
     for name, relation in (item.get("relationships") or {}).items():

@@ -138,7 +138,7 @@ class BearerGuard:
 
 
 class Runtime:
-    """What one process holds: the settings, the backend (the fake, or the configured engines) and the tools."""
+    """What one process holds: the settings, the backend (the fake, or BoondManager's REST API) and the tools."""
 
     def __init__(self, settings: Settings, backend: Backend | None = None) -> None:
         self.settings = settings
@@ -157,18 +157,11 @@ class Runtime:
         from .engines.api import build_api_backends
 
         self.counter = CallCounter(settings.daily_call_limit, settings.call_counter_path)
-        api_reader, api_writer, client = build_api_backends(settings, self.counter)
-        closers = [client.aclose]
-        reader: Any = api_reader
-        if settings.read_engine == "postgres":
-            from .engines.postgres import build_postgres_reader
-
-            reader = build_postgres_reader(settings)
-            closers.append(reader.aclose)
+        reader, writer, client = build_api_backends(settings, self.counter)
         provider = {"instance": settings.instance, "provider": "BoondManager"}
         if settings.entity:
             provider["entity"] = settings.entity
-        return Composite(reader=reader, writer=api_writer, provider=provider, closers=closers, hr=api_reader)
+        return Composite(reader=reader, writer=writer, provider=provider, closers=[client.aclose])
 
 
 class BoondServer(MCPServer):
@@ -501,7 +494,6 @@ def main() -> None:
         log.info(
             "starting",
             fake=settings.fake,
-            read_engine=settings.read_engine,
             scene=settings.scene,
             port=settings.port,
             daily_call_limit=settings.daily_call_limit,

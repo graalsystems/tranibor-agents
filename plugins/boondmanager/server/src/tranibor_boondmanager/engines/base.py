@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """What an engine implements: how the server reads, and how it writes.
 
-A **reader** serves the fourteen reads of the profile (`api`, `postgres`, the seeded fake). A **writer** serves
-the five writes (the REST API, the fake). The server composes one of each (`Backend`): `postgres` reads and `api`
-writes, or `api` for both. They receive only validated, typed values: filters are fields, never a query string of
-the system. A reader that cannot serve a filter or a field raises `NotSupported` and never approximates.
+A **reader** serves the reads of the two profiles and a **writer** the five writes, both on BoondManager's REST API
+or on the seeded fake. The server composes one of each (`Backend`). They receive only validated, typed values:
+filters are fields, never a query string of the system. A reader that cannot serve a filter or a field raises
+`NotSupported` and never approximates.
 """
 
 from __future__ import annotations
@@ -212,11 +212,9 @@ class Backend(Reader, HrReader, Writer, Protocol):
 class Composite:
     """A reader and a writer presented as one backend."""
 
-    reader: Reader
+    reader: Reader  # it serves the HR reads too (`HrReader`)
     writer: Writer
     provider: dict[str, Any]
-    #: Who serves the HR reads whose routes the mirror does not hold: always the REST reader.
-    hr: HrReader | None = None
     closers: list[Any] = field(default_factory=list)
     name: str = "composite"
 
@@ -230,12 +228,9 @@ class Composite:
     def __getattr__(self, attribute: str) -> Any:
         if attribute in _WRITER_METHODS:
             return getattr(self.writer, attribute)
-        if attribute in _HR_METHODS and self.hr is not None:
-            return getattr(self.hr, attribute)
         return getattr(self.reader, attribute)
 
 
-_HR_METHODS = frozenset({"list_pay_variables", "list_movements"})
 _WRITER_METHODS = frozenset(
     {"draft_of_action", "drafts_of", "create_invoice_draft", "discard_invoice_draft", "decide_expense_line"}
 )

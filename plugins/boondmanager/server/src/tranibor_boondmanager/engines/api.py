@@ -13,13 +13,16 @@ the projects of a person.
 The two HR reads that have no collection (`list_pay_variables`, `list_movements`) cost one call per person:
 `GET /resources/{id}/advantages` and `GET /resources/{id}/administrative` (measured in production; the bulk
 `/advantages` is a 403 and `GET /contracts` a 405). A scan is held for `HR_SNAPSHOT_TTL` seconds, so the pages of
-one listing do not each spend it again, and no longer: an answer is never staler than that.
+one listing do not each spend it again, and no longer: an answer is never staler than that. It is held for the member
+whose token read it, and for no other. A scan of everyone that would take more than a quarter of the day's limit is
+`not_supported`, after the one call that counts the people.
 """
 
 from __future__ import annotations
 
 import calendar
 import contextlib
+import hashlib
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
@@ -32,6 +35,7 @@ from .. import hr, mapping
 from ..config import Settings
 from ..counter import CallCounter
 from ..errors import Conflict, NotFound, NotSupported
+from ..member import current_token
 from ..profile import Page, money, number, overlaps, paginate
 from ..rows import normalise_item
 from .base import NewInvoice
@@ -43,6 +47,8 @@ _ENTITY = {"resources": "person", "companies": "company", "projects": "project",
 
 #: How long the per-person scan of an HR read is kept (seconds): long enough to page through it, fresh enough.
 HR_SNAPSHOT_TTL = 60.0
+#: One listing that costs a call per person may take at most this share of the day's limit.
+SCAN_SHARE = 4
 
 
 def _today() -> date:
@@ -104,7 +110,8 @@ class ApiReader:
         self.inactive = settings.inactive_resource_states
         self.pay_kinds = dict(settings.pay_kinds)
         self._clock = clock
-        self._held: dict[tuple[str, str | None], tuple[float, Any]] = {}
+        #: By member first: what BoondManager showed one member is never served to another.
+        self._held: dict[tuple[str, str, str | None], tuple[float, Any]] = {}
 
     # ── people ───────────────────────────────────────────────────────────────
 
@@ -366,7 +373,9 @@ class ApiReader:
     # ── the HR reads: one call per person ────────────────────────────────────
 
     async def _snapshot(self, name: str, person_id: str | None, load: Callable[[], Awaitable[Any]]) -> Any:
-        key = (name, person_id)
+        # Raises `NotLinked` without a token, before anything held is looked at.
+        member = hashlib.sha256(current_token().encode()).hexdigest()
+        key = (member, name, person_id)
         now = self._clock()
         kept = self._held.get(key)
         if kept is not None and kept[0] > now:
@@ -377,9 +386,18 @@ class ApiReader:
         return value
 
     async def _owners(self, person_id: str | None) -> list[Row]:
-        """The people an HR read goes through: the one asked for (none when unknown), or every resource."""
+        """The people an HR read goes through: the one asked for (none when unknown), or every resource, refused
+        when a call for each of them would take more than a quarter of the day's limit."""
         if person_id is None:
-            return sorted(_rows(await self.client.walk("/resources")), key=_id_key)
+            everyone = sorted(_rows(await self.client.walk("/resources")), key=_id_key)
+            most = self.client.counter.limit // SCAN_SHARE
+            if len(everyone) > most:
+                raise NotSupported(
+                    f"reading this for the whole company costs one BoondManager call per person, {len(everyone)} here, "
+                    f"and one listing may take at most {most} (a quarter of `daily_call_limit`); ask for one person "
+                    "with `person_id`"
+                )
+            return everyone
         try:
             body = await self.client.get(f"/resources/{person_id}", missing_is="person")
         except NotFound:
@@ -619,6 +637,11 @@ class ApiWriter:
     async def decide_expense_line(
         self, expense_line_id: str, target: Literal["validated", "rejected", "submitted"], comment: str | None
     ) -> dict[str, Any]:
+        if self.validator is None:
+            raise NotSupported(
+                "this instance decides on no expense: BoondManager asks who validates, and the administrator has not "
+                "set `validator_resource_id`; nothing was sent. Decide it in BoondManager, or ask them to set it"
+            )
         report_id, line_id = mapping.split_expense_line_id(expense_line_id)
         if not report_id or not line_id:
             raise NotFound(

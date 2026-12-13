@@ -7,12 +7,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 import yaml
 from starlette.testclient import TestClient
 
 from tranibor_boondmanager.app import build_app
-from tranibor_boondmanager.config import READ_ENGINES, Settings
+from tranibor_boondmanager.config import Settings
 from tranibor_boondmanager.engines.fake import SCENES
 from tranibor_boondmanager.profile import OPERATIONS, READS, WRITES
 
@@ -129,23 +130,34 @@ def test_the_rest_of_the_descriptor() -> None:
     )
     assert "webhook" not in d
     properties = d["config_schema"]["properties"]
-    assert set(d["secret_fields"]) == {"client_token", "client_key", "postgres_password"} <= set(properties)
-    assert properties["read_engine"]["enum"] == list(READ_ENGINES) == ["api", "postgres"]
+    assert set(d["secret_fields"]) == {"client_token", "client_key"} <= set(properties)
     assert properties["daily_call_limit"]["maximum"] == 1999 and properties["daily_call_limit"]["default"] == 1000
     assert set(d["config_schema"]["required"]) <= set(properties)
-    assert set(d["egress"]["from_fields"]) == {"base_url", "postgres_url"} <= set(properties)
+    assert set(d["egress"]["from_fields"]) == {"base_url"} <= set(properties)
     assert {p["x-env"] for p in properties.values()} == {
-        "BOOND_READ_ENGINE", "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY",
-        "BOOND_VALIDATOR_RESOURCE_ID", "BOOND_DAILY_CALL_LIMIT", "BOOND_POSTGRES_URL", "BOOND_POSTGRES_DATABASE",
-        "BOOND_POSTGRES_USER", "BOOND_POSTGRES_PASSWORD", "BOOND_POSTGRES_SCHEMA", "BOOND_INACTIVE_RESOURCE_STATES",
-        "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
+        "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY", "BOOND_VALIDATOR_RESOURCE_ID",
+        "BOOND_DAILY_CALL_LIMIT", "BOOND_INACTIVE_RESOURCE_STATES", "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
     }  # fmt: skip
+
+
+def test_a_configuration_saved_before_0_4_0_is_still_accepted_and_nothing_else_unknown_is() -> None:
+    """The console sends back the settings it stored: a removed field must not make every save a refusal."""
+    schema = descriptor()["config_schema"]
+    assert not [name for name in schema["properties"] if name == "read_engine" or name.startswith("postgres")]
+    saved = {
+        "base_url": "https://ui.boondmanager.example/api",
+        "client_token": "c",
+        "client_key": "k",
+    }
+    validator = jsonschema.Draft202012Validator(schema)
+    assert validator.is_valid(saved)
+    assert validator.is_valid({**saved, "read_engine": "api", "postgres_schema": "raw"})
+    assert not validator.is_valid({**saved, "user_token": "x"})
 
 
 def test_every_field_of_the_form_is_one_the_settings_read_and_the_other_way_round() -> None:
     """A real configuration, built from the form's own names, starts; a limit the form refuses, the server refuses."""
     env = {
-        "BOOND_READ_ENGINE": "api",
         "BOOND_BASE_URL": "https://ui.boondmanager.example/api",
         "BOOND_CLIENT_TOKEN": "c",
         "BOOND_CLIENT_KEY": "k",
@@ -169,7 +181,7 @@ def test_the_declared_fake_is_what_switches_the_server_to_its_fake_and_no_admini
     with TestClient(build_app(Settings.from_env(as_the_platform_runs_it))) as client:
         assert client.get("/healthz").json()["fake"] is True
     # Without them, the same environment is a real instance nobody configured: it refuses to start.
-    with pytest.raises(ValueError, match="BOOND_READ_ENGINE"):
+    with pytest.raises(ValueError, match="BOOND_BASE_URL"):
         build_app(Settings.from_env({"TRANIBOR_SERVER_TOKEN": "the-platform-s-token"}))
 
 

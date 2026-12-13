@@ -1,0 +1,267 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Confluence Cloud server of the `documents` profile (ADR 0224), as the platform runs and governs it (ADR 0096).
+# Source: ../server. It searches and reads pages and blog posts through Confluence's REST APIs as the person a call
+# is made for, with that person's own Atlassian email and API token (`member_secret_fields`, the core's ADR 0278:
+# each member types them once in My account; the platform sends them on a call made for that person, in
+# X-Tranibor-Member-Secret-Email and X-Tranibor-Member-Secret-Api-Token), and refuses a call without them: it holds
+# no credential and no identity of its own, and indexes and stores nothing. Confluence decides what each person
+# sees, at each call. The credentials go to the configured site and to nothing else.
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+name: documents-confluence
+implements:
+- documents/documents@1
+image: ghcr.io/graalsystems/tranibor-agents/documents-confluence-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+paths:
+  mcp: /mcp
+  health: /healthz
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+  - base_url
+  properties:
+    base_url:
+      type: string
+      title: Confluence Cloud address
+      pattern: ^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net(/wiki)?/?$
+      description: The address of the Confluence Cloud site, for example https://contoso.atlassian.net/wiki. It is the only
+        host this connector reaches, and the platform opens the network to it from this field. Each person's own Atlassian
+        email and API token (My account) are sent to it.
+      x-env: DOCUMENTS_CONFLUENCE_BASE_URL
+      x-help: https://<your site>.atlassian.net/wiki, as in your browser's address bar when you open Confluence.
+      x-link: https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/
+member_secret_fields:
+- name: email
+  title: Atlassian account email
+  description: The email address of your Atlassian account, the one you sign in to Confluence with.
+- name: api_token
+  title: Atlassian API token
+  description: An API token you create at id.atlassian.com (Security, API tokens). It reads Confluence as you, with your
+    own rights, and only while you use an agent.
+egress:
+  from_fields:
+  - base_url
+operations:
+- name: get_provider
+  access: read
+  description: Which source this instance serves (Confluence Cloud) and what it can do. Needs no person's credentials.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    $ref: '#/$defs/provider'
+    $defs:
+      provider:
+        type: object
+        required:
+        - name
+        - product
+        - capabilities
+        properties:
+          name:
+            type: string
+            description: The name of this instance of the server.
+          product:
+            type: string
+            description: The source, e.g. SharePoint and OneDrive (Microsoft Graph) or Confluence.
+          capabilities:
+            type: array
+            items:
+              type: string
+            description: 'What this provider does beyond the four tools'' floor: `search`, `read`, `list_containers`, `filter_by_container`,
+              `filter_by_modified_after`, `acts_as_user`, and `read:<extension>` for each file type `read_document` renders
+              (`read:xlsx`, `read:html`).'
+- name: search_documents
+  access: read
+  description: 'Pages and blog posts matching the query''s words, as the person the call is made for: Confluence''s search
+    with their own email and API token, so only what they may see (spaces, page restrictions). Nothing is indexed or stored;
+    at most 20 items, snippets of at most 300 characters.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    properties:
+      query:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: Words to look for; plain text, never a query language.
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 20
+        description: At most this many items; 10 when absent.
+      container:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: The `id` of a container, as `list_containers` returned it.
+      modified_after:
+        type: string
+        format: date-time
+        description: Only documents modified after this moment (RFC 3339).
+  output_schema:
+    type: object
+    required:
+    - items
+    - truncated
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/$defs/item'
+      truncated:
+        type: boolean
+        description: True when more documents matched than `items` holds.
+    $defs:
+      item:
+        type: object
+        required:
+        - id
+        - title
+        - url
+        - snippet
+        properties:
+          id:
+            type: string
+            description: Opaque, provider-defined, the same for everyone who may see the document and stable across calls.
+          title:
+            type: string
+          url:
+            type: string
+            description: Where a person opens the document at the source.
+          container:
+            type:
+            - string
+            - 'null'
+            description: The `name` of the container the document lives in.
+          snippet:
+            type: string
+            maxLength: 300
+            description: Plain text around the match; at most 300 characters.
+          modified_at:
+            type:
+            - string
+            - 'null'
+            description: When the document was last modified at the source (RFC 3339).
+          author:
+            type:
+            - string
+            - 'null'
+            description: The person who last modified it, or created it, as the source names them.
+          mime:
+            type:
+            - string
+            - 'null'
+            description: The document's media type at the source.
+- name: read_document
+  access: read
+  description: The text of a page or blog post by the id search_documents returned, as the person, as Markdown (headings,
+    lists, tables, code and links kept, links absolute). A page the person may not see is not_found. Paged by offset.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    properties:
+      id:
+        type: string
+        minLength: 1
+        maxLength: 1000
+        description: The `id` of an item, as it came.
+      max_chars:
+        type: integer
+        minimum: 1000
+        maximum: 60000
+        description: Largest text to return; 20000 when absent.
+      offset:
+        type: integer
+        minimum: 0
+        description: Where the text starts, in characters; 0 when absent.
+  output_schema:
+    type: object
+    required:
+    - id
+    - title
+    - url
+    - text
+    - truncated
+    properties:
+      id:
+        type: string
+      title:
+        type: string
+      url:
+        type: string
+        description: Where a person opens the document at the source.
+      mime:
+        type:
+        - string
+        - 'null'
+        description: The document's media type at the source (the text returned is plain text or Markdown whatever it is).
+      text:
+        type: string
+        description: The text from `offset`, at most `max_chars` characters.
+      truncated:
+        type: boolean
+        description: True when text follows this page; read it from `next_offset`.
+      next_offset:
+        type:
+        - integer
+        - 'null'
+        description: Where the next page starts; null when `truncated` is false.
+      modified_at:
+        type:
+        - string
+        - 'null'
+        description: When the document was last modified at the source (RFC 3339).
+- name: list_containers
+  access: read
+  description: The Confluence spaces the person may see, optionally by name; at most 50.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      query:
+        type: string
+        minLength: 1
+        maxLength: 100
+        description: Words of the container's name; plain text.
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 50
+        description: At most this many containers; 20 when absent.
+  output_schema:
+    type: object
+    required:
+    - items
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/$defs/container'
+    $defs:
+      container:
+        type: object
+        required:
+        - id
+        - name
+        - url
+        properties:
+          id:
+            type: string
+            description: Opaque; what `search_documents` takes as `container`.
+          name:
+            type: string
+          url:
+            type: string
+fake:
+  env:
+    DOCUMENTS_CONFLUENCE_FAKE: '1'
+  scenes:
+  - default

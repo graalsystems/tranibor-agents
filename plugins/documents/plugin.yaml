@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `documents` plugin (ADR 0224): the `documents/documents@1` profile, the contract any document source's
+# server must serve so that an agent can search and read what a person may see, wherever it lives (SharePoint,
+# Confluence, ...). It brings no server: a provider plugin brings a server that `implements: [documents/documents@1]`.
+# Since 0.2.0 it brings the agent `documentalist`, which answers a question from the organisation's documents with
+# citations, by the indexed knowledge bases of its run and by a live search through the profile, as the person.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: documents
+  version: 0.2.1
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of live, permission-exact document search: search a person's documents, read one as text and list the
+    places they live in (sites, spaces), each call answering only what the person it runs for may see at the source,
+    nothing indexed or stored by the provider. It also brings `documentalist`, an agent that answers a question from
+    the organisation's documents, citing the document, the section and the link behind every statement. It brings no
+    server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.30.1: the first core that knows `contents.profiles` (ADR 0224); the other plugins of this repository say 0.30.0,
+  # which cannot load a profile.
+  # 0.2.0: the agent `documentalist` (and its evals). It calls the profile (`mcp_servers[].profile`, core 0.30.1) and the
+  # run tools `knowledge_search` and `knowledge_read`, which a core serves to a run that names a knowledge base; it says
+  # so when they are not offered, so the floor stays 0.30.1.
+  # 0.2.1: `no_text_layer` joins the typed errors of `read_document` (the profile's description, PROFILE.md) and the
+  # agent says what it does for it (a scan: said so, cited by its link). Still `documents@1`: an error name is prose,
+  # not a tool, an access or a schema, and a provider could already add errors of its own.
+  core: ">=0.30.1,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/documents.yaml]
+  agents: [agents/documentalist.yaml]
+  evals: [evals/documentalist.yaml]

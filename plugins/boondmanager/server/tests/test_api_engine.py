@@ -714,3 +714,94 @@ async def test_a_draft_without_a_marker_endpoint_is_not_one_of_ours(stub: Any) -
     router.get("/invoices/60/information").respond(404, json={})
     with pytest.raises(NotFound):
         await writer.draft_of_action("7", "ak-1")  # the draft vanished between the two reads: nothing is guessed
+
+
+# ─────────────────────────────── a member's rights: what they may not see ───────────────────────────────
+
+
+FORBIDDEN = {"errors": [{"status": "403", "detail": "HTTP 403"}]}
+
+
+def _row(kind: str, identifier: str, related: dict[str, str] | None = None, **attributes: Any) -> dict[str, Any]:
+    names = {"mainManager": "resource"}
+    return {
+        "id": identifier,
+        "type": kind,
+        "attributes": attributes,
+        "relationships": {
+            name: {"data": {"id": ref, "type": names.get(name, name)}} for name, ref in (related or {}).items()
+        },
+    }
+
+
+def _collection(*rows: dict[str, Any]) -> dict[str, Any]:
+    return {"data": list(rows), "meta": {"totals": {"rows": len(rows)}}}
+
+
+async def test_hidden_managers_and_clients_are_labels_and_cost_no_call_in_a_listing(stub: Any) -> None:
+    """Twenty projects whose manager and client the member may not see: the projects are the answer, by id, and the
+    listing costs the pages of its collections, not one call per hidden person (the day's limit is shared)."""
+    router, reader, _, counter = stub
+    router.get("/projects").respond(
+        200,
+        json=_collection(
+            *(
+                _row("project", str(n), {"mainManager": str(900 + n), "company": str(700 + n)}, title=f"P{n:02d}")
+                for n in range(1, 21)
+            )
+        ),
+    )
+    router.get("/companies").respond(200, json=_collection(_row("company", "701", name="Client A")))
+    router.get("/resources").respond(200, json=_collection(_row("resource", "901", firstName="Ana", lastName="Lo")))
+    hidden = router.get(url__regex=r".*/(resources|companies)/\d+$").respond(403, json=FORBIDDEN)
+    page = await reader.list_projects(client_id=None, status=None, person_id=None, name=None, limit=50, offset=0)
+    assert page.total == 20
+    assert page.items[0]["client_name"] == "Client A" and "Ana" in page.items[0]["manager"]["name"]
+    assert page.items[1]["manager"] == {"id": "902", "name": "902"}
+    assert page.items[1]["client_id"] == "702" and "client_name" not in page.items[1]
+    assert not hidden.called and counter.used == 3
+
+
+async def test_one_project_whose_manager_and_client_are_hidden_is_still_read(stub: Any) -> None:
+    router, reader, _, _ = stub
+    router.get("/projects/4").respond(
+        200, json={"data": _row("project", "4", {"mainManager": "27", "company": "8"}, title="Migration")}
+    )
+    router.get("/resources/27").respond(403, json=FORBIDDEN)
+    router.get("/companies/8").respond(403, json=FORBIDDEN)
+    project = await reader.get_project("4")
+    assert project["name"] == "Migration" and project["client_id"] == "8" and "client_name" not in project
+    assert project["manager"] == {"id": "27", "name": "27"}
+
+
+async def test_a_refused_token_is_never_read_as_a_hidden_label(stub: Any) -> None:
+    router, reader, _, _ = stub
+    router.get("/projects/4").respond(200, json={"data": _row("project", "4", {"mainManager": "27"}, title="M")})
+    router.get("/resources/27").respond(401, json={})
+    with pytest.raises(BackendError, match="401"):
+        await reader.get_project("4")
+
+
+async def test_a_hidden_order_is_an_error_not_an_invoice_without_a_client(stub: Any) -> None:
+    router, reader, _, _ = stub
+    router.get("/invoices/60").respond(
+        200, json={"data": _row("invoice", "60", {"order": "7"}, state=0, startDate="2026-11-01")}
+    )
+    router.get("/orders/7").respond(403, json=FORBIDDEN)
+    with pytest.raises(BackendError, match=r"403.*GET /orders/7"):
+        await reader.get_invoice("60")
+
+
+async def test_a_collection_the_member_may_not_read_costs_one_call(stub: Any) -> None:
+    router, reader, _, counter = stub
+    router.get("/orders").respond(403, json=FORBIDDEN)
+    with pytest.raises(BackendError, match=r"403.*GET /orders"):
+        await reader.list_orders(
+            project_id=None, client_id=None, status=None, with_remaining_only=False, customer_po_reference=None,
+            limit=1, offset=0,
+        )  # fmt: skip
+    assert counter.used == 1
+    router.get("/projects").respond(403, json=FORBIDDEN)
+    with pytest.raises(BackendError, match=r"403.*GET /projects"):
+        await reader.list_projects(client_id=None, status=None, person_id=None, name=None, limit=1, offset=0)
+    assert counter.used == 2

@@ -117,6 +117,9 @@ rights. Nothing is ever issued.
 
 - `backend_error: … (401 or 403)`: a token is wrong or revoked, or the API user lacks a right; the message names the
   call. Check the three tokens, then the user's rights (step 2).
+- `backend_error: … (403) on GET /orders` (or `/invoices`, `/projects`): the person's own BoondManager profile has no right
+  on that tab; another person may have it. Check it in BoondManager, signed in as them. A manager or a client shown by its
+  id alone, without a name, is a record their rights hide.
 - `backend_error: … (403) on GET /resources/<id>/advantages` (or `/administrative`): the API user has no right on that
   tab. The HR reads refuse to read a missing right as "nothing paid": give the right at BoondManager, then ask again.
 - `rate_limited: …`: the day's ceiling is reached, or BoondManager answered 429. Nothing was sent past the limit and

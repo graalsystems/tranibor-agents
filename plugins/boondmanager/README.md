@@ -27,6 +27,10 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.4.1** - a member whose rights hide a manager or a client can read the project: the hidden record was an error that
+  took the whole listing with it. The name is absent, the id stays. A listing no longer spends one call per hidden person,
+  and a collection the member may not read costs one call. A hidden order or project is still an error: read as "none",
+  it would drop an invoice from its client's list.
 - **0.4.0** - the `postgres` read engine is removed, with its settings (`read_engine` and the five `postgres_*`
   fields): it asked every administrator for a database the connector does not need, and it answered from the mirror
   without looking at the member's token, so any user of the connector could read what BoondManager would refuse them.

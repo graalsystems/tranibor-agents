@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 
 from ..counter import CallCounter
-from ..errors import BackendError, NotFound, RateLimited
+from ..errors import BackendError, Forbidden, NotFound, RateLimited
 from ..member import current_token
 
 JWT_HEADER_NAME = "X-Jwt-Client-Boondmanager"
@@ -113,7 +113,8 @@ class BoondClient:
         if status == 404 and missing_is is not None:
             raise NotFound(f"{missing_is} does not exist")
         if status in (401, 403):
-            raise BackendError(
+            refusal = Forbidden if status == 403 else BackendError
+            raise refusal(
                 f"BoondManager refused the call ({status}) on {method} {path}: the API user's rights or credentials"
             )
         if status >= 300:  # a redirect is never followed, and is not an answer

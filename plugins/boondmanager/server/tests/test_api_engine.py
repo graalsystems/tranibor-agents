@@ -46,7 +46,6 @@ ADMIN = {"X-Mock-Admin-Token": "mock-admin-token"}
 
 def _settings(base_url: str = "https://boond.example/api", **over: Any) -> Settings:
     values: dict[str, Any] = {
-        "read_engine": "api",
         "base_url": base_url,
         "client_token": SECRETS["client"],
         "client_key": SECRETS["key"],

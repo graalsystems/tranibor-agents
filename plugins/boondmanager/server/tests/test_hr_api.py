@@ -27,7 +27,6 @@ PAY = {"monthlySalary": 4321.0, "contractAverageDailyCost": 412.5, "classificati
 
 def _settings() -> Settings:
     return Settings(
-        read_engine="api",
         base_url=BASE,
         client_token="c",
         client_key="k",

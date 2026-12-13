@@ -35,7 +35,6 @@ def boond() -> Iterator[respx.MockRouter]:
 @pytest.fixture
 def http() -> Iterator[TestClient]:
     settings = Settings(
-        read_engine="api",
         base_url=BASE,
         client_token="client-token",
         client_key="client-key",
@@ -103,7 +102,6 @@ def test_the_member_token_is_not_a_setting_any_more() -> None:
     assert "user_token" not in Settings.model_fields
     settings = Settings.from_env(
         {
-            "BOOND_READ_ENGINE": "api",
             "BOOND_BASE_URL": BASE,
             "BOOND_USER_TOKEN": "org-level-must-be-ignored",
             "BOOND_CLIENT_TOKEN": "c",

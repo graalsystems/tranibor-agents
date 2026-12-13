@@ -2,11 +2,10 @@
 """The call counter: a daily ceiling on what this server sends to BoondManager.
 
 The infrastructure allows fewer than 2,000 BoondManager calls a day for the whole deployment. Every HTTP request
-this server sends (a read of the `api` engine, a write, a retry) is counted BEFORE it leaves: `reserve()` raises
+this server sends (a read, a write, a retry) is counted BEFORE it leaves: `reserve()` raises
 `RateLimited` once the day's count has reached the limit, and nothing is sent. The day is the UTC day. The count
 is kept in the process; with a `path` it also survives a restart (a small JSON file written atomically), without
-one a restart starts the day's count again, so the limit must then leave a margin. The reading engine `postgres`
-sends nothing: only its writes are counted.
+one a restart starts the day's count again, so the limit must then leave a margin.
 """
 
 from __future__ import annotations

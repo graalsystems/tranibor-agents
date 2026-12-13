@@ -14,7 +14,6 @@ from tranibor_boondmanager.counter import CallCounter
 from tranibor_boondmanager.errors import RateLimited
 
 ENV = {
-    "BOOND_READ_ENGINE": "api",
     "BOOND_BASE_URL": "https://ui.boondmanager.example/api",
     "BOOND_CLIENT_TOKEN": "c",
     "BOOND_CLIENT_KEY": "k",
@@ -66,30 +65,12 @@ def test_the_settings_refuse_a_limit_the_budget_does_not_allow(limit: str) -> No
     [
         ({"BOOND_BASE_URL": "http://ui.boondmanager.example/api"}, "https"),
         ({"BOOND_BASE_URL": "https://user:pw@ui.boondmanager.example/api"}, "credential"),
-        ({"BOOND_READ_ENGINE": "graphql"}, "BOOND_READ_ENGINE"),
         ({"BOOND_VALIDATOR_RESOURCE_ID": "abc"}, "BOOND_VALIDATOR_RESOURCE_ID"),
     ],
 )
 def test_a_bad_configuration_refuses_to_start_and_says_which_field(change: dict[str, str], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         Settings.from_env({**ENV, **change})
-
-
-def test_the_postgres_engine_needs_the_whole_mirror_and_builds_its_dsn_without_leaking_it() -> None:
-    env = {**ENV, "BOOND_READ_ENGINE": "postgres"}
-    with pytest.raises(ValueError, match="BOOND_POSTGRES_URL"):
-        Settings.from_env(env)
-    full = {
-        **env,
-        "BOOND_POSTGRES_URL": "http://mirror.internal:5432",
-        "BOOND_POSTGRES_DATABASE": "boond",
-        "BOOND_POSTGRES_USER": "reader",
-        "BOOND_POSTGRES_PASSWORD": "p@ss/word",
-    }
-    settings = Settings.from_env(full)
-    assert settings.postgres_dsn is not None
-    assert settings.postgres_dsn.get_secret_value() == "postgresql://reader:p%40ss%2Fword@mirror.internal:5432/boond"
-    assert "p@ss" not in repr(settings) and "p%40ss" not in repr(settings)
 
 
 def test_a_server_without_a_token_refuses_to_start_unless_it_is_the_fake() -> None:

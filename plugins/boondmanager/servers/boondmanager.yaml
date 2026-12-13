@@ -8,11 +8,9 @@
 # (`email`, `parental`) and answers its closed shape with time-billing's narrower `kind`, so no absence is ever
 # answered `parental`. Source: ../server.
 #
-# Two read engines, chosen by the administrator (`read_engine`): `api` reads BoondManager's REST API, `postgres`
-# reads a mirror with the documented schema (server/PROFILE.md, "The postgres engine"). Writes always go through
-# the REST API, signed with the calling member's own API user token. Every call this server sends to BoondManager is counted against
-# `daily_call_limit` (fewer than 2,000 a day, a limit above 1,999 is refused). The fake below serves the
-# platform's own evaluations.
+# Every read and every write goes through BoondManager's REST API, signed with the calling member's own API user token,
+# and is counted against `daily_call_limit` (fewer than 2,000 a day, a limit above 1,999 is refused). The fake below
+# serves the platform's own evaluations.
 name: boondmanager
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/boondmanager-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -28,18 +26,17 @@ implements: [time-billing/time-billing@1, hr-admin/hr-admin@1]
 config_schema:
   type: object
   additionalProperties: false
-  required: [read_engine, base_url, client_token, client_key, validator_resource_id]
+  # Fields removed in 0.4.0: the console sends back the settings it stored, so a configuration saved before is
+  # still accepted. They are not shown, have no `x-env` and never reach the server.
+  patternProperties:
+    "^(read_engine|postgres_(url|database|user|schema))$": {}
+  required: [base_url, client_token, client_key, validator_resource_id]
   properties:
-    read_engine:
-      type: string
-      enum: [api, postgres]
-      description: How the server reads. `api` reads BoondManager's REST API (every read is a counted call); `postgres` reads a mirror of BoondManager with the documented schema and sends no read to BoondManager.
-      x-env: BOOND_READ_ENGINE
     base_url:
       type: string
       format: uri
       pattern: "^https://"
-      description: BoondManager's REST API, e.g. https://ui.boondmanager.com/api. Always used for the writes, and for the reads of the `api` engine.
+      description: BoondManager's REST API, e.g. https://ui.boondmanager.com/api.
       x-env: BOOND_BASE_URL
     client_token:
       type: string
@@ -59,32 +56,8 @@ config_schema:
       minimum: 1
       maximum: 1999
       default: 1000
-      description: The most calls this server sends to BoondManager in one UTC day, reads of the `api` engine and writes alike. The infrastructure allows fewer than 2,000 a day for everything that reaches BoondManager; a call beyond the limit answers `rate_limited` and is not sent.
+      description: The most calls this server sends to BoondManager in one UTC day, reads and writes alike. The infrastructure allows fewer than 2,000 a day for everything that reaches BoondManager; a call beyond the limit answers `rate_limited` and is not sent.
       x-env: BOOND_DAILY_CALL_LIMIT
-    postgres_url:
-      type: string
-      format: uri
-      pattern: "^https?://[^/]+:[0-9]{2,5}$"
-      description: "The mirror's address, for the `postgres` engine, written as an http URL with its port (for example `http://mirror.internal:5432`). Only its host and port are used, and the connection is PostgreSQL: the platform derives the server's network rules from URL-shaped fields."
-      x-env: BOOND_POSTGRES_URL
-    postgres_database:
-      type: string
-      description: The mirror's database name (`postgres` engine).
-      x-env: BOOND_POSTGRES_DATABASE
-    postgres_user:
-      type: string
-      description: A read-only user of the mirror (`postgres` engine); it needs SELECT on the schema's tables and nothing else.
-      x-env: BOOND_POSTGRES_USER
-    postgres_password:
-      type: string
-      description: That user's password.
-      x-env: BOOND_POSTGRES_PASSWORD
-    postgres_schema:
-      type: string
-      pattern: "^[a-z_][a-z0-9_]{0,62}$"
-      default: raw
-      description: The schema that holds the mirror's tables (`postgres` engine).
-      x-env: BOOND_POSTGRES_SCHEMA
     inactive_resource_states:
       type: string
       pattern: "^[0-9]+(,[0-9]+)*$"
@@ -108,7 +81,7 @@ config_schema:
         (prime or bonus is a bonus, indemnity, meal or transport an allowance, frais a flat fee, avance or acompte a
         bonus advance) and else is `other`.
       x-env: BOOND_PAY_KINDS
-secret_fields: [client_token, client_key, postgres_password]
+secret_fields: [client_token, client_key]
 # Each member's own API user token (core ADR 0278): the platform sends it on a call made for that person, in
 # `X-Tranibor-Member-Secret-User-Token`, and the server signs the call to BoondManager with it, so BoondManager
 # decides what that member may read. There is NO organisation-level user token and no fallback: a call without it
@@ -118,9 +91,9 @@ member_secret_fields:
     title: BoondManager API user token
     description: In BoondManager, your profile > API / configuration (the userToken generated for your own user).
 
-# The hosts the server may reach: BoondManager's API, and the mirror when the `postgres` engine is chosen.
+# The only host the server may reach: BoondManager's API.
 egress:
-  from_fields: [base_url, postgres_url]
+  from_fields: [base_url]
 
 # The governance floor. `access: read` is allowed by default; every write is held for a person
 # (`human_approval: true`, never lowered). `compensation` is the operation that undoes the write, its arguments

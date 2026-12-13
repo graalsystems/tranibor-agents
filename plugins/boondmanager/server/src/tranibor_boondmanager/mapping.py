@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """BoondManager rows (`rows.py`) to the shapes of the time-billing profile.
 
-Pure functions, shared by the `api` and the `postgres` engine, so the two answer the same for the same data.
+Pure functions.
 Each takes the row and the related rows it needs (the engine fetches them) and returns a plain dict that
 `profiles/time-billing.yaml` accepts. Amounts are text with a decimal point; nothing is a float. No function
 reads a bank detail: an invoice row carries `bank_detail_*` columns and the mapping never looks at them.
@@ -61,7 +61,7 @@ def _text(value: Any) -> str | None:
 
 
 def _amount(value: Any) -> str:
-    """A Boond number (a float in JSON, a numeric in the mirror) as exact text, two decimals."""
+    """A Boond number (a float in JSON) as exact text, two decimals."""
     return money(Decimal(str(value if value is not None else 0)))
 
 

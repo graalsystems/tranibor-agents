@@ -13,7 +13,7 @@ fields:
   base_url: "`https://<your BoondManager host>/api`, without a trailing slash"
   client_token: "the organisation's clientToken (the API access)"
   client_key: "the organisation's clientKey (the API access)"
-  validator_resource_id: "the BoondManager resource id of the validating user"
+  validator_resource_id: "optional: the BoondManager resource id of the person who validates expenses reports"
   daily_call_limit: "the most calls sent to BoondManager in a UTC day, 1 to 1999 (1000 when empty)"
   inactive_resource_states: "the state codes of people who are inactive, such as `0,5`"
   instance: "the name `get_provider` reports for this instance"
@@ -49,8 +49,8 @@ your HR provider. Install both plugins with it.
 - The `boondmanager` and `time-billing` plugins installed in your organisation (Catalogue, **Plugins**). The
   server runs in the platform; there is nothing to host. A plugin that brings a server needs a second person's
   approval.
-- **The HR profile is read only, and read from the REST API**: `list_absences`, `list_movements` (arrivals and departures from the contracts' dates)
-  and `list_pay_variables` (the advantages BoondManager shows as paid, one month at a time). BoondManager has **no
+- **The HR profile is read only**: `list_absences`, `list_movements` (arrivals and departures from the contracts' dates) and
+  `list_pay_variables` (the advantages BoondManager shows as paid, one month at a time). BoondManager has **no
   bulk route** for them, so each costs **one call per person**: about as many calls as you have people, every time the
   server's one-minute hold has lapsed. Ask for one person (`person_id`) whenever you can, and keep `daily_call_limit`
   in mind. What it cannot say is written in `PROFILE.md`, "The HR profile": `list_leave_balances` is always
@@ -66,9 +66,9 @@ your HR provider. Install both plugins with it.
 
 ## At BoondManager
 
-1. **A dedicated user**, named for what it is (for example `Tranibor integration`). Never a person's account:
-   every validation and draft it makes is attributed to it. Note its **resource id** (the number in its
-   resource's URL): this is `validator_resource_id`.
+1. **Only if agents may decide on expenses**: the **resource id** of the person who validates expenses reports (the
+   number in their resource's URL), for `validator_resource_id`. Without it everything else works, and validating,
+   rejecting or reopening an expense answers `not_supported`.
 2. **The least rights that serve the profiles**: read on resources, projects, orders, invoices, activity reports,
    absences and expenses reports, **and, for the HR profile, on a resource's administrative tab (its contracts) and
    its paid advantages** (a missing right on those answers `backend_error … 403`, never an empty month); create and delete on **draft invoices**; the right to validate, reject and
@@ -92,7 +92,8 @@ by discarding it, a validation or a rejection by reopening the line.
 ## In Tranibor
 
 1. Catalogue, **Plugins**, `boondmanager`, **Configure**.
-2. Fill `base_url`, `client_token`, `client_key` and `validator_resource_id`. Raise or lower `daily_call_limit` to what your deployment can spare.
+2. Fill `base_url`, `client_token` and `client_key`; `validator_resource_id` is optional. Raise or lower
+   `daily_call_limit` to what your deployment can spare.
    The server refuses to start on a `base_url` that is not https, that carries a credential, on a missing field,
    or on a limit of 2,000 or more, and says which in its log; it opens no connection until its first call.
 3. For the HR profile, `pay_kinds` is optional: the server classifies an advantage by the words of its type's name
@@ -119,7 +120,8 @@ rights. Nothing is ever issued.
 - `backend_error: … (403) on GET /resources/<id>/advantages` (or `/administrative`): the API user has no right on that
   tab. The HR reads refuse to read a missing right as "nothing paid": give the right at BoondManager, then ask again.
 - `rate_limited: …`: the day's ceiling is reached, or BoondManager answered 429. Nothing was sent past the limit and
-  nothing is retried. Company-wide reads are the usual cause: ask for one person or one month, or raise the limit within what your deployment allows. The count restarts at midnight UTC.
+  nothing is retried. Company-wide reads are the usual cause: ask for one person or one month, or
+  raise the limit within what your deployment allows. The count restarts at midnight UTC.
 - `not_supported: …`: the profile asked for what BoondManager has no honest equivalent of (deliveries, a decision
   on a report of several lines, a state or currency code the server does not know). Nothing was written.
 - `conflict: draft_exists …`: the order already has a draft for that period; use or discard it.

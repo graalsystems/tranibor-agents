@@ -95,7 +95,7 @@ BoondManager.**
 |:--|:--|:--|
 | `create_invoice_draft` | `POST /invoices?method=legacy`, then `PUT /invoices/{id}/information` | the information carries `tranibor-<hash of action_key>`, which lets a replay after a restart find the draft; if that second call fails the draft is deleted, so no orphan blocks the one-draft-per-period rule |
 | `discard_invoice_draft` | `DELETE /invoices/{id}` | only a draft; the answer says `state: cancelled`, BoondManager keeps no such state |
-| `validate_expense_line` | `POST /expenses-reports/{id}/validate` | `expectedValidator` is `validator_resource_id`; BoondManager's validate takes no comment, so `comment` is not sent |
+| `validate_expense_line` | `POST /expenses-reports/{id}/validate` | `expectedValidator` is `validator_resource_id`, and without that setting the three expense decisions are `not_supported` and send nothing; BoondManager's validate takes no comment, so `comment` is not sent |
 | `reject_expense_line` | `POST /expenses-reports/{id}/reject` | `reason` is the comment; `rejectTypeOf` is `correctionForPreviousValidator` |
 | `reopen_expense_line` | `POST /expenses-reports/{id}/unvalidate` | only a validated report; a rejected or draft one is `not_supported` |
 

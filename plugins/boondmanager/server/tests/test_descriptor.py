@@ -148,7 +148,6 @@ def test_a_configuration_saved_before_0_4_0_is_still_accepted_and_nothing_else_u
         "base_url": "https://ui.boondmanager.example/api",
         "client_token": "c",
         "client_key": "k",
-        "validator_resource_id": 7,
     }
     validator = jsonschema.Draft202012Validator(schema)
     assert validator.is_valid(saved)

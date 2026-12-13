@@ -619,6 +619,11 @@ class ApiWriter:
     async def decide_expense_line(
         self, expense_line_id: str, target: Literal["validated", "rejected", "submitted"], comment: str | None
     ) -> dict[str, Any]:
+        if self.validator is None:
+            raise NotSupported(
+                "this instance decides on no expense: BoondManager asks who validates, and the administrator has not "
+                "set `validator_resource_id`; nothing was sent. Decide it in BoondManager, or ask them to set it"
+            )
         report_id, line_id = mapping.split_expense_line_id(expense_line_id)
         if not report_id or not line_id:
             raise NotFound(

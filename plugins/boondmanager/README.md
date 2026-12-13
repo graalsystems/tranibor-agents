@@ -32,7 +32,8 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
   without looking at the member's token, so any user of the connector could read what BoondManager would refuse them.
   **Breaking** for an instance on `read_engine: postgres`: its reads now go to the REST API, count against
   `daily_call_limit` and need the member's token. An instance on `api` changes nothing; its stored `read_engine` is
-  ignored.
+  ignored. `validator_resource_id` becomes optional: without it the three expense decisions are `not_supported` and
+  everything else is served.
 - **0.3.1** - requires core 0.31.7, the first release that serves `member_secret_fields` (ADR 0278); a core
   before it would not carry the member's token. No change to the server's behaviour.
 - **0.3.0** - each member's own API user token (core ADR 0278, `member_secret_fields`): the call to BoondManager is

@@ -87,8 +87,9 @@ class Settings(BaseModel):
     base_url: str | None = None
     client_token: SecretStr | None = None
     client_key: SecretStr | None = None
-    #: The resource id of the dedicated API user: the `expectedValidator` of every validation, rejection or
-    #: reopening BoondManager is asked for (it must be a validator allowed on the report).
+    #: The `expectedValidator` of every validation, rejection or reopening of an expenses report (it must be a
+    #: validator allowed on the report). Optional: without it those three decisions are `not_supported`, and
+    #: everything else is served.
     validator_resource_id: int | None = None
     #: Ceiling on the calls this server sends to BoondManager in one UTC day.
     daily_call_limit: int = DEFAULT_DAILY_CALL_LIMIT
@@ -108,8 +109,8 @@ class Settings(BaseModel):
         if self.fake:
             return self
         self._api_connection()
-        if self.validator_resource_id is None or self.validator_resource_id < 1:
-            raise ValueError("BOOND_VALIDATOR_RESOURCE_ID is not set (the API user's resource id, a positive integer)")
+        if self.validator_resource_id is not None and self.validator_resource_id < 1:
+            raise ValueError("BOOND_VALIDATOR_RESOURCE_ID must be a resource id, a positive integer")
         if not 1 <= self.daily_call_limit <= MAX_DAILY_CALL_LIMIT:
             raise ValueError(
                 f"BOOND_DAILY_CALL_LIMIT must be between 1 and {MAX_DAILY_CALL_LIMIT} "
@@ -165,8 +166,8 @@ class Settings(BaseModel):
             base_url=(source.get("BOOND_BASE_URL") or "").rstrip("/") or None,
             client_token=secret("BOOND_CLIENT_TOKEN"),
             client_key=secret("BOOND_CLIENT_KEY"),
-            validator_resource_id=int(source["BOOND_VALIDATOR_RESOURCE_ID"])
-            if (source.get("BOOND_VALIDATOR_RESOURCE_ID") or "").isdigit()
+            validator_resource_id=_integer(source, "BOOND_VALIDATOR_RESOURCE_ID", 0)
+            if source.get("BOOND_VALIDATOR_RESOURCE_ID")
             else None,
             daily_call_limit=_integer(source, "BOOND_DAILY_CALL_LIMIT", DEFAULT_DAILY_CALL_LIMIT),
             call_counter_path=source.get("BOOND_CALL_COUNTER_PATH") or None,

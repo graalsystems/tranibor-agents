@@ -30,7 +30,7 @@ config_schema:
   # still accepted. They are not shown, have no `x-env` and never reach the server.
   patternProperties:
     "^(read_engine|postgres_(url|database|user|schema))$": {}
-  required: [base_url, client_token, client_key, validator_resource_id]
+  required: [base_url, client_token, client_key]
   properties:
     base_url:
       type: string
@@ -49,7 +49,7 @@ config_schema:
     validator_resource_id:
       type: integer
       minimum: 1
-      description: The resource id of the validating user in BoondManager (a member's own token signs the call, so this is the validator the organisation chooses), sent as `expectedValidator` on every validation, rejection or reopening. It must be a validator allowed on the reports.
+      description: Optional, only for deciding on expenses. The BoondManager resource id of the person who validates expenses reports (the number in the URL of their resource), sent as `expectedValidator`; they must be a validator allowed on the reports. Empty, everything else works and validating, rejecting or reopening an expense answers `not_supported`.
       x-env: BOOND_VALIDATOR_RESOURCE_ID
     daily_call_limit:
       type: integer

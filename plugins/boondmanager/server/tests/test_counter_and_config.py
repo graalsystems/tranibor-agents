@@ -66,11 +66,18 @@ def test_the_settings_refuse_a_limit_the_budget_does_not_allow(limit: str) -> No
         ({"BOOND_BASE_URL": "http://ui.boondmanager.example/api"}, "https"),
         ({"BOOND_BASE_URL": "https://user:pw@ui.boondmanager.example/api"}, "credential"),
         ({"BOOND_VALIDATOR_RESOURCE_ID": "abc"}, "BOOND_VALIDATOR_RESOURCE_ID"),
+        ({"BOOND_VALIDATOR_RESOURCE_ID": "0"}, "BOOND_VALIDATOR_RESOURCE_ID"),
     ],
 )
 def test_a_bad_configuration_refuses_to_start_and_says_which_field(change: dict[str, str], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         Settings.from_env({**ENV, **change})
+
+
+def test_the_validator_is_optional() -> None:
+    env = {k: v for k, v in ENV.items() if k != "BOOND_VALIDATOR_RESOURCE_ID"}
+    assert Settings.from_env(env).validator_resource_id is None
+    assert Settings.from_env({**env, "BOOND_VALIDATOR_RESOURCE_ID": ""}).validator_resource_id is None
 
 
 def test_a_server_without_a_token_refuses_to_start_unless_it_is_the_fake() -> None:

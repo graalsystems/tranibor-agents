@@ -603,6 +603,15 @@ async def test_the_request_carries_the_jwt_and_follows_no_redirect(stub: Any) ->
     assert not any(c.request.url.host == "elsewhere.example" for c in router.calls)
 
 
+@pytest.mark.parametrize("target", ["validated", "rejected", "submitted"])
+async def test_without_a_validator_an_expense_decision_is_refused_before_any_call(stub: Any, target: Any) -> None:
+    router, _, writer, counter = stub
+    writer.validator = None
+    with pytest.raises(NotSupported, match="validator_resource_id"):
+        await writer.decide_expense_line("9:1", target, "why")
+    assert not router.calls and counter.used == 0
+
+
 async def test_a_failure_is_not_retried(stub: Any) -> None:
     router, reader, _, counter = stub
     route = router.get("/resources/1").respond(

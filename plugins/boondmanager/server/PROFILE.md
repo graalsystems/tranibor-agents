@@ -82,8 +82,10 @@ BoondManager.**
   `list_pay_variables` and `list_movements` each cost one call per person (the whole company without `person_id`: about
   365 calls in the measured tenant, plus one per extra page of a person's advantages), and `list_absences` adds the
   resource list (one call per 500). A scan is held 60 seconds, so the pages of one
-  listing and the same people read again do not spend it twice; past that it is read again. Give `person_id` whenever
-  the question is about one person.
+  listing and the same people read again do not spend it twice; past that it is read again. It is held for the member whose
+  token read it, never served to another. **Without `person_id`, a company whose headcount exceeds a quarter of
+  `daily_call_limit` is `not_supported`**, after the one call that counts the people: one question must not spend the day.
+  Give `person_id`.
 - **A 403 is an error, not an empty month.** That extraction skips a person whose advantages answer 403 or
   404, to keep a nightly run alive. A payroll read cannot: a missing right read as "nothing was paid" is a falsehood. A
   404 on one person's advantages (no tab) skips that person; a 403 is `backend_error` naming the call and the API user's

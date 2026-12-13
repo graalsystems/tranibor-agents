@@ -52,8 +52,8 @@ your HR provider. Install both plugins with it.
 - **The HR profile is read only**: `list_absences`, `list_movements` (arrivals and departures from the contracts' dates) and
   `list_pay_variables` (the advantages BoondManager shows as paid, one month at a time). BoondManager has **no
   bulk route** for them, so each costs **one call per person**: about as many calls as you have people, every time the
-  server's one-minute hold has lapsed. Ask for one person (`person_id`) whenever you can, and keep `daily_call_limit`
-  in mind. What it cannot say is written in `PROFILE.md`, "The HR profile": `list_leave_balances` is always
+  server's one-minute hold has lapsed. Asked for everyone, the two last answer `not_supported` when you have more people than
+  a quarter of `daily_call_limit` (250 at the default): ask for one person (`person_id`). What it cannot say is written in `PROFILE.md`, "The HR profile": `list_leave_balances` is always
   `not_supported` (BoondManager's leave counters are not served); a pay variable's `state` is always `draft`, because
   BoondManager has no state (it means "not said", not "not final") and a `state` filter is `not_supported`; a
   movement has no contract type and no departure category; absences of `kind: parental` are `not_supported`. **It

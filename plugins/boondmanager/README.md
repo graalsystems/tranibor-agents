@@ -34,6 +34,9 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
   `daily_call_limit` and need the member's token. An instance on `api` changes nothing; its stored `read_engine` is
   ignored. `validator_resource_id` becomes optional: without it the three expense decisions are `not_supported` and
   everything else is served.
+  Two changes to the per-person HR reads (`list_pay_variables`, `list_movements`). **Security:** the answer held for 60
+  seconds is now the calling member's alone; since 0.3.0 it could be served to another member, even one with no token.
+  And asked for the whole company, they are `not_supported` when the headcount exceeds a quarter of `daily_call_limit`.
 - **0.3.1** - requires core 0.31.7, the first release that serves `member_secret_fields` (ADR 0278); a core
   before it would not carry the member's token. No change to the server's behaviour.
 - **0.3.0** - each member's own API user token (core ADR 0278, `member_secret_fields`): the call to BoondManager is

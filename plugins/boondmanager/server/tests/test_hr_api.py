@@ -15,11 +15,13 @@ from typing import Any
 
 import pytest
 import respx
+from pydantic import SecretStr
 
 from tranibor_boondmanager.config import Settings
 from tranibor_boondmanager.counter import CallCounter
 from tranibor_boondmanager.engines.api import HR_SNAPSHOT_TTL, ApiReader, build_api_backends
-from tranibor_boondmanager.errors import BackendError, RateLimited
+from tranibor_boondmanager.errors import BackendError, NotLinked, NotSupported, RateLimited
+from tranibor_boondmanager.member import acting_with
 
 BASE = "https://boond.example/api"
 PAY = {"monthlySalary": 4321.0, "contractAverageDailyCost": 412.5, "classification": "Syntec 2.1 coef 115"}
@@ -178,13 +180,49 @@ async def test_a_person_without_the_tab_is_skipped_and_the_others_are_read(stub:
 
 async def test_the_daily_budget_stops_a_scan_midway_and_nothing_partial_is_answered(stub: Any) -> None:
     router, reader, counter = stub
-    counter.limit = 2
+    counter.limit = 8
+    for _ in range(6):
+        counter.reserve()
     router.get("/resources").respond(200, json=_resources("1", "2"))
     router.get("/resources/1/advantages").respond(200, json=_listed())
     two = router.get("/resources/2/advantages").respond(200, json=_listed())
     with pytest.raises(RateLimited):
         await reader.list_pay_variables(period="2026-11", person_id=None, kind=None, limit=10, offset=0)
     assert two.call_count == 0
+
+
+async def test_a_scan_held_for_one_member_is_never_served_to_another(stub: Any) -> None:
+    """BoondManager decides what each member may read: a held answer is the member's it was read for."""
+    router, reader, counter = stub
+    router.get("/resources/7").respond(200, json={"data": _resources("7")["data"][0]})
+    route = router.get("/resources/7/advantages").respond(
+        200, json=_listed(_advantage("1", "Prime", "2026-11-02", 600))
+    )
+    ask = {"period": "2026-11", "person_id": "7", "kind": None, "limit": 10, "offset": 0}
+    with acting_with(SecretStr("payroll-token")):
+        assert (await reader.list_pay_variables(**ask)).total == 1
+        assert (await reader.list_pay_variables(**ask)).total == 1
+    assert route.call_count == 1  # held, for this member
+    spent = counter.used
+    with acting_with(None), pytest.raises(NotLinked):
+        await reader.list_pay_variables(**ask)
+    assert counter.used == spent
+    route.respond(403, json={"errors": [{"status": "403", "detail": "HTTP 403"}]})
+    with acting_with(SecretStr("someone-else-token")), pytest.raises(BackendError, match="403"):
+        await reader.list_pay_variables(**ask)
+    assert not any("token" in part for key in reader._held for part in key if part)  # a digest, never the value
+
+
+@pytest.mark.parametrize("tool", ["list_pay_variables", "list_movements"])
+async def test_a_company_wide_scan_above_a_quarter_of_the_limit_is_refused_after_one_call(stub: Any, tool: str) -> None:
+    router, reader, counter = stub
+    counter.limit = 8
+    router.get("/resources").respond(200, json=_resources("1", "2", "3"))
+    ask: dict[str, Any] = {"person_id": None, "kind": None, "limit": 10, "offset": 0}
+    ask |= {"period": "2026-11"} if tool == "list_pay_variables" else {"start": None, "end": None}
+    with pytest.raises(NotSupported, match=r"3 here.*at most 2 .*`person_id`"):
+        await getattr(reader, tool)(**ask)
+    assert counter.used == 1
 
 
 async def test_a_contract_is_read_for_its_two_dates_and_its_pay_never_reaches_the_answer(stub: Any) -> None:

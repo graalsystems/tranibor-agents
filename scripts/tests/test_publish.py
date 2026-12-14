@@ -200,3 +200,43 @@ def test_offline_packs_and_indexes_without_a_registry(plugins: Path, tmp_path: P
 
 def test_the_tree_s_plugins_publish_offline(tmp_path: Path) -> None:
     assert publish.publish_all(REPO / "plugins", REGISTRY, None, tmp_path / "work", "https://x.test") == 0
+
+
+def _coded(plugins: Path, *, dockerfile: bool = True) -> Path:
+    """`hello`, its greeter written in code: an image built from `hosted/greeter/`."""
+    hello = plugins / "hello"
+    (hello / "agents" / "greeter.yaml").write_text(
+        "catalogue: {version: 1, role: greet, summary: Greets.}\n"
+        "agent:\n  slug: greeter\n  display_name: Greeter\n  spec:\n    instructions: Greet the author.\n"
+        "    runtime:\n      kind: hosted\n      source:\n        type: image\n"
+        f"        ref: {REGISTRY}/greeter-agent@{publish.PLACEHOLDER}\n"
+    )
+    if dockerfile:
+        (hello / "hosted" / "greeter").mkdir(parents=True)
+        (hello / "hosted" / "greeter" / "Dockerfile").write_text("FROM scratch\n")
+    return hello
+
+
+def test_an_agent_written_in_code_is_built_signed_and_pinned(plugins: Path, tmp_path: Path) -> None:
+    hello = _coded(plugins)
+    registry = FakeRegistry()
+    assert _run(plugins, registry, tmp_path) == 0
+    image = f"{REGISTRY}/greeter-agent"
+    assert f"{image}:1.0.0" in registry.built
+    pinned = f"{image}@{registry.tags[f'{image}:1.0.0'][0]}"
+    assert pinned in registry.signed
+    with opened(tmp_path / "work" / "out" / "hello-1.0.0.tar.gz") as packed:
+        assert publish.hosted_agents(packed) == {"greeter": pinned}
+    assert publish.PLACEHOLDER in (hello / "agents" / "greeter.yaml").read_text()
+
+    # A second run finds the published version identical, its image included, and builds nothing.
+    built = list(registry.built)
+    assert _run(plugins, registry, tmp_path) == 0
+    assert registry.built == built
+
+
+def test_an_agent_written_in_code_without_a_source_is_refused(plugins: Path, tmp_path: Path) -> None:
+    _coded(plugins, dockerfile=False)
+    registry = FakeRegistry()
+    assert _run(plugins, registry, tmp_path) == 1
+    assert f"{REGISTRY}/hello:1.0.0" not in registry.tags

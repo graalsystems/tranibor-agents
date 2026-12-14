@@ -16,8 +16,10 @@ For each plugin directory, in name order:
    (`…@sha256:0000…`) is built from its source (`server/<server>/` or, for a plugin with one server,
    `server/`), pushed as `<image repository>:<plugin version>` and signed; an image tag already there
    (a run that stopped half-way) is reused, not rebuilt.
+   An agent written in code (`runtime.kind: hosted`, `source.type: image`) whose `ref` carries the
+   placeholder is built the same way, from `hosted/<agent slug>/`.
 3. **Pack.** The declared files are copied to a staging directory, the placeholder replaced by the
-   image's digest in the server file, and packed with the core's `pack`: the archive, and so the content
+   image's digest in the server or agent file, and packed with the core's `pack`: the archive, and so the content
    digest the index records, carries the real digest. The repository keeps the placeholder.
 4. **Push and sign.** ORAS pushes the archive (one layer, `application/vnd.choregos.plugin.v1.tar+gzip`);
    cosign signs its manifest digest (keyless in CI).
@@ -38,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -75,7 +78,24 @@ class Plan:
     ref: str
     #: the published release, when the version is already in the registry
     published: Release | None = None
+    #: image per server name, and per slug of an agent written in code
     images: dict[str, str] = field(default_factory=dict)
+    agents: dict[str, str] = field(default_factory=dict)
+
+
+def hosted_ref(document: Any) -> str | None:
+    """The image an agent's document runs, when the agent is written in code and shipped as an image."""
+    spec = document.get("spec") if isinstance(document, dict) else None
+    runtime = (spec or {}).get("runtime") or {}
+    source = runtime.get("source") or {}
+    if runtime.get("kind") != "hosted" or source.get("type") != "image":
+        return None
+    return str(source["ref"])
+
+
+def hosted_agents(plugin: Plugin) -> dict[str, str]:
+    """The slug of each agent of the plugin written in code, and the image its file names."""
+    return {slug: ref for slug, raw in plugin.agents.items() if (ref := hosted_ref(raw["agent"])) is not None}
 
 
 def run(*argv: str, capture: bool = True, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -138,26 +158,36 @@ class Registry:
 
 
 def stage(plan: Plan, staging: Path) -> Path:
-    """The plugin's declared files under `staging/<name>`, each server's placeholder replaced by the
-    image `plan.images` gives it. Only the `image:` value changes: every other byte is the tree's."""
+    """The plugin's declared files under `staging/<name>`, each placeholder replaced by the image the plan
+    gives it. Only the image's value changes: every other byte is the tree's."""
     target = staging / plan.plugin.name
     shutil.rmtree(target, ignore_errors=True)
     for name, source in plugin_files(plan.root).items():
         (target / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target / name)
     for ref in plan.plugin.manifest["contents"].get("servers", []):
-        path = target / ref
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        declared, wanted = str(doc["image"]), plan.images.get(str(doc["name"]))
-        if wanted is None or wanted == declared:
-            continue
-        text = path.read_text(encoding="utf-8")
-        if text.count(declared) != 1:
-            raise Refused(f"{plan.plugin.name}/{ref}: the image `{declared}` must appear exactly once")
-        path.write_text(text.replace(declared, wanted), encoding="utf-8")
-        if yaml.safe_load(path.read_text(encoding="utf-8"))["image"] != wanted:
-            raise Refused(f"{plan.plugin.name}/{ref}: the image could not be pinned")
+        doc = yaml.safe_load((target / ref).read_text(encoding="utf-8"))
+        _pin(plan, target, ref, str(doc["image"]), plan.images.get(str(doc["name"])), lambda d: str(d["image"]))
+    for ref in plan.plugin.manifest["contents"].get("agents", []):
+        agent = yaml.safe_load((target / ref).read_text(encoding="utf-8"))["agent"]
+        declared = hosted_ref(agent)
+        if declared is not None:
+            _pin(plan, target, ref, declared, plan.agents.get(agent["slug"]), lambda d: hosted_ref(d["agent"]))
     return target
+
+
+def _pin(
+    plan: Plan, target: Path, ref: str, declared: str, wanted: str | None, read: Callable[[Any], str | None]
+) -> None:
+    if wanted is None or wanted == declared:
+        return
+    path = target / ref
+    text = path.read_text(encoding="utf-8")
+    if text.count(declared) != 1:
+        raise Refused(f"{plan.plugin.name}/{ref}: the image `{declared}` must appear exactly once")
+    path.write_text(text.replace(declared, wanted), encoding="utf-8")
+    if read(yaml.safe_load(path.read_text(encoding="utf-8"))) != wanted:
+        raise Refused(f"{plan.plugin.name}/{ref}: the image could not be pinned")
 
 
 def server_source(root: Path, server: str, servers: int) -> Path:
@@ -167,14 +197,21 @@ def server_source(root: Path, server: str, servers: int) -> Path:
     raise Refused(f"{root.name}: no Dockerfile for the server `{server}` (server/{server}/ or server/)")
 
 
+def agent_source(root: Path, slug: str) -> Path:
+    if (root / "hosted" / slug / "Dockerfile").is_file():
+        return root / "hosted" / slug
+    raise Refused(f"{root.name}: no Dockerfile for the agent `{slug}` (hosted/{slug}/)")
+
+
 # -- the run ---------------------------------------------------------------------------------------------
 
 
 def plan_of(root: Path, registry: str, client: Registry | None, work: Path) -> Plan:
     plugin = load_directory(root)
     plan = Plan(root, plugin, f"{registry}/{plugin.name}:{plugin.version}")
-    for sname, server in plugin.servers.items():
-        repository, _, digest = str(server["image"]).partition("@")
+    images = {sname: str(server["image"]) for sname, server in plugin.servers.items()}
+    for sname, image in [*images.items(), *hosted_agents(plugin).items()]:
+        repository, _, digest = image.partition("@")
         if digest == PLACEHOLDER and not repository.startswith(f"{registry}/"):
             raise Refused(f"{plugin.name}/{sname}: an image CI builds lives under {registry}/")
         if repository.removeprefix(f"{registry}/") in {"index", plugin.name}:
@@ -186,6 +223,7 @@ def plan_of(root: Path, registry: str, client: Registry | None, work: Path) -> P
         archive = client.pull(plan.ref, PLUGIN_MEDIA_TYPE, Path(tmp))
         with opened(archive.rename(archive.with_suffix(".tar.gz"))) as published:
             plan.images = {name: str(s["image"]) for name, s in published.servers.items()}
+            plan.agents = hosted_agents(published)
             plan.published = Release(
                 published.name,
                 published.version,
@@ -203,37 +241,52 @@ def plan_of(root: Path, registry: str, client: Registry | None, work: Path) -> P
     return plan
 
 
+def _built(
+    plan: Plan, client: Registry | None, name: str, image: str, source_url: str, context: Callable[[], Path]
+) -> str:
+    """The pinned image of a server or an agent: built, pushed and signed when the tree holds the placeholder."""
+    plugin = plan.plugin
+    repository, _, digest = image.partition("@")
+    if digest != PLACEHOLDER:
+        return image  # pinned in the tree: a published image, used as it is
+    source = context()
+    if client is None:
+        return f"{repository}@{OFFLINE_DIGEST}"
+    tag = f"{repository}:{plugin.version}"
+    built = client.digest_of(tag)
+    if built is None:
+        built = client.build(
+            source,
+            tag,
+            {
+                "org.opencontainers.image.source": source_url,
+                "org.opencontainers.image.version": plugin.version,
+                "org.opencontainers.image.title": f"{plugin.name}/{name}",
+                "org.opencontainers.image.licenses": str(plugin.manifest["metadata"]["license"]),
+            },
+        )
+    client.sign(f"{repository}@{built}")
+    return f"{repository}@{built}"
+
+
 def publish(plan: Plan, client: Registry | None, work: Path, source_url: str) -> Release:
     plugin = plan.plugin
     for sname, server in sorted(plugin.servers.items()):
-        repository, _, digest = str(server["image"]).partition("@")
-        if digest != PLACEHOLDER:
-            continue  # pinned in the tree: a published image, used as it is
-        if client is None:
-            plan.images[sname] = f"{repository}@{OFFLINE_DIGEST}"
-            continue
-        context = server_source(plan.root, sname, len(plugin.servers))
-        tag = f"{repository}:{plugin.version}"
-        built = client.digest_of(tag)
-        if built is None:
-            built = client.build(
-                context,
-                tag,
-                {
-                    "org.opencontainers.image.source": source_url,
-                    "org.opencontainers.image.version": plugin.version,
-                    "org.opencontainers.image.title": f"{plugin.name}/{sname}",
-                    "org.opencontainers.image.licenses": str(plugin.manifest["metadata"]["license"]),
-                },
-            )
-        client.sign(f"{repository}@{built}")
-        plan.images[sname] = f"{repository}@{built}"
+        plan.images[sname] = _built(
+            plan, client, sname, str(server["image"]), source_url,
+            lambda name=sname: server_source(plan.root, name, len(plugin.servers)),
+        )  # fmt: skip
+    for slug, image in sorted(hosted_agents(plugin).items()):
+        plan.agents[slug] = _built(
+            plan, client, slug, image, source_url, lambda name=slug: agent_source(plan.root, name)
+        )
     staged = stage(plan, work / "stage")
     archive = work / "out" / f"{plugin.name}-{plugin.version}.tar.gz"
     archive.parent.mkdir(parents=True, exist_ok=True)
     packed = pack(staged, archive)
-    for sname, server in packed.servers.items():
-        if str(server["image"]).endswith(PLACEHOLDER):
+    images = {sname: str(server["image"]) for sname, server in packed.servers.items()}
+    for sname, image in [*images.items(), *hosted_agents(packed).items()]:
+        if image.endswith(PLACEHOLDER):
             raise Refused(f"{plugin.name}/{sname}: still the placeholder digest once packed")
     print(f"packed {archive.name} {packed.digest}", flush=True)
     if client is not None:

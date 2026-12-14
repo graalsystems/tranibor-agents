@@ -14,6 +14,7 @@ It carries what an agent needs to do its job:
 | `evals/` | evaluation cases run before a version is released, and cases of the core's eval matrix (`contents.matrix_cases`) |
 | `procedures/` | step-by-step guides for whoever installs and configures it |
 | `servers/` | when the agent needs code to reach a system: an MCP server image the platform runs and governs |
+| `hosted/` | when the agent is a program rather than a prompt: its source, built into the image the platform runs ([example](plugins/vulnerability-coded)) |
 
 The format is specified by ADR 0093 and ADR 0094 in the Tranibor repository, and checked by
 `tranibor plugin validate`.
@@ -52,6 +53,7 @@ ships two (E3 and C1 of the tool-script matrix).
 | [`sas-migration`](plugins/sas-migration) | Migrate a SAS estate to Python/PySpark program by program, with a proof of equivalence: an inventory opens one conversion per program, an agent converts it as a pull request, the platform runs the original and the conversion on the same inputs and its `compare` job measures the outputs, a person validates. The agents never declare an equivalence; the reference (graal-sas or the client's outputs) is a decision left to a person. Requires `software-delivery` and `data-compute` |
 | [`month-end-close`](plugins/month-end-close) | Month-end reconciliation and close: a data platform job reconciles invoices, ledger entries and bank lines, a `job` step keeps the exceptions above a materiality threshold, each becomes a child work item for its owner (SLA, reminder, escalation to the close manager, an agent drafts the explanation), and a person accepts the close once every exception is answered. The platform computes, nothing is approved on it. Reaches it through the `compute` connector; it brings no server |
 | [`personal-assistant`](plugins/personal-assistant) | What a person who installs Tranibor for themself starts with: the `personal-request` template (a brief they approve, a deliverable they accept) on the `requests` plugin's two agents, which it requires and names by reference. No server, no connector, no repository; every agent step on `claude-code`, the backend a run on the person's own subscription can use |
+| [`vulnerability-coded`](plugins/vulnerability-coded) | The vulnerability triager as a program instead of a prompt, and the worked example of a **coded agent**: `vuln-triager-coded` (LangGraph, run as a hosted agent from its own signed image) has the inputs and outputs of `vuln-triager`; rules decide, and a model is asked one question only when they cannot tell. Read only. Requires `vulnerability`, and a deployment whose operator allows the image |
 
 ### Domain profiles and their providers
 

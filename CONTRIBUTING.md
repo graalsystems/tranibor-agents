@@ -13,6 +13,7 @@ plugins/<name>/
   procedures/*.md
   servers/<server>.yaml  # optional: an MCP server image and the operations it exposes
   server/                # optional: the server's source, built and signed by CI
+  hosted/<agent>/        # optional: a coded agent's program (`runtime: hosted`), built and signed by CI
   docs/overview.md       # a profile plugin's page on the documentation site (not packed)
   README.md
 ```
@@ -38,7 +39,7 @@ plugins/<name>/
 ## Checks
 
 Every pull request runs `tranibor plugin validate` and a reproducible `pack` on each plugin, the tests
-of each server, the ServiceNow plugin's matrix cases played as the core's scripted eval matrix plays them
+of each server and of each hosted agent, the ServiceNow plugin's matrix cases played as the core's scripted eval matrix plays them
 and judged by its case judge, the repository's own tests (`tests/`), the publication script's tests and
 an offline dry run of it, gitleaks on the pull request's own commits (main's whole history on a push)
 and the DCO. Every job that needs the core runs it at one commit, `TRANIBOR_REF` in `ci.yml` (the same
@@ -189,6 +190,9 @@ On every push to `main` (or a manual run on `main`), `.github/workflows/publish.
    The image repository is the one the server file names; it must live under
    `ghcr.io/graalsystems/tranibor-agents/` and not be a plugin's name or `index`. An image already
    pinned to a real digest is used as it is.
+   **Its hosted agents** likewise: an agent whose `runtime.source.ref` is the placeholder is built from
+   `hosted/<agent slug>/`, pushed, signed and pinned in the packed agent. `plugins/vulnerability-coded` is
+   the worked example.
 2. **The digest goes into the packed descriptor, not into git.** The declared files are copied to a
    staging directory, the placeholder replaced there by the image's digest, and the copy is packed with
    the core's `tranibor plugin pack`. The core's format does not need the source to carry the digest:
@@ -211,7 +215,7 @@ issuer `https://token.actions.githubusercontent.com`, as in the README's trust p
 **A published version is immutable.** When `<plugin>:<version>` already exists, the published archive is
 pulled and the tree — with the images the published version pins — must give the same content digest;
 otherwise the run fails before anything is pushed: bump `metadata.version`. A change to a server's
-source alone (`server/`) is not part of the plugin's content, so it is not detected: bump the version
+or a hosted agent's source alone (`server/`, `hosted/`) is not part of the plugin's content, so it is not detected: bump the version
 with it, or the new code never ships. A run that stopped half-way is safe to replay: an image tag
 already pushed is reused, not rebuilt.
 

@@ -17,17 +17,18 @@ env:
 
 jobs:
   servers:
-    # Each plugin that ships a server: its own lint, types and tests, in fake mode.
+    # Each plugin that ships a server or a hosted agent (`hosted/<slug>/`): its own lint, types and tests, in
+    # fake mode.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: test every server
+      - name: test every server and hosted agent
         shell: bash
         run: |
           set -euo pipefail
           found=0
-          for dir in plugins/*/server; do
+          for dir in plugins/*/server plugins/*/hosted/*; do
             [ -f "$dir/pyproject.toml" ] || continue
             found=1
             echo "::group::$dir"
@@ -36,7 +37,7 @@ jobs:
               && uv run mypy --strict src && uv run pytest -q)
             echo "::endgroup::"
           done
-          [ "$found" = 1 ] || echo "no server yet"
+          [ "$found" = 1 ] || echo "no server or hosted agent yet"
 
   plugins:
     # Every plugin through the core's own validator and packer (ADR 0093): manifest, agents, skills,

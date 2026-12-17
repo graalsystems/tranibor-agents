@@ -10,7 +10,9 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: data-compute
-  version: 0.1.4
+  version: 0.1.5
+  # 0.1.5: both agents declare `memories: []`, so they are complete (core ADR 0127): an organisation that requires
+  # complete agents (`complete_agents: required`) refused 0.1.4 with a 422, the memory being left to the project.
   # 0.1.4: the budget rule reads `price_per_minute` from `list_instance_types` (one instance, excluding VAT, the figure
   # of the platform's cost cap), then a price the request gives, and only then asks; an empty `list_runtimes` is
   # normal and the runtime reported is the job type; a refused write names an `AGENT_*` code and a reason, read and

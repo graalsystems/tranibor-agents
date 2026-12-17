@@ -1,7 +1,16 @@
 # Tranibor agents
 
-Agents for [Tranibor](https://github.com/graalsystems/tranibor), the platform of governed agents,
-each packaged as a **plugin** the platform installs by itself.
+Agents for [Tranibor](https://github.com/graalsystems/tranibor), the open-source platform of governed agents,
+each packaged as a **plugin** the platform installs by itself: ServiceNow triage, access requests, Microsoft 365,
+SharePoint and Confluence search, DNS, identity, GitOps, vulnerability management, procurement, month-end close,
+software delivery and more.
+
+[![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue.svg)](LICENSE)
+[![CI](https://github.com/graalsystems/tranibor-agents/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/graalsystems/tranibor-agents/actions/workflows/ci.yml)
+
+**[The plugins](#plugins)** · **[Installing](#installing)** · **[Your first plugin](#your-first-plugin)** ·
+**[Tranibor](https://github.com/graalsystems/tranibor)** ·
+**[Documentation](https://graal.systems/en/docs/agentic-platform)**
 
 A plugin is one directory with a `plugin.yaml` at its root (`apiVersion: tranibor/v1`, `kind: Plugin`).
 It carries what an agent needs to do its job:
@@ -100,6 +109,25 @@ plugins:
 
 Plugins listed in `defaultPlugins` are installed in every organisation at start-up; the others are
 installed from the console (Catalogue → Plugins).
+
+## Your first plugin
+
+A plugin that carries an agent and its skills needs no server and no code: start from a small one.
+
+1. Copy a plugin close to what you want as a model, for example [`requests`](plugins/requests) (agents and
+   evals) or [`personal-assistant`](plugins/personal-assistant) (one template, no agent of its own), to
+   `plugins/<your-name>/`.
+2. In its `plugin.yaml`, set `metadata.name` to the directory's name, `metadata.version` to `0.1.0`, and
+   describe it; then adapt `agents/`, `skills/`, `templates/` and `evals/` (the [layout](CONTRIBUTING.md#layout)).
+3. From a checkout of [Tranibor](https://github.com/graalsystems/tranibor), check and pack it as CI does:
+
+   ```bash
+   uv run --package tranibor-cli tranibor plugin validate ../tranibor-agents/plugins/<your-name> --profiles-from ../tranibor-agents/plugins
+   uv run --package tranibor-cli tranibor plugin pack ../tranibor-agents/plugins/<your-name> -o /tmp/<your-name>.tar.gz
+   ```
+
+4. Open a pull request, each commit signed off (`git commit -s`). [CONTRIBUTING.md](CONTRIBUTING.md) lists
+   the rules and every check it runs.
 
 ## Publishing your own plugins
 

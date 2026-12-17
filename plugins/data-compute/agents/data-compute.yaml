@@ -87,6 +87,8 @@ agent:
     model: profile:by_size
     # Everything it reaches is the data platform, through its connector: no catalogue tool, no extension, no web.
     tools: { catalogue: [], extensions: [], web: [] }
+    # No memory: every run starts from the request and the platform's own state (ADR 0127, complete agent).
+    memories: []
     skills:
       - { slug: compute-offload }
     mcp_servers:

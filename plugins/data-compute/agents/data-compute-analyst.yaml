@@ -62,6 +62,8 @@ agent:
     budget: { run_usd: 1.0 }
     model: profile:by_size
     tools: { catalogue: [], extensions: [], web: [] }
+    # No memory: every run starts from the request and the platform's own state (ADR 0127, complete agent).
+    memories: []
     skills:
       - { slug: compute-offload }
     mcp_servers:

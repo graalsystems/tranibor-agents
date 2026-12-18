@@ -764,8 +764,8 @@ async def test_hidden_managers_and_clients_are_labels_and_cost_no_call_in_a_list
 
 async def test_one_project_whose_manager_and_client_are_hidden_is_still_read(stub: Any) -> None:
     router, reader, _, _ = stub
-    router.get("/projects/4").respond(
-        200, json={"data": _row("project", "4", {"mainManager": "27", "company": "8"}, title="Migration")}
+    router.get("/projects").respond(
+        200, json=_collection(_row("project", "4", {"mainManager": "27", "company": "8"}, title="Migration"))
     )
     router.get("/resources/27").respond(403, json=FORBIDDEN)
     router.get("/companies/8").respond(403, json=FORBIDDEN)
@@ -776,7 +776,7 @@ async def test_one_project_whose_manager_and_client_are_hidden_is_still_read(stu
 
 async def test_a_refused_token_is_never_read_as_a_hidden_label(stub: Any) -> None:
     router, reader, _, _ = stub
-    router.get("/projects/4").respond(200, json={"data": _row("project", "4", {"mainManager": "27"}, title="M")})
+    router.get("/projects").respond(200, json=_collection(_row("project", "4", {"mainManager": "27"}, title="M")))
     router.get("/resources/27").respond(401, json={})
     with pytest.raises(BackendError, match="401"):
         await reader.get_project("4")
@@ -940,3 +940,25 @@ async def test_an_invoice_in_dollars_is_listed_in_dollars(stub: Any) -> None:
     )
     router.get("/orders/7").respond(200, json={"data": _row("order", "7", {}, state=1)})
     assert (await reader.get_invoice("60"))["currency"] == "USD"
+
+
+async def test_a_project_is_read_from_its_search_row_which_carries_the_end_date(stub: Any) -> None:
+    """BoondManager's detail `/projects/{id}` has no `endDate` (measured 2026-12-18): read there, a project over
+    since 2019 was `active` while its listing said `closed`."""
+    router, reader, _, counter = stub
+    search = router.get("/projects").respond(
+        200,
+        json=_collection(_row("project", "3", {}, reference="PRJ-OLD", startDate="2019-03-04", endDate="2019-09-09")),
+    )
+    detail = router.get("/projects/3").respond(200, json={"data": _row("project", "3", {}, reference="PRJ-OLD")})
+    project = await reader.get_project("3")
+    assert project["status"] == "closed" and project["end_date"] == "2019-09-09"
+    assert ("keywords", "PRJ3") in _sent(search) and not detail.called and counter.used == 1
+
+
+async def test_a_project_the_search_does_not_hold_is_asked_by_its_detail(stub: Any) -> None:
+    router, reader, _, _ = stub
+    router.get("/projects").respond(200, json=_collection())
+    router.get("/projects/99").respond(404, json={"errors": [{"status": "404"}]})
+    with pytest.raises(NotFound):
+        await reader.get_project("99")

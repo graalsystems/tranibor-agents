@@ -126,3 +126,26 @@ async def test_a_token_without_a_scope_gets_the_scope_named(books: Books, monkey
     with pytest.raises(Failure) as failure:
         await books.list_customer_invoices()
     assert failure.value.code == "backend_error" and "customers:readonly" in str(failure.value)
+
+
+def _mock_has_card_payments() -> bool:
+    major, minor = (int(part) for part in str(getattr(mock, "__version__", "0.0")).split(".")[:2])
+    return (major, minor) >= (0, 4)
+
+
+@pytest.mark.skipif(not _mock_has_card_payments(), reason="pennylane-mock before 0.4.0 has no card payment")
+async def test_the_card_payments_of_the_business_account_with_their_vat_and_receipt(books: Books) -> None:
+    everything = await books.list_card_expenses(limit=100)
+    assert not [e.message for e in validator("list_card_expenses").iter_errors(everything)]
+    assert everything["total"] == 10 and {e["card"][-4:] for e in everything["expenses"]} == {"4242", "1881"}
+    one_card = await books.list_card_expenses(cards=["4242"], **{"from": "2026-03-01", "to": "2026-05-31"})
+    assert [e["date"] for e in one_card["expenses"]] == ["2026-03-25", "2026-04-30", "2026-05-28"]
+    assert {(e["amount"], e["vat_amount"], e["direction"]) for e in one_card["expenses"]} == {
+        ("408.00", "68.00", "debit")
+    }
+    on_account = await books.list_card_expenses(account_id="1", limit=100)
+    assert on_account["total"] == 10 and (await books.list_card_expenses(account_id="2"))["total"] == 0
+    receipt = await books.get_card_expense_receipt(expense_id=one_card["expenses"][0]["id"])
+    assert not [e.message for e in validator("get_card_expense_receipt").iter_errors(receipt)]
+    (document,) = receipt["documents"]
+    assert document["url"].startswith("https://") and document["number"].startswith("SOF-2026-03")

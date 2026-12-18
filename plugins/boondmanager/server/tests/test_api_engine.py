@@ -962,3 +962,68 @@ async def test_a_project_the_search_does_not_hold_is_asked_by_its_detail(stub: A
     router.get("/projects/99").respond(404, json={"errors": [{"status": "404"}]})
     with pytest.raises(NotFound):
         await reader.get_project("99")
+
+
+# ─────────────────────────────── expenses/expenses@1 on the simulator ───────────────────────────────
+
+
+def _simulator_has_expense_lines() -> bool:
+    try:
+        import boondmanager_mock as mock
+    except ImportError:
+        return True  # the `world` fixture skips
+    major, minor = (int(part) for part in str(mock.__version__).split(".")[:2])
+    return (major, minor) >= (0, 14)
+
+
+needs_expense_lines = pytest.mark.skipif(
+    not _simulator_has_expense_lines(), reason="boondmanager-mock before 0.14.0 has no expenses report lines"
+)
+
+
+@needs_expense_lines
+async def test_card_expenses_go_into_a_new_report_once(world: World) -> None:
+    """Person 7 has no report for 2026-08: one is created, the lines added; proposed again, nothing is written."""
+    from tranibor_boondmanager.engines.base import Composite
+    from tranibor_boondmanager.tools import TimeBillingTools
+
+    tools = TimeBillingTools(Composite(reader=world.reader, writer=world.writer, provider={"provider": "BoondManager"}))  # type: ignore[arg-type]
+    types = await world.reader.expense_types("7")
+    assert {"id": "4", "name": "Toll & fuel", "vat_rate": "20"} in types and all(t["id"] != "7" for t in types)
+    line = {"source_id": "tx-1", "date": "2026-08-04", "expense_type_id": "4", "amount": "18.40", "title": "Toll"}
+    first = await tools.record_card_expenses(
+        "7", "2026-08", [line, {**line, "source_id": "tx-2", "vat_amount": "1.50"}], action_key="k1"
+    )
+    _check("record_card_expenses", first)
+    assert first["report_created"] is True and (first["added"], first["refused"]) == (2, 0)
+    again = await tools.record_card_expenses("7", "2026-08", [line], action_key="k2")
+    assert [o["outcome"] for o in again["lines"]] == ["already_there"] and again["report_id"] == first["report_id"]
+    assert [w["action"] for w in world.journal()] == ["create_expenses_report", "update_expenses_report"]
+    report = world.mock.writes.expenses_report(first["report_id"])
+    assert [x["title"] for x in report["attributes"]["actualExpenses"]] == ["[source:tx-1] Toll", "[source:tx-2] Toll"]
+
+
+@needs_expense_lines
+async def test_a_line_typed_by_hand_survives_the_put_with_its_receipt(world: World) -> None:
+    """The simulator's PUT replaces the array: the line already there must be sent back, receipt kept."""
+    from tranibor_boondmanager.engines.base import NewExpenseLine
+
+    report = await world.writer.create_expense_report("7", "2026-09")
+    hand = NewExpenseLine("hand", "2026-09-01", "1", "12.00", "Lunch")
+    await world.writer.append_expense_lines(report["id"], [hand])
+    (typed,) = [x for x in world.mock.state.dataset["expenses"] if x["attributes"]["title"] == "Lunch"]
+    typed["attributes"]["file"] = {"id": "77", "name": "lunch.pdf"}  # the person attached a receipt
+    new = NewExpenseLine("tx-9", "2026-09-02", "5", "9.99", "[source:tx-9] Parking")
+    after = await world.writer.append_expense_lines(report["id"], [new])
+    assert [line["title"] for line in after["lines"]] == ["Lunch", "[source:tx-9] Parking"]
+    assert typed in world.mock.state.dataset["expenses"] and typed["attributes"]["file"]["id"] == "77"
+
+
+@needs_expense_lines
+async def test_a_submitted_report_is_not_written_and_a_second_creation_finds_the_first(world: World) -> None:
+    rows = await world.client.walk("/resources/7/expenses-reports", missing_is="person")
+    waiting = next(r for r in rows if r["attributes"]["state"] == "waitingForValidation")
+    with pytest.raises(Conflict, match="report_submitted"):
+        await world.writer.append_expense_lines(str(waiting["id"]), [])
+    created = await world.writer.create_expense_report("7", "2026-10")
+    assert (await world.writer.create_expense_report("7", "2026-10"))["id"] == created["id"]  # 3804, then found

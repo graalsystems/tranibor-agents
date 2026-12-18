@@ -149,7 +149,9 @@ extended. The server never issues, numbers, sends or pays an invoice.
 Why: a person's automation (core ADR 0334) reads card payments from the books and records them as lines of that
 person's expense report; the person confirms the batch. **Everything below follows BoondManager's public OpenAPI
 (`doc.boondmanager.com/api-externe`, read 2026-12-18) and was proved on a stand-in of its routes
-(`tests/test_card_expenses_api.py`) and on the fake only: no call was made to a real BoondManager.**
+(`tests/test_card_expenses_api.py`), on the BoondManager simulator from 0.14.0 (`boondmanager-mock`, whose routes
+are written from the same OpenAPI; `tests/test_api_engine.py`) and on the fake: no call was made to a real
+BoondManager.**
 
 | Tool | BoondManager calls | Notes |
 |:--|:--|:--|

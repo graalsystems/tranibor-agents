@@ -49,6 +49,16 @@ CALLS: dict[str, dict[str, Any]] = {
     "validate_expense_line": {"expense_line_id": "ER-1:1", "comment": "ok", **KEY},
     "reject_expense_line": {"expense_line_id": "ER-2:1", "comment": "No receipt", **KEY},
     "reopen_expense_line": {"expense_line_id": "ER-3:1", "reason": "Look again", **KEY},
+    "list_companies": {"name": "nord"},
+    "get_company": {"company_id": "C-03"},
+    "list_contacts": {"company_id": "C-01"},
+    "get_contact": {"contact_id": "K-01"},
+    "list_opportunities": {"outcome": "open"},
+    "get_opportunity": {"opportunity_id": "O-04"},
+    "list_activities": {"company_id": "C-01"},
+    "list_activity_types": {"about": "contact"},
+    "log_activity": {"about": "contact", "about_id": "K-03", "type_id": "63", "text": "Report of the meeting.", **KEY},
+    "delete_activity": {"activity_id": "A-201", **KEY},  # replaced below
 }
 
 
@@ -63,6 +73,10 @@ async def test_every_tool_answers_in_the_profiles_shape(tool: str, world: World)
         created = await world.mcp.call("create_invoice_draft", **CALLS["create_invoice_draft"], **{})
         arguments["invoice_id"] = created["invoice_id"]
         arguments["action_key"] = "key-conformance-2"
+    if tool == "delete_activity":
+        logged = await world.mcp.call("log_activity", **CALLS["log_activity"])
+        arguments["activity_id"] = logged["activity_id"]
+        arguments["action_key"] = "key-conformance-3"
     validate_input(tool, {k: v for k, v in arguments.items() if k != "action_key"})
     answer = await world.mcp.call(tool, **arguments)
     validate_output(tool, answer)

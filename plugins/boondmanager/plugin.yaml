@@ -3,9 +3,9 @@
 # (plugin `time-billing`, frozen) for BoondManager, a services company's CRM and time-and-billing product, and,
 # since 0.2.0, of the `hr-admin/hr-admin@1` profile (plugin `hr-admin`): for a company whose absences and pay
 # variables live in BoondManager rather than in a directory-only HR account (a Lucca account without the Absences
-# module, whose key is refused on the variable items). It brings one MCP server, `boondmanager`, that
-# serves the twenty-two operations of the two profiles (they share `get_provider` and `list_absences`), and the
-# procedure that connects it. It brings no agent and no template: the agents that use a profile name the profile,
+# module, whose key is refused on the variable items), and, since 0.6.0, of the `crm/crm@1` profile (plugin `crm`). It
+# brings one MCP server, `boondmanager`, that serves the thirty-two operations of the three profiles (they share
+# `get_provider`, the first two `list_absences`), and the procedure that connects it. It brings no agent and no template: the agents that use a profile name the profile,
 # never this product, so another provider replaces it without changing a workflow.
 #
 # Every read and every write goes through BoondManager's REST API with the calling member's own token, every write
@@ -14,20 +14,21 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.5.1
+  version: 0.6.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
-    BoondManager as a time and billing system (people, projects, orders, activity reports, invoices, absences, expense
-    lines; governed draft-invoice and expense-decision writes) and, read only, as the HR administration of a company
-    (absences, arrivals and departures, advantages paid as pay variables). Implements time-billing/time-billing@1 and
-    hr-admin/hr-admin@1. No salary, no bank detail.
+    BoondManager as a time and billing system (projects, orders, activity reports, invoices, expenses; governed draft
+    invoices and expense decisions), as a read-only HR administration (absences, movements, pay variables) and as a
+    CRM (companies, contacts, opportunities, actions; a governed action logged). Implements time-billing@1,
+    hr-admin@1 and crm@1. No salary, no bank detail.
   homepage: https://github.com/graalsystems/tranibor-agents
   core: ">=0.31.7,<1.0.0"
 requires:
   plugins:
     - {name: time-billing, version: ">=0.1.0,<1.0.0"}
     - {name: hr-admin, version: ">=0.1.0,<1.0.0"}
+    - {name: crm, version: ">=0.1.0,<1.0.0"}
   connectors: {}
 contents:
   procedures: ["procedures/*.md"]

@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-47-2563eb?style=flat-square" alt="47 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-48-2563eb?style=flat-square" alt="48 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -126,6 +126,7 @@ flowchart LR
 
 | Profile | Providers |
 | :-- | :-- |
+| [`crm`](plugins/crm): companies, contacts, opportunities, the history of activities; an activity logged as a governed write; a contact carries no phone or address | [`boondmanager`](plugins/boondmanager) 🧪 |
 | [`accounting`](plugins/accounting): a company's books, read only (invoices, receipts, unreconciled bank movements, suppliers); no payment, no bank detail | [`pennylane`](plugins/pennylane) |
 | [`hr-admin`](plugins/hr-admin): absences, arrivals and departures, pay variables, read only; no salary, no bank or medical detail | [`lucca`](plugins/lucca), [`boondmanager`](plugins/boondmanager) |
 | [`time-billing`](plugins/time-billing): people, projects, orders, activity reports, invoices, expenses; draft invoices and expense decisions as governed writes | [`boondmanager`](plugins/boondmanager) 🧪 |

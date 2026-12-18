@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The two profiles the server implements as a test oracle: `time-billing/time-billing@1` and `hr-admin/hr-admin@1`.
+"""The profiles the server implements as a test oracle: `time-billing/time-billing@1`, `hr-admin/hr-admin@1` and
+`crm/crm@1`.
 
 `validate_output(tool, value)` checks a tool's answer against the output schema of EVERY profile that declares the
 tool, `validate_input` does the same for arguments, and `descriptor_schema(tool, "input")` is the schema a server
@@ -27,8 +28,9 @@ PLUGINS = Path(__file__).resolve().parents[3]
 PROFILES = {
     "time-billing": PLUGINS / "time-billing" / "profiles" / "time-billing.yaml",
     "hr-admin": PLUGINS / "hr-admin" / "profiles" / "hr-admin.yaml",
+    "crm": PLUGINS / "crm" / "profiles" / "crm.yaml",
 }
-#: The tools both profiles declare.
+#: The tools more than one profile declares (`get_provider` is in the three).
 SHARED = ("get_provider", "list_absences")
 
 

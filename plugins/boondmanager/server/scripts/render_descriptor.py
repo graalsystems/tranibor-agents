@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Print the `operations` of `servers/boondmanager.yaml` from the time-billing and hr-admin profiles.
+"""Print the `operations` of `servers/boondmanager.yaml` from the time-billing, hr-admin and crm profiles.
 
 The descriptor must serve every tool of both profiles with the same access, a governance never weaker and schemas
 the core's validator can compare with the profile's (`input_schema` and `output_schema`, `$defs` at their root,
@@ -32,6 +32,10 @@ COMPENSATIONS = {
     "reject_expense_line": (
         "reopen_expense_line",
         {"expense_line_id": "{{ result.expense_line_id }}", "reason": "Rejection undone."},
+    ),
+    "log_activity": (
+        "delete_activity",
+        {"activity_id": "{{ result.activity_id }}", "reason": "Logging undone."},
     ),
 }
 

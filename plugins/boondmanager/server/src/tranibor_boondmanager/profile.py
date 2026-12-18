@@ -43,6 +43,15 @@ READS = (
     "list_leave_balances",
     "list_movements",
     "list_pay_variables",
+    # The reads of `crm/crm@1` (its `get_provider` is the same tool).
+    "list_companies",
+    "get_company",
+    "list_contacts",
+    "get_contact",
+    "list_opportunities",
+    "get_opportunity",
+    "list_activities",
+    "list_activity_types",
 )
 WRITES = (
     "create_invoice_draft",
@@ -50,6 +59,8 @@ WRITES = (
     "validate_expense_line",
     "reject_expense_line",
     "reopen_expense_line",
+    "log_activity",
+    "delete_activity",
 )
 OPERATIONS = (*READS, *WRITES)
 

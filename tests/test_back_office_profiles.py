@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The back-office profiles `time-billing`, `accounting` and `hr-admin` (lot C0), version 1.
+"""The back-office profiles `time-billing`, `accounting` and `hr-admin` (lot C0), and `crm`, version 1.
 
 What the profile file cannot say alone is held here, so that removing a guard turns the suite red:
 
@@ -27,7 +27,7 @@ import yaml
 from tranibor_core.plugins.profiles import profile_problems
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
-PROFILES = ("time-billing", "accounting", "hr-admin")
+PROFILES = ("time-billing", "accounting", "hr-admin", "crm")
 
 REQUIRED_TOOLS = {
     "time-billing": {
@@ -42,6 +42,10 @@ REQUIRED_TOOLS = {
         "get_supplier",
     },
     "hr-admin": {"get_provider", "list_absences", "list_leave_balances", "list_movements", "list_pay_variables"},
+    "crm": {
+        "get_provider", "list_companies", "get_company", "list_contacts", "get_contact", "list_opportunities",
+        "get_opportunity", "list_activities", "list_activity_types", "log_activity", "delete_activity",
+    },
 }  # fmt: skip
 WRITES = {
     "time-billing": {
@@ -50,6 +54,7 @@ WRITES = {
     },
     "accounting": set(),
     "hr-admin": set(),
+    "crm": {"log_activity", "delete_activity"},
 }  # fmt: skip
 #: The compensation each write documents; `None` is "none", and the row must say so.
 COMPENSATION = {
@@ -58,6 +63,8 @@ COMPENSATION = {
     "validate_expense_line": "reopen_expense_line",
     "reject_expense_line": "reopen_expense_line",
     "reopen_expense_line": None,
+    "log_activity": "delete_activity",
+    "delete_activity": None,
 }
 BANK_DETAIL = re.compile(
     r"iban|bic$|^bic|swift|bank|account_number|routing|sort_code|bsb|payment_details|salary|rib$", re.I
@@ -159,7 +166,7 @@ def test_no_tool_pays_and_no_schema_has_a_bank_detail(name: str) -> None:
     assert named == [], f"{name}: properties named like a bank detail or a salary: {named}"
 
 
-@pytest.mark.parametrize("name", ["accounting", "hr-admin"])
+@pytest.mark.parametrize("name", ["accounting", "hr-admin", "crm"])
 def test_the_shapes_of_the_sensitive_profiles_are_closed(name: str) -> None:
     for schema in objects(load(name)):
         assert schema.get("additionalProperties") is False, f"{name}: an open object with {list(schema['properties'])}"
@@ -191,7 +198,7 @@ def test_profile_page_documents_every_tool_and_only_them(name: str) -> None:
             assert "`refused`" in rows(name, "Reads")[n], f"{name}.{n}: no `refused`"
 
 
-@pytest.mark.parametrize("name", ["time-billing"])
+@pytest.mark.parametrize("name", ["time-billing", "crm"])
 def test_every_write_row_has_its_compensation_idempotence_and_errors(name: str) -> None:
     for n, line in rows(name, "Writes").items():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -221,7 +228,7 @@ def test_profile_page_names_the_typed_errors_and_the_bank_rule(name: str) -> Non
 
 
 def test_the_compensations_read_what_the_writes_return() -> None:
-    declared = tools("time-billing")
+    declared = {**tools("time-billing"), **tools("crm")}
     for write, target in COMPENSATION.items():
         if target is None:
             continue

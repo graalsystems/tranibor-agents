@@ -99,6 +99,33 @@ BoondManager.**
   404 on one person's advantages (no tab) skips that person; a 403 is `backend_error` naming the call and the API user's
   rights.
 
+## The CRM profile (`crm/crm@1`)
+
+Measured on a production tenant on 2026-12-18, read only, with the API access of a manager-level user:
+
+| What | Measured | What the server does |
+|:--|:--|:--|
+| Narrowing | `keywords=CSOC<company>`, `CCON<contact>`, `AO<opportunity>` narrow contacts, opportunities and actions; `states[]` narrows companies and contacts; opportunities take **`opportunityStates[]`** (`states[]` is ignored there); actions take `actionTypes[]`; `period=created` (opportunities) and `period=started` (actions) with `startDate`/`endDate`. Repeated codes of one filter add up (`[]=1&[]=2` is the sum). | Every listing is narrowed by BoondManager; a page is one call. |
+| Order | `sort=name` orders companies; actions `sort=startDate&order=desc`; opportunities come most recently created first by default; no sort tried on contacts held. | Contacts come in BoondManager's own order (the profile says so). |
+| Related names | A search answers the company, the contact and the account manager in `included`. | No extra call to name them. |
+| Details | `/companies/{id}`, `/contacts/{id}` and `/opportunities/{id}` have no `state`; an opportunity's detail has its `description` but no amounts. | A record is read from its search row; the detail tells "does not exist" (`not_found`) from "hidden", and gives an opportunity's description. |
+| Actions | One table for the actions of contacts, opportunities, candidates and resources (`dependsOn`); action kinds are declared per entity in the dictionary (`setting.action.<entity>`), with distinct codes. | Only actions on a contact or an opportunity are read: `actionTypes[]` is the kinds of those two, and each row is checked again. A candidate's or a resource's action never reaches an answer. |
+| Dictionaries | Company, contact and opportunity states, and action kinds, are the tenant's own (labels and codes). | Answered as `{code, label}`, read once an hour (`/application/dictionary`, one call). |
+| Contacts | A row holds `email1..3`, `phone1..2`, a civility, a town, social networks. | Only the name, the job title (`function`), the department and `email1` are mapped. |
+
+An opportunity's `outcome`: BoondManager's own codes are 1 won and 2 lost, and that tenant keeps them; every other
+stage is `open` unless `opportunity_outcomes` says otherwise (that tenant has a "postponed / abandoned" stage, which its
+administrator lists as `abandoned`). The amounts are `turnoverEstimatedExcludingTax` and
+`turnoverWeightedExcludingTax`, in the opportunity's currency. An opportunity's start date may be the word
+`immediate`: no `start_date` then.
+
+**Not proved on a real tenant: the write.** `log_activity` sends `POST /actions` with `typeOf`, `startDate` (the day at
+noon, Europe/Paris), `title`, `text` and the `dependsOn` relationship (the vendor answers 422 without it), plus
+`company` for a contact; `delete_activity` sends `DELETE /actions/{id}`. The request is the vendor's RAML and the shape
+a third-party server sends; it ran against stubbed answers only. The text ends with `[tranibor-action:<key>]`, which a
+replay looks for and `delete_activity` requires: if BoondManager stores the text as HTML, the marker is still found
+anywhere in it, but a person sees that last line in the action.
+
 ## Writes
 
 | Operation | BoondManager call | Notes |

@@ -26,6 +26,7 @@ COMPENSATIONS = {
     "create_invoice_draft": "discard_invoice_draft",
     "validate_expense_line": "reopen_expense_line",
     "reject_expense_line": "reopen_expense_line",
+    "log_activity": "delete_activity",
 }
 
 
@@ -43,14 +44,15 @@ async def test_every_served_tool_is_declared_and_is_the_profiles(world: World) -
     served = await world.mcp.tools()
     every_tool = set(served_tools())
     assert set(served) == set(operations()) == set(OPERATIONS) == every_tool
-    assert len(served) == 22 == 19 + 5 - len(SHARED)
+    # time-billing 19, hr-admin 5 (two shared with time-billing), crm 11 (`get_provider` shared)
+    assert len(served) == 32 == 19 + 5 - len(SHARED) + 11 - 1
     for name, op in operations().items():
         for owner in declared_by(name):
             assert op["access"] == tool(name, owner)["access"] == ("read" if name in READS else "write"), name
 
 
-def test_the_descriptor_implements_exactly_the_two_profiles_and_carries_their_schemas() -> None:
-    assert descriptor()["implements"] == ["time-billing/time-billing@1", "hr-admin/hr-admin@1"]
+def test_the_descriptor_implements_exactly_the_three_profiles_and_carries_their_schemas() -> None:
+    assert descriptor()["implements"] == ["time-billing/time-billing@1", "hr-admin/hr-admin@1", "crm/crm@1"]
     for owner in PROFILES:
         assert profile(owner)["name"] == owner and profile(owner)["version"] == 1
     for name, op in operations().items():
@@ -137,7 +139,7 @@ def test_the_rest_of_the_descriptor() -> None:
     assert {p["x-env"] for p in properties.values()} == {
         "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY", "BOOND_VALIDATOR_RESOURCE_ID",
         "BOOND_DAILY_CALL_LIMIT", "BOOND_INACTIVE_RESOURCE_STATES", "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
-        "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES",
+        "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES", "BOOND_OPPORTUNITY_OUTCOMES",
     }  # fmt: skip
 
 

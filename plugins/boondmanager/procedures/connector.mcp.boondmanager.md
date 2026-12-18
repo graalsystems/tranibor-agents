@@ -4,7 +4,7 @@ title: Connect BoondManager
 applies_to: {connector: mcp/boondmanager}
 audience: org_admin
 version: 1
-reviewed: 2026-12-09
+reviewed: 2026-12-18
 vendor_docs:
   - {title: "BoondManager API documentation", url: "https://doc.boondmanager.com/api-externe/"}
 egress: []
@@ -19,15 +19,17 @@ fields:
   instance: "the name `get_provider` reports for this instance"
   entity: "the company this instance is bound to, reported by `get_provider`"
   pay_kinds: "optional, a JSON object of your advantage types' names to a kind of pay variable, such as `{\"Prime exceptionnelle\": \"bonus\"}`; empty to let the server classify by the words of the name"
+  opportunity_outcomes: "optional, a JSON object of your opportunity state codes to open, won, lost or abandoned, such as `{\"1\": \"won\", \"2\": \"lost\", \"9\": \"abandoned\"}`; empty, 1 is won, 2 is lost and the rest is open"
 ---
 
 ## Before you start
 
-This is the **BoondManager provider** of the `time-billing` plugin and of the `hr-admin` plugin: its server implements
-`time-billing/time-billing@1`, the contract any time and billing server serves, and `hr-admin/hr-admin@1`, the contract
-any HR administration server serves, so an agent that uses either profile works the same with this server as with any
-other provider. Where your absences and pay variables live in BoondManager rather than in a separate HR product, it is
-your HR provider. Install both plugins with it.
+This is the **BoondManager provider** of the `time-billing` plugin, of the `hr-admin` plugin and of the `crm` plugin:
+its server implements `time-billing/time-billing@1`, the contract any time and billing server serves,
+`hr-admin/hr-admin@1`, the contract any HR administration server serves, and `crm/crm@1`, the contract any CRM serves,
+so an agent that uses any of the three profiles works the same with this server as with any other provider. Where your
+absences and pay variables live in BoondManager rather than in a separate HR product, it is your HR provider. Install
+the three plugins with it.
 
 - **The server reaches BoondManager's REST API** with the organisation's API access (`clientToken`, `clientKey`) **and the
   API user token (`userToken`) of the member the call is made for**, and signs each call as BoondManager asks (the
@@ -59,6 +61,12 @@ your HR provider. Install both plugins with it.
   movement has no contract type and no departure category; absences of `kind: parental` are `not_supported`. **It
   never returns a salary, a gross or net amount, a contract's pay, a bank detail or a medical detail**, even though
   BoondManager's contract carries pay: the server keeps only the contract's two dates.
+- **The CRM profile** reads companies, contacts, opportunities and the history of actions, and logs an action (a
+  call, a meeting report) on a contact or an opportunity under the calling member's name. A contact is answered with a
+  name, a job title, a department and the work e-mail, never a phone, another e-mail, a town or a social network.
+  BoondManager keeps the actions of candidates and resources in the same table: the server reads only the actions on
+  a contact or an opportunity, and the action kinds of those two. Statuses, stages and action kinds are your
+  dictionary, answered with your labels; `opportunity_outcomes` says which stages are won, lost or abandoned.
 - **No bank detail** is ever read or written, and nothing here pays, transfers, issues or sends an invoice: a
   draft invoice is a draft. The API user needs, and should be given, no right on bank details or payments.
 - The fake is not a setting. An administrator cannot switch to it by typing a field: the platform runs it only for
@@ -82,12 +90,13 @@ your HR provider. Install both plugins with it.
 
 ## Permissions
 
-Every read of the profile is allowed by default. Its five writes (`create_invoice_draft`,
-`discard_invoice_draft`, `validate_expense_line`, `reject_expense_line`, `reopen_expense_line`) always wait for a
-person: the descriptor's `human_approval` is a floor an organisation can raise and never lower. Each write
-carries the platform's `action_key`, so the same governed action replayed writes once, also after a restart (a
-draft invoice carries the key in its information, where a replay finds it). A draft created by mistake is undone
-by discarding it, a validation or a rejection by reopening the line.
+Every read of the profiles is allowed by default. Their seven writes (`create_invoice_draft`,
+`discard_invoice_draft`, `validate_expense_line`, `reject_expense_line`, `reopen_expense_line`, `log_activity`,
+`delete_activity`) always wait for a person: the descriptor's `human_approval` is a floor an organisation can raise
+and never lower. Each write carries the platform's `action_key`, so the same governed action replayed writes once,
+also after a restart (a draft invoice carries the key in its information, an action at the end of its text, where a
+replay finds it). A draft created by mistake is undone by discarding it, a validation or a rejection by reopening the
+line, a logged action by deleting it; an action a person wrote in BoondManager is never deleted.
 
 ## In Tranibor
 
@@ -100,7 +109,10 @@ by discarding it, a validation or a rejection by reopening the line.
    (*prime*, *bonus*, *variable* a bonus; *avance*, *acompte* a bonus advance; *indemnité*, *titre restaurant*,
    *transport*, *mutuelle* an allowance; *frais* a flat fee; anything else `other`). Read a month once, look at the
    `other` ones, and list the names the server got wrong, with the kind you want.
-4. `instance` and `entity` name this instance when you serve several companies: an agent reads `get_provider` to
+4. For the CRM profile, `opportunity_outcomes` is optional: without it, BoondManager's own codes 1 (won) and 2
+   (lost) are the only closed stages. If your dictionary has a "postponed" or "abandoned" stage, list it here with
+   the two others, for example `{"1": "won", "2": "lost", "9": "abandoned"}`.
+5. `instance` and `entity` name this instance when you serve several companies: an agent reads `get_provider` to
    pick the one that serves the company it is asked about.
 
 ## Test it
@@ -111,7 +123,9 @@ for a month and a `person_id` you know was paid something: an answer with that p
 user's right on the paid-advantages tab (the `403` message names it otherwise), and `list_movements` with the same
 `person_id` proves the contracts. Then, with a person's approval,
 `create_invoice_draft` on an invented small order and `discard_invoice_draft` for it: that proves the write
-rights. Nothing is ever issued.
+rights. Nothing is ever issued. For the CRM profile, `list_companies` with a `name` you know and
+`list_activity_types` with `about: contact` prove the reads and your dictionary; `log_activity` on a test contact,
+then `delete_activity` for it, prove the action rights.
 
 ## When it fails
 

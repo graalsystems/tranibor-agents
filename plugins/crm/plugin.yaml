@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `crm` plugin: the `crm/crm@1` profile, the contract any CRM server must serve (companies, contacts, opportunities,
+# activities, and the governed logging of an activity). It brings no server, agent or template: a provider plugin brings
+# a server that `implements: [crm/crm@1]` (the first is `boondmanager`), and the agents that use the profile come with
+# the workflows that need them.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: crm
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of a CRM: companies, contacts, opportunities and the history of activities, read, with the governed logging of an activity (a call, a meeting, a meeting report) on a contact or an opportunity. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/crm.yaml]

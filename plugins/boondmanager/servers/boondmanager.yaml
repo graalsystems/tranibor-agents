@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# The BoondManager MCP server, as the platform runs and governs it (ADR 0096, ADR 0224). It implements TWO profiles:
-# `time-billing/time-billing@1` (nineteen operations) and `hr-admin/hr-admin@1` (five), which share `get_provider` and
-# `list_absences`, so the operations below are twenty-two. Each is the profile's own, with the same access,
+# The BoondManager MCP server, as the platform runs and governs it (ADR 0096, ADR 0224). It implements THREE profiles:
+# `time-billing/time-billing@1` (nineteen operations), `hr-admin/hr-admin@1` (five) and `crm/crm@1` (eleven). The
+# first two share `get_provider` and `list_absences`, and the CRM shares `get_provider`, so the operations below are
+# thirty-two. Each is the profile's own, with the same access,
 # `human_approval` and `platform_arguments`, and its schema is the profile's (generated, never typed:
 # `server/scripts/render_descriptor.py`; `server/tests/test_descriptor.py` fails on any difference). The two shared
 # tools are served once, with the schema that keeps both profiles: `list_absences` takes the HR profile's wider input
@@ -18,7 +19,7 @@ port: 8080
 protocol: mcp-http
 # MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
 paths: {mcp: /mcp, health: /healthz}
-implements: [time-billing/time-billing@1, hr-admin/hr-admin@1]
+implements: [time-billing/time-billing@1, hr-admin/hr-admin@1, crm/crm@1]
 
 # What an administrator types when installing the plugin. Each property reaches the server as the environment
 # variable named in `x-env`; `secret_fields` are sealed and never shown again. The fake is not a value of any
@@ -97,6 +98,14 @@ config_schema:
         closed, cancelled. Empty, the codes measured on a production tenant apply: 0 archived is closed, 1 current is
         active. Set, it replaces that list whole.
       x-env: BOOND_ORDER_STATES
+    opportunity_outcomes:
+      type: string
+      description: >-
+        Optional, a JSON object: each opportunity state code of your BoondManager (Settings, dictionary of
+        opportunity states) and what it means for the CRM profile, one of open, won, lost, abandoned. Empty, 1 is
+        won and 2 is lost (BoondManager's own codes) and every other state is open. Set, it replaces that list whole,
+        and a code it does not list is open: list your postponed or abandoned states here.
+      x-env: BOOND_OPPORTUNITY_OUTCOMES
 secret_fields: [client_token, client_key]
 # Each member's own API user token (core ADR 0278): the platform sends it on a call made for that person, in
 # `X-Tranibor-Member-Secret-User-Token`, and the server signs the call to BoondManager with it, so BoondManager
@@ -2345,6 +2354,1033 @@ operations:
           email:
             type: string
             description: The join key with other systems (time, accounting).
+- name: list_companies
+  access: read
+  description: Companies (clients, prospects, partners, suppliers), by name then id. `name` is a case-insensitive
+    substring; `status_code` is one of the system's own company statuses, as a company's `status.code` shows it.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      name:
+        type: string
+      status_code:
+        type: string
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - companies
+    - total
+    - next_cursor
+    properties:
+      companies:
+        type: array
+        items:
+          $ref: '#/$defs/company'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      company:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - name
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          status:
+            $ref: '#/$defs/coded'
+          city:
+            type: string
+          country:
+            type: string
+          website:
+            type: string
+          owner:
+            $ref: '#/$defs/person_ref'
+            description: The account manager in the system.
+          created_on:
+            $ref: '#/$defs/date'
+          updated_on:
+            $ref: '#/$defs/date'
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+- name: get_company
+  access: read
+  description: One company.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - company_id
+    properties:
+      company_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - company
+    properties:
+      company:
+        $ref: '#/$defs/company'
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      company:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - name
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          status:
+            $ref: '#/$defs/coded'
+          city:
+            type: string
+          country:
+            type: string
+          website:
+            type: string
+          owner:
+            $ref: '#/$defs/person_ref'
+            description: The account manager in the system.
+          created_on:
+            $ref: '#/$defs/date'
+          updated_on:
+            $ref: '#/$defs/date'
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+- name: list_contacts
+  access: read
+  description: Contacts, by last name, first name then id. `name` is a case-insensitive substring of the full name,
+    `email` an exact work e-mail; `status_code` is one of the system's own contact statuses.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      company_id:
+        type: string
+      name:
+        type: string
+      email:
+        type: string
+        description: Exact, case-insensitive.
+      status_code:
+        type: string
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - contacts
+    - total
+    - next_cursor
+    properties:
+      contacts:
+        type: array
+        items:
+          $ref: '#/$defs/contact'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      contact:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - name
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: First name then last name.
+          first_name:
+            type: string
+          last_name:
+            type: string
+          company:
+            $ref: '#/$defs/ref'
+          job_title:
+            type: string
+          department:
+            type: string
+          email:
+            type: string
+            description: The work e-mail, the only way to reach the person this profile carries.
+          status:
+            $ref: '#/$defs/coded'
+          owner:
+            $ref: '#/$defs/person_ref'
+          updated_on:
+            $ref: '#/$defs/date'
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+      ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the record it names.
+- name: get_contact
+  access: read
+  description: One contact.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - contact_id
+    properties:
+      contact_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - contact
+    properties:
+      contact:
+        $ref: '#/$defs/contact'
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      contact:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - name
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: First name then last name.
+          first_name:
+            type: string
+          last_name:
+            type: string
+          company:
+            $ref: '#/$defs/ref'
+          job_title:
+            type: string
+          department:
+            type: string
+          email:
+            type: string
+            description: The work e-mail, the only way to reach the person this profile carries.
+          status:
+            $ref: '#/$defs/coded'
+          owner:
+            $ref: '#/$defs/person_ref'
+          updated_on:
+            $ref: '#/$defs/date'
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+      ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the record it names.
+- name: list_opportunities
+  access: read
+  description: Opportunities, most recently created first, then by id. `outcome` keeps the open, won, lost or abandoned
+    ones; `from` and `to` bound the creation date.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      company_id:
+        type: string
+      contact_id:
+        type: string
+      outcome:
+        type: string
+        enum:
+        - open
+        - won
+        - lost
+        - abandoned
+      from:
+        $ref: '#/$defs/date'
+      to:
+        $ref: '#/$defs/date'
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+    $defs:
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - opportunities
+    - total
+    - next_cursor
+    properties:
+      opportunities:
+        type: array
+        items:
+          $ref: '#/$defs/opportunity'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      money:
+        type: object
+        additionalProperties: false
+        required:
+        - amount
+        - currency
+        properties:
+          amount:
+            type: string
+            pattern: ^-?[0-9]+(\.[0-9]+)?$
+            description: A decimal number written as text with a point, never a float.
+          currency:
+            type: string
+            pattern: ^[A-Z]{3}$
+            description: ISO 4217 code.
+      opportunity:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - title
+        - stage
+        - outcome
+        properties:
+          id:
+            type: string
+          reference:
+            type: string
+          title:
+            type: string
+          company:
+            $ref: '#/$defs/ref'
+          contact:
+            $ref: '#/$defs/ref'
+          stage:
+            $ref: '#/$defs/coded'
+          outcome:
+            type: string
+            enum:
+            - open
+            - won
+            - lost
+            - abandoned
+            description: What the stage means, mapped by the provider.
+          estimated_amount:
+            $ref: '#/$defs/money'
+            description: Before tax.
+          weighted_amount:
+            $ref: '#/$defs/money'
+            description: The estimated amount times the stage's probability, before tax.
+          start_date:
+            $ref: '#/$defs/date'
+          created_on:
+            $ref: '#/$defs/date'
+          updated_on:
+            $ref: '#/$defs/date'
+          owner:
+            $ref: '#/$defs/person_ref'
+          description:
+            type: string
+            description: Only in `get_opportunity`, at most 8000 characters.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+      ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the record it names.
+- name: get_opportunity
+  access: read
+  description: One opportunity, with its description.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - opportunity_id
+    properties:
+      opportunity_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - opportunity
+    properties:
+      opportunity:
+        $ref: '#/$defs/opportunity'
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      money:
+        type: object
+        additionalProperties: false
+        required:
+        - amount
+        - currency
+        properties:
+          amount:
+            type: string
+            pattern: ^-?[0-9]+(\.[0-9]+)?$
+            description: A decimal number written as text with a point, never a float.
+          currency:
+            type: string
+            pattern: ^[A-Z]{3}$
+            description: ISO 4217 code.
+      opportunity:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - title
+        - stage
+        - outcome
+        properties:
+          id:
+            type: string
+          reference:
+            type: string
+          title:
+            type: string
+          company:
+            $ref: '#/$defs/ref'
+          contact:
+            $ref: '#/$defs/ref'
+          stage:
+            $ref: '#/$defs/coded'
+          outcome:
+            type: string
+            enum:
+            - open
+            - won
+            - lost
+            - abandoned
+            description: What the stage means, mapped by the provider.
+          estimated_amount:
+            $ref: '#/$defs/money'
+            description: Before tax.
+          weighted_amount:
+            $ref: '#/$defs/money'
+            description: The estimated amount times the stage's probability, before tax.
+          start_date:
+            $ref: '#/$defs/date'
+          created_on:
+            $ref: '#/$defs/date'
+          updated_on:
+            $ref: '#/$defs/date'
+          owner:
+            $ref: '#/$defs/person_ref'
+          description:
+            type: string
+            description: Only in `get_opportunity`, at most 8000 characters.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+      ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the record it names.
+- name: list_activities
+  access: read
+  description: 'The activities (calls, meetings, notes) of ONE company, contact or opportunity, most recent first,
+    then by id: give exactly one of `company_id`, `contact_id`, `opportunity_id`. `from` and `to` bound the activity''s
+    date; `type_id` is one of `list_activity_types`. Only activities on a contact or an opportunity are returned.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      company_id:
+        type: string
+      contact_id:
+        type: string
+      opportunity_id:
+        type: string
+      from:
+        $ref: '#/$defs/date'
+      to:
+        $ref: '#/$defs/date'
+      type_id:
+        type: string
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+    $defs:
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - activities
+    - total
+    - next_cursor
+    properties:
+      activities:
+        type: array
+        items:
+          $ref: '#/$defs/activity'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      activity:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - date
+        - type
+        - about
+        properties:
+          id:
+            type: string
+          date:
+            $ref: '#/$defs/date'
+          type:
+            $ref: '#/$defs/coded'
+          about:
+            type: object
+            additionalProperties: false
+            required:
+            - kind
+            - id
+            properties:
+              kind:
+                type: string
+                enum:
+                - contact
+                - opportunity
+              id:
+                type: string
+          company:
+            $ref: '#/$defs/ref'
+          title:
+            type: string
+          text:
+            type: string
+            description: At most 8000 characters; third-party data written by a person.
+          author:
+            $ref: '#/$defs/person_ref'
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+      ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the record it names.
+- name: list_activity_types
+  access: read
+  description: The kinds of activity the system lets a person log on a contact or on an opportunity (`about`), in
+    the system's order; the `id` is what `log_activity` takes as `type_id`. Disabled kinds are left out.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - about
+    properties:
+      about:
+        type: string
+        enum:
+        - contact
+        - opportunity
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - activity_types
+    - total
+    - next_cursor
+    properties:
+      activity_types:
+        type: array
+        items:
+          $ref: '#/$defs/activity_type'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      activity_type:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - label
+        properties:
+          id:
+            type: string
+          label:
+            type: string
+- name: log_activity
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  compensation:
+    operation: delete_activity
+    arguments:
+      activity_id: '{{ result.activity_id }}'
+      reason: Logging undone.
+  description: Logs an activity (a call, a meeting, a note, a meeting report) on a contact or an opportunity, under
+    the calling member's name. Nothing is sent to the contact. A replay with the same `action_key` returns the first
+    activity and logs nothing.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - about
+    - about_id
+    - type_id
+    - text
+    properties:
+      about:
+        type: string
+        enum:
+        - contact
+        - opportunity
+      about_id:
+        type: string
+      type_id:
+        type: string
+        description: One of `list_activity_types` for the same `about`.
+      date:
+        $ref: '#/$defs/date'
+        description: The day it happened; today when absent.
+      title:
+        type: string
+        description: At most 200 characters.
+      text:
+        type: string
+        description: The body, at most 8000 characters.
+    $defs:
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - activity_id
+    - created
+    - activity
+    properties:
+      activity_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action had already logged it.
+      activity:
+        $ref: '#/$defs/activity'
+    $defs:
+      activity:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - date
+        - type
+        - about
+        properties:
+          id:
+            type: string
+          date:
+            $ref: '#/$defs/date'
+          type:
+            $ref: '#/$defs/coded'
+          about:
+            type: object
+            additionalProperties: false
+            required:
+            - kind
+            - id
+            properties:
+              kind:
+                type: string
+                enum:
+                - contact
+                - opportunity
+              id:
+                type: string
+          company:
+            $ref: '#/$defs/ref'
+          title:
+            type: string
+          text:
+            type: string
+            description: At most 8000 characters; third-party data written by a person.
+          author:
+            $ref: '#/$defs/person_ref'
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - code
+        - label
+        properties:
+          code:
+            type: string
+            description: The system's own code, opaque.
+          label:
+            type: string
+            description: The system's own label, as the tenant named it.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      person_ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the person.
+          email:
+            type: string
+            description: The join key with other systems (time, HR).
+      ref:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+            description: Absent when the caller may not read the record it names.
+- name: delete_activity
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Deletes an activity this platform logged (the compensation of `log_activity`). An activity a person
+    logged in the CRM is never deleted: `conflict: not_logged_here`. Deleting an activity already gone changes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - activity_id
+    properties:
+      activity_id:
+        type: string
+      reason:
+        type: string
+        description: At most 500 characters.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - activity_id
+    - deleted
+    properties:
+      activity_id:
+        type: string
+      deleted:
+        type: boolean
+        description: False when the activity was already gone.
 
 # How the platform runs this server on its fake: what switches it to the seeded instance, and the scenes that
 # instance serves (`BOOND_FAKE_SCENE`, set by the platform's eval instance). An administrator cannot reach it: no

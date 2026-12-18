@@ -198,6 +198,73 @@ class Writer(Protocol):
         ...
 
 
+class CrmBackend(Protocol):
+    """`crm/crm@1`: the reads, and logging an activity and deleting one the platform logged. A separate engine
+    (`engines/crm_api.py`, `engines/crm_fake.py`) over the same client and counter as the time-billing one."""
+
+    async def list_companies(self, *, name: str | None, status_code: str | None, limit: int, offset: int) -> Page: ...
+
+    async def get_company(self, company_id: str) -> dict[str, Any]: ...
+
+    async def list_contacts(
+        self,
+        *,
+        company_id: str | None,
+        name: str | None,
+        email: str | None,
+        status_code: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page: ...
+
+    async def get_contact(self, contact_id: str) -> dict[str, Any]: ...
+
+    async def list_opportunities(
+        self,
+        *,
+        company_id: str | None,
+        contact_id: str | None,
+        outcome: str | None,
+        start: date | None,
+        end: date | None,
+        limit: int,
+        offset: int,
+    ) -> Page: ...
+
+    async def get_opportunity(self, opportunity_id: str) -> dict[str, Any]: ...
+
+    async def list_activity_types(self, *, about: str, limit: int, offset: int) -> Page: ...
+
+    async def list_activities(
+        self,
+        *,
+        scope: tuple[str, str],
+        start: date | None,
+        end: date | None,
+        type_id: str | None,
+        limit: int,
+        offset: int,
+    ) -> Page: ...
+
+    async def activity_of_action(self, about: str, about_id: str, action_key: str) -> dict[str, Any] | None:
+        """The activity a governed action already logged on that record (the key its text carries), if any."""
+        ...
+
+    async def log_activity(
+        self,
+        *,
+        about: str,
+        about_id: str,
+        type_id: str,
+        day: date,
+        title: str | None,
+        text: str,
+        action_key: str,
+    ) -> dict[str, Any]: ...
+
+    async def delete_activity(self, activity_id: str) -> dict[str, Any]: ...
+
+
 class Backend(Reader, HrReader, Writer, Protocol):
     """One reader and one writer, as the server composes them."""
 

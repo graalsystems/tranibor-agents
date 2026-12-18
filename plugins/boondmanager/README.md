@@ -1,10 +1,11 @@
 # boondmanager
 
-The BoondManager provider of two profiles: [`time-billing`](../time-billing) (`time-billing/time-billing@1`) and, since
-0.2.0, [`hr-admin`](../hr-admin) (`hr-admin/hr-admin@1`). One MCP server serves the nineteen operations of the first
-(fourteen reads, five governed writes) and the five reads of the second, which share `get_provider` and
-`list_absences`: twenty-two tools, for a services company's BoondManager. It brings no agent and no workflow; agents
-name a profile, never the product.
+The BoondManager provider of three profiles: [`time-billing`](../time-billing) (`time-billing/time-billing@1`), since
+0.2.0 [`hr-admin`](../hr-admin) (`hr-admin/hr-admin@1`) and since 0.6.0 [`crm`](../crm) (`crm/crm@1`). One MCP server
+serves the nineteen operations of the first (fourteen reads, five governed writes), the five reads of the second, which
+share `get_provider` and `list_absences`, and the eleven of the third (nine reads, two governed writes, `get_provider`
+shared): thirty-two tools, for a services company's BoondManager. It brings no agent and no workflow; agents name a
+profile, never the product.
 
 - **Reads and writes go through BoondManager's REST API**, signed with the token of the member the call is made for, so
   BoondManager decides what each member may read.
@@ -18,6 +19,11 @@ name a profile, never the product.
   a gross or net amount, a contract's pay, a bank or a medical detail.** Leave counters are `not_supported`; a pay
   variable's state is always `draft` because BoondManager has none (hr-admin finding tranibor-agents#109).
 
+- **CRM** (`crm/crm@1`): companies, contacts, opportunities and the history of actions, read from BoondManager's search
+  rows narrowed by its own references (`CSOC`, `CCON`, `AO`), and an action logged on a contact or an opportunity under
+  a person's approval. A contact is a name, a job title, a department and a work e-mail: never a phone, a town or a
+  social network. The actions of candidates and resources, in the same table, are never read.
+
 What the mapping assumes and what BoondManager cannot serve: [`server/PROFILE.md`](server/PROFILE.md). How to
 connect it: `procedures/connector.mcp.boondmanager.md`. The descriptor `servers/boondmanager.yaml` is generated
 from the profile (`server/scripts/render_descriptor.py`).
@@ -27,6 +33,14 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.6.0** - implements `crm/crm@1` (plugin `crm` 0.1.0): `list_companies`, `get_company`, `list_contacts`,
+  `get_contact`, `list_opportunities`, `get_opportunity`, `list_activities`, `list_activity_types`, and the governed
+  `log_activity` with its compensation `delete_activity`. Measured on a production tenant (2026-12-18, read only):
+  `keywords=CSOC/CCON/AO<id>` narrows contacts, opportunities and actions; `opportunityStates[]` (not `states[]`)
+  narrows opportunities; repeated codes of a filter add up; the search rows carry the related names in `included`,
+  so a page is one call; the details have no state, so a record is read from its search row. The write
+  (`POST /actions` with `dependsOn`, `DELETE /actions/{id}`) was not run against a production tenant. New setting
+  `opportunity_outcomes`.
 - **0.5.1** - an invoice or a project in another currency than EUR no longer fails the listing: the currency codes
   are the ones a production tenant declares (0 EUR, 1 USD, 2 GBP, 3 CHF, 4 COP, 5 BRL, 6 MXN), where 0.5.0 knew EUR only
   and a USD invoice of November 2026 made `list_invoices` answer `not_supported`. Found by running 0.5.0 against that

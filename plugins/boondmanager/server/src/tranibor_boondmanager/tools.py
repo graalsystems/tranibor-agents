@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The operations of the time-billing and hr-admin profiles, independent of MCP and of the engine.
+"""The operations of the time-billing, hr-admin and crm profiles, independent of MCP and of the engine.
 
-Twenty-two tools: the nineteen of `time-billing/time-billing@1`, and the three more of `hr-admin/hr-admin@1`
+Thirty-two tools: the nineteen of `time-billing/time-billing@1`, the three more of `hr-admin/hr-admin@1`
 (`list_leave_balances`, `list_movements`, `list_pay_variables`; its `get_provider` and `list_absences` are the same
-tools).
+tools), and the ten more of `crm/crm@1` (its `get_provider` is the same tool), served by their own engine
+(`CrmBackend`).
 
 Each method validates its arguments (typed filters, bounded pages, dates, months, decimal amounts written as
 text), calls the backend (`engines/base.py`) and returns a plain dict. The rules that hold whatever the engine is
@@ -29,9 +30,11 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
-from .engines.base import Backend, InvoiceLine, NewInvoice
+from . import crm
+from .engines.base import Backend, CrmBackend, InvoiceLine, NewInvoice
 from .errors import Conflict, NotSupported, Refused
 from .hr import BALANCE_KINDS, MOVEMENT_KINDS, PAY_KINDS, PAY_STATES
 from .profile import (
@@ -96,6 +99,23 @@ def _choice(value: str | None, name: str, allowed: tuple[str, ...]) -> str | Non
     return value
 
 
+_CODE = re.compile(r"^[0-9]{1,9}$")
+
+
+def _code(value: str | None, name: str) -> str | None:
+    """A code of the system's own dictionary (a status, an activity type): digits, as the records show it."""
+    if value is None:
+        return None
+    text = _text(value, name, limit=9)
+    if not _CODE.match(text):
+        raise Refused(f"{name} is not a code of the system: {text!r}")
+    return text
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
+
+
 def _paging(limit: int, cursor: str | None) -> tuple[int, int]:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PAGE:
         raise Refused(f"limit must be between 1 and {MAX_PAGE}")
@@ -120,8 +140,9 @@ class _Done:
 
 
 class TimeBillingTools:
-    def __init__(self, backend: Backend) -> None:
+    def __init__(self, backend: Backend, crm_backend: CrmBackend | None = None) -> None:
         self.backend = backend
+        self._crm = crm_backend
         self._done: dict[str, _Done] = {}
         self._lock = asyncio.Lock()
 
@@ -532,6 +553,178 @@ class TimeBillingTools:
     ) -> dict[str, Any]:
         note = _text(reason, "reason", limit=500, required=False) if reason is not None else None
         return await self._decide("reopen_expense_line", "submitted", expense_line_id, note, action_key)
+
+    # ─────────────────────────── crm/crm@1 ───────────────────────────
+
+    @property
+    def crm(self) -> CrmBackend:
+        if self._crm is None:
+            raise NotSupported("this server serves no CRM")
+        return self._crm
+
+    async def list_companies(
+        self,
+        name: str | None = None,
+        status_code: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        page = await self.crm.list_companies(
+            name=_text(name, "name", limit=200) if name is not None else None,
+            status_code=_code(status_code, "status_code"),
+            limit=limit,
+            offset=offset,
+        )
+        return _page(page, "companies")
+
+    async def get_company(self, company_id: str) -> dict[str, Any]:
+        return {"company": await self.crm.get_company(_identifier(company_id, "company_id"))}
+
+    async def list_contacts(
+        self,
+        company_id: str | None = None,
+        name: str | None = None,
+        email: str | None = None,
+        status_code: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        if email is not None and not _EMAIL.match(_text(email, "email", limit=254)):
+            raise Refused("email is not an address")
+        page = await self.crm.list_contacts(
+            company_id=_optional_id(company_id, "company_id"),
+            name=_text(name, "name", limit=200) if name is not None else None,
+            email=email.strip() if email is not None else None,
+            status_code=_code(status_code, "status_code"),
+            limit=limit,
+            offset=offset,
+        )
+        return _page(page, "contacts")
+
+    async def get_contact(self, contact_id: str) -> dict[str, Any]:
+        return {"contact": await self.crm.get_contact(_identifier(contact_id, "contact_id"))}
+
+    async def list_opportunities(
+        self,
+        company_id: str | None = None,
+        contact_id: str | None = None,
+        outcome: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        start = parse_date(from_, "from") if from_ else None
+        end = parse_date(to, "to") if to else None
+        if start and end and start > end:
+            raise Refused("from is after to")
+        page = await self.crm.list_opportunities(
+            company_id=_optional_id(company_id, "company_id"),
+            contact_id=_optional_id(contact_id, "contact_id"),
+            outcome=_choice(outcome, "outcome", crm.OUTCOMES),
+            start=start,
+            end=end,
+            limit=limit,
+            offset=offset,
+        )
+        return _page(page, "opportunities")
+
+    async def get_opportunity(self, opportunity_id: str) -> dict[str, Any]:
+        return {"opportunity": await self.crm.get_opportunity(_identifier(opportunity_id, "opportunity_id"))}
+
+    async def list_activities(
+        self,
+        company_id: str | None = None,
+        contact_id: str | None = None,
+        opportunity_id: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+        type_id: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        scopes = [
+            (kind, _identifier(value, f"{kind}_id"))
+            for kind, value in (("company", company_id), ("contact", contact_id), ("opportunity", opportunity_id))
+            if value is not None
+        ]
+        if len(scopes) != 1:
+            raise Refused("one_scope: give exactly one of company_id, contact_id, opportunity_id")
+        start = parse_date(from_, "from") if from_ else None
+        end = parse_date(to, "to") if to else None
+        if start and end and start > end:
+            raise Refused("from is after to")
+        page = await self.crm.list_activities(
+            scope=scopes[0],
+            start=start,
+            end=end,
+            type_id=_code(type_id, "type_id"),
+            limit=limit,
+            offset=offset,
+        )
+        return _page(page, "activities")
+
+    async def list_activity_types(
+        self, about: str, limit: int = DEFAULT_PAGE, cursor: str | None = None
+    ) -> dict[str, Any]:
+        limit, offset = _paging(limit, cursor)
+        kind = _choice(about, "about", crm.CRM_SUBJECTS)
+        page = await self.crm.list_activity_types(about=str(kind), limit=limit, offset=offset)
+        return _page(page, "activity_types")
+
+    async def log_activity(
+        self,
+        about: str,
+        about_id: str,
+        type_id: str,
+        text: str,
+        date: str | None = None,
+        title: str | None = None,
+        action_key: str | None = None,
+    ) -> dict[str, Any]:
+        kind = str(_choice(about, "about", crm.CRM_SUBJECTS))
+        record = _identifier(about_id, "about_id")
+        code = str(_code(type_id, "type_id"))
+        if not isinstance(text, str) or not text.strip():
+            raise Refused("text_required: an activity needs its text")
+        body = _text(text, "text", limit=crm.MAX_BODY)
+        heading = _text(title, "title", limit=crm.MAX_TITLE, required=False) or None if title is not None else None
+        day = parse_date(date, "date") if date is not None else _today()
+
+        async def perform() -> dict[str, Any]:
+            if (earlier := await self.crm.activity_of_action(kind, record, str(action_key))) is not None:
+                return {"activity_id": earlier["id"], "created": False, "activity": earlier}
+            activity = await self.crm.log_activity(
+                about=kind, about_id=record, type_id=code, day=day, title=heading, text=body, action_key=str(action_key)
+            )
+            return {"activity_id": activity["id"], "created": True, "activity": activity}
+
+        def replayed(first: dict[str, Any]) -> dict[str, Any]:
+            first["created"] = False
+            return first
+
+        return await self._write(
+            "log_activity",
+            action_key,
+            {"about": kind, "about_id": record, "type_id": code, "date": day, "title": heading, "text": body},
+            perform,
+            replayed=replayed,
+        )
+
+    async def delete_activity(
+        self, activity_id: str, reason: str | None = None, action_key: str | None = None
+    ) -> dict[str, Any]:
+        aid = _identifier(activity_id, "activity_id")
+        why = _text(reason, "reason", limit=500, required=False) if reason is not None else None
+
+        async def perform() -> dict[str, Any]:
+            return await self.crm.delete_activity(aid)
+
+        return await self._write("delete_activity", action_key, {"activity_id": aid, "reason": why}, perform)
 
 
 def _invoice_lines(lines: object) -> list[InvoiceLine]:

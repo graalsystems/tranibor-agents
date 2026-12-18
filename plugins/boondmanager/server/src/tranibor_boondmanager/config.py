@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
 
+from .crm import OPPORTUNITY_OUTCOME, OUTCOMES
 from .engines.fake import scene_name
 from .hr import PAY_KINDS, normalise_name
 from .mapping import INVOICE_STATE, ORDER_STATUS
@@ -73,8 +74,8 @@ ORDER_STATUS_VALUES = ("draft", "active", "closed", "cancelled")
 
 
 def _state_map(raw: str, name: str, values: tuple[str, ...], default: Mapping[int, str]) -> dict[int, str]:
-    """`BOOND_INVOICE_STATES` / `BOOND_ORDER_STATES`: a JSON object, a state code to the profile's value. Set, it
-    REPLACES the measured default whole, so a code can also be taken out."""
+    """`BOOND_INVOICE_STATES` / `BOOND_ORDER_STATES` / `BOOND_OPPORTUNITY_OUTCOMES`: a JSON object, a state code to
+    the profile's value. Set, it REPLACES the measured default whole, so a code can also be taken out."""
     if not raw.strip():
         return dict(default)
     example = '{"0": "draft", "1": "issued", "3": "paid"}'
@@ -134,6 +135,8 @@ class Settings(BaseModel):
     #: A state code of BoondManager to the profile's value: the tenant's own dictionary, measured defaults.
     invoice_states: dict[int, str] = dict(INVOICE_STATE)
     order_states: dict[int, str] = dict(ORDER_STATUS)
+    #: An opportunity stage code to the CRM profile's outcome; a code it does not list is `open`.
+    opportunity_outcomes: dict[int, str] = dict(OPPORTUNITY_OUTCOME)
 
     @model_validator(mode="after")
     def _a_configuration_this_version_serves(self) -> Settings:
@@ -191,6 +194,12 @@ class Settings(BaseModel):
             ),
             "order_states": _state_map(
                 source.get("BOOND_ORDER_STATES") or "", "BOOND_ORDER_STATES", ORDER_STATUS_VALUES, ORDER_STATUS
+            ),
+            "opportunity_outcomes": _state_map(
+                source.get("BOOND_OPPORTUNITY_OUTCOMES") or "",
+                "BOOND_OPPORTUNITY_OUTCOMES",
+                OUTCOMES,
+                OPPORTUNITY_OUTCOME,
             ),
         }
         if source.get("BOOND_FAKE", "") in ("1", "true", "yes"):

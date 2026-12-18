@@ -25,10 +25,24 @@ Row = Mapping[str, Any]
 
 #: Boond `typeOf` of a resource (dictionary `setting.typeOf.resource`).
 RESOURCE_KIND = {0: "employee", 1: "freelance"}
-#: Order states (`setting.state.order`): the codes this mapping knows.
-ORDER_STATUS = {0: "draft", 1: "active", 2: "closed", 3: "cancelled"}
-#: Invoice states (`setting.state.invoice`): draft, sent, paid. No code is `cancelled`: BoondManager deletes a draft.
-INVOICE_STATE = {0: "draft", 1: "issued", 2: "paid"}
+#: Order states (`setting.state.order`), as a production tenant numbers them (measured 2026-12-18): 0 archived,
+#: 1 current, and no other code. A tenant's dictionary is its own: `BOOND_ORDER_STATES` replaces this map.
+ORDER_STATUS: Mapping[int, str] = {0: "closed", 1: "active"}
+#: Invoice states (`setting.state.invoice`), measured the same day: 0 edited, 1 transmitted to the client, 2 UNPAID,
+#: 3 paid, 4 followed up, 6 cancelled with a credit note, 10 pro forma. Unpaid and followed up are still `issued`;
+#: a pro forma is no invoice yet, so `draft` (it is never discarded: only code 0, the state this server creates,
+#: is). `BOOND_INVOICE_STATES` replaces this map.
+INVOICE_STATE: Mapping[int, str] = {
+    0: "draft",
+    1: "issued",
+    2: "issued",
+    3: "paid",
+    4: "issued",
+    6: "cancelled",
+    10: "draft",
+}
+#: The invoice state code a draft is created in, and the only one this server discards or counts as its draft.
+DRAFT_INVOICE_CODE = 0
 #: Boond currency codes (`setting.currency`): 0 is the agency's default, taken as EUR.
 CURRENCY = {0: "EUR"}
 #: Report states, the one vocabulary of timesheets, expenses reports and absences reports.
@@ -138,16 +152,26 @@ def project(row: Row, company: Row | None, manager: Row | None, today: date) -> 
     return out
 
 
-def order(row: Row, project_row: Row | None, company: Row | None) -> dict[str, Any]:
+def codes_of(states: Mapping[int, str], value: str) -> list[int]:
+    """The state codes that map to a profile value, for BoondManager's `states[]` filter."""
+    return sorted(code for code, mapped in states.items() if mapped == value)
+
+
+def order(
+    row: Row, project_row: Row | None, company: Row | None, states: Mapping[int, str] = ORDER_STATUS
+) -> dict[str, Any]:
     state = _int(row.get("state"))
-    if state is None or state not in ORDER_STATUS:
-        raise NotSupported(f"order state code {state!r} is not one this server knows (known: {ORDER_STATUS})")
+    if state is None or state not in states:
+        raise NotSupported(
+            f"order state code {state!r} is not one this server knows (known: {dict(states)}); "
+            "the administrator maps it in `order_states`"
+        )
     ordered = _decimal(row.get("turnover_ordered_excluding_tax"))
     invoiced = _decimal(row.get("turnover_invoiced_excluding_tax"))
     out: dict[str, Any] = {
         "id": str(row["id"]),
         "project_id": str(row["project_id"]) if row.get("project_id") is not None else "",
-        "status": ORDER_STATUS[state],
+        "status": states[state],
         "currency": currency(project_row.get("currency") if project_row else None),
         "ordered_amount": money(ordered),
         "invoiced_amount": money(invoiced),
@@ -171,10 +195,19 @@ def order(row: Row, project_row: Row | None, company: Row | None) -> dict[str, A
     return out
 
 
-def invoice(row: Row, order_row: Row | None, project_row: Row | None, company: Row | None) -> dict[str, Any]:
+def invoice(
+    row: Row,
+    order_row: Row | None,
+    project_row: Row | None,
+    company: Row | None,
+    states: Mapping[int, str] = INVOICE_STATE,
+) -> dict[str, Any]:
     state = _int(row.get("state"))
-    if state is None or state not in INVOICE_STATE:
-        raise NotSupported(f"invoice state code {state!r} is not one this server knows (known: {INVOICE_STATE})")
+    if state is None or state not in states:
+        raise NotSupported(
+            f"invoice state code {state!r} is not one this server knows (known: {dict(states)}); "
+            "the administrator maps it in `invoice_states`"
+        )
     # A credit note is negative whether the system stores it signed (the simulator does) or not.
     credit = bool(row.get("is_credit_note"))
     excl = _decimal(row.get("turnover_invoiced_excluding_tax"))
@@ -184,13 +217,13 @@ def invoice(row: Row, order_row: Row | None, project_row: Row | None, company: R
     out: dict[str, Any] = {
         "id": str(row["id"]),
         "client_id": str(project_row["company_id"]) if project_row and project_row.get("company_id") else "",
-        "state": INVOICE_STATE[state],
+        "state": states[state],
         "currency": currency(row.get("currency")),
         "total_excl_tax": money(excl),
         "total_incl_tax": money(incl),
         "tax_amount": money(incl - excl),
     }
-    if INVOICE_STATE[state] != "draft" and (number_ := _text(row.get("reference"))):
+    if states[state] != "draft" and (number_ := _text(row.get("reference"))):
         out["number"] = number_
     if company is not None and (name := _text(company.get("name"))):
         out["client_name"] = name
@@ -200,7 +233,7 @@ def invoice(row: Row, order_row: Row | None, project_row: Row | None, company: R
         out["project_id"] = str(project_row["id"])
     if period := (_day(row.get("start_date")) or "")[:7]:
         out["period"] = period
-    if INVOICE_STATE[state] != "draft" and (issued := _day(row.get("date"))):
+    if states[state] != "draft" and (issued := _day(row.get("date"))):
         out["issue_date"] = issued
     if due := _day(row.get("expected_payment_date")):
         out["due_date"] = due

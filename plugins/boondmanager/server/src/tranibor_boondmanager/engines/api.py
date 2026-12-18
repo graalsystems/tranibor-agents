@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """The `api` engine: the profile served from BoondManager's REST API, and the writes (always the API).
 
-Reads are filtered on the server only where the RAML documents a filter (`/times-reports`' months, `/times`'
-`period=inProgress` window, the same window on `/expenses` and `/absences`); everything else is filtered here,
-after a walk, so a read costs the pages of its collection. The related rows a mapping needs (people, companies,
-projects, orders) are fetched once per tool call and dropped with it: nothing is cached across calls, so an
-answer is never staler than its call. Every HTTP request goes through the shared `CallCounter`.
+Reads are narrowed by BoondManager where a filter was MEASURED to work (2026-12-18, on a production tenant): the
+months of `/times-reports`, the `period=inProgress` window of `/times` and its twin on `/expenses` and `/absences`,
+and, on `/projects`, `/orders` and `/invoices`, a reference in `keywords` (`CSOC<company>`, `PRJ<project>`,
+`BDC<order>`; an invoice belongs to its order's project and company too; references are ANDed) and `states[]`.
+An `*Id` parameter would be ignored and answer the whole table, and a state code the tenant does not declare is
+ignored the same way: so every filter is applied here AGAIN on what comes back, and a filter BoondManager drops
+only costs calls, never a wrong answer. The related rows a mapping needs (people, companies, projects, orders) are
+fetched once per tool call and dropped with it, by id when they are few and by a walk when they are many: nothing is
+cached across calls, so an answer is never staler than its call. Every HTTP request goes through the shared
+`CallCounter`.
 
 What BoondManager cannot say honestly answers `not_supported`: the deliveries (missions, not delivery notes),
 the projects of a person.
@@ -48,6 +53,22 @@ _ENTITY = {"resources": "person", "companies": "company", "projects": "project",
 #: The related rows that only bring a NAME to an answer (a manager, a client), whose id is on the row itself. The other
 #: two (an order, a project) decide which client and project a record belongs to: they are never guessed missing.
 _LABELS = frozenset({"resources", "companies"})
+
+#: Up to this many related rows of one kind are read by id (one call each); past it the collection is walked.
+BY_ID_MAX = 4
+
+#: The prefix of a reference in `keywords`, per related record (measured: an unknown `*Id` parameter is ignored).
+_REFERENCE = {"company": "CSOC", "project": "PRJ", "order": "BDC"}
+
+
+def _narrowed(states: list[int] | None = None, **records: str | None) -> dict[str, Any]:
+    """BoondManager's own filters: the references in `keywords`, ANDed, and `states[]`."""
+    refs = [f"{_REFERENCE[kind]}{value}" for kind, value in records.items() if value is not None]
+    params: dict[str, Any] = {"keywords": " ".join(refs)} if refs else {}
+    if states:
+        params["states[]"] = states
+    return params
+
 
 #: How long the per-person scan of an HR read is kept (seconds): long enough to page through it, fresh enough.
 HR_SNAPSHOT_TTL = 60.0
@@ -95,6 +116,18 @@ class _Lookups:
                 table[str(row["id"])] = row
         return self._rows[kind]
 
+    async def need(self, kind: str, identifiers: Any) -> None:
+        """Have the rows of these ids at hand: by id when they are few, by a walk when they are many."""
+        if kind in self._walked:
+            return
+        table = self._rows.setdefault(kind, {})
+        wanted = {str(i) for i in identifiers if i is not None} - set(table)
+        if len(wanted) > BY_ID_MAX:
+            await self.walk(kind)
+            return
+        for identifier in sorted(wanted):
+            await self.one(kind, identifier)
+
     async def one(self, kind: str, identifier: Any) -> Row | None:
         if identifier is None:
             return None
@@ -125,6 +158,8 @@ class ApiReader:
         self.client = client
         self.inactive = settings.inactive_resource_states
         self.pay_kinds = dict(settings.pay_kinds)
+        self.invoice_states = dict(settings.invoice_states)
+        self.order_states = dict(settings.order_states)
         self._clock = clock
         #: By member first: what BoondManager showed one member is never served to another.
         self._held: dict[tuple[str, str, str | None], tuple[float, Any]] = {}
@@ -173,12 +208,13 @@ class ApiReader:
                 "list_projects: BoondManager has no project filter by person that costs fewer calls than a walk of "
                 "every mission and time row; ask by `list_timesheets` for the person's month instead"
             )
-        rows = _rows(await self.client.walk("/projects"))  # first: a member without the right spends one call
+        # First: a member without the right spends one call.
+        rows = _rows(await self.client.walk("/projects", _narrowed(company=client_id)))
         lk = _Lookups(self.client)
-        await lk.walk("companies")
-        await lk.walk("resources")
         if client_id is not None:
             rows = [r for r in rows if str(r.get("company_id")) == client_id]
+        await lk.need("companies", (r.get("company_id") for r in rows))
+        await lk.need("resources", (r.get("main_manager_id") for r in rows))
         projects = [await self._project(r, lk) for r in rows]
         if status:
             projects = [p for p in projects if p["status"] == status]
@@ -205,10 +241,23 @@ class ApiReader:
         limit: int,
         offset: int,
     ) -> Page:
-        rows = sorted(_rows(await self.client.walk("/orders")), key=_id_key)  # first: see `list_projects`
+        codes = None
+        if status is not None:
+            codes = mapping.codes_of(self.order_states, status)
+            if not codes:  # no code of this tenant means it: nothing to ask BoondManager
+                return paginate([], limit, offset)
+        params = _narrowed(codes, company=client_id, project=project_id)
+        rows = sorted(_rows(await self.client.walk("/orders", params)), key=_id_key)  # first: see `list_projects`
+        if project_id is not None:
+            rows = [r for r in rows if str(r.get("project_id")) == project_id]
         lk = _Lookups(self.client)
-        projects = await lk.walk("projects")
-        companies = await lk.walk("companies")
+        await lk.need("projects", (r.get("project_id") for r in rows))
+        projects = {str(r.get("project_id")): lk.peek("projects", r.get("project_id")) for r in rows}
+        if client_id is not None:
+            rows = [
+                r for r in rows if str((projects.get(str(r.get("project_id"))) or {}).get("company_id")) == client_id
+            ]
+        await lk.need("companies", ((p or {}).get("company_id") for p in projects.values()))
         out = []
         for row in rows:
             if project_id is not None and str(row.get("project_id")) != project_id:
@@ -216,10 +265,8 @@ class ApiReader:
             if customer_po_reference is not None and str(row.get("reference")) != customer_po_reference:
                 continue
             project = projects.get(str(row.get("project_id")))
-            if client_id is not None and str((project or {}).get("company_id")) != client_id:
-                continue
-            company = companies.get(str((project or {}).get("company_id")))
-            mapped = mapping.order(row, project, company)
+            company = lk.peek("companies", (project or {}).get("company_id"))
+            mapped = mapping.order(row, project, company, self.order_states)
             if status is not None and mapped["status"] != status:
                 continue
             if with_remaining_only and Decimal(mapped["remaining_amount"]) <= 0:
@@ -234,7 +281,7 @@ class ApiReader:
         lk = _Lookups(self.client)
         project = await lk.one("projects", row.get("project_id"))
         company = await lk.one("companies", (project or {}).get("company_id"))
-        return mapping.order(row, project, company)
+        return mapping.order(row, project, company, self.order_states)
 
     # ── timesheets ───────────────────────────────────────────────────────────
 
@@ -314,7 +361,7 @@ class ApiReader:
         company = lk.peek("companies", (project or {}).get("company_id")) or await lk.one(
             "companies", (project or {}).get("company_id")
         )
-        return mapping.invoice(row, order, project, company)
+        return mapping.invoice(row, order, project, company, self.invoice_states)
 
     async def list_invoices(
         self,
@@ -328,17 +375,24 @@ class ApiReader:
         limit: int,
         offset: int,
     ) -> Page:
-        params: dict[str, Any] = {}
+        codes = None
+        if state is not None:
+            codes = mapping.codes_of(self.invoice_states, state)
+            if not codes:
+                return paginate([], limit, offset)
+        params = _narrowed(codes, company=client_id, project=project_id, order=order_id)
         if period:
             first, last = _month_bounds(period)
-            params = {"period": "period", "startDate": first, "endDate": last}  # the RAML's own window
+            params.update({"period": "period", "startDate": first, "endDate": last})  # the RAML's own window
         rows = _rows(await self.client.walk("/invoices", params))
         if order_id is not None:
             rows = [r for r in rows if str(r.get("order_id")) == order_id]
         lk = _Lookups(self.client)
-        await lk.walk("orders")
-        await lk.walk("projects")
-        await lk.walk("companies")
+        await lk.need("orders", (r.get("order_id") for r in rows))
+        orders = [lk.peek("orders", r.get("order_id")) for r in rows]
+        await lk.need("projects", ((o or {}).get("project_id") for o in orders))
+        projects = [lk.peek("projects", (o or {}).get("project_id")) for o in orders]
+        await lk.need("companies", ((p or {}).get("company_id") for p in projects))
         mapped = [await self._invoice(r, lk) for r in sorted(rows, key=_id_key)]
         for key, value in (("client_id", client_id), ("project_id", project_id), ("period", period), ("state", state)):
             if value is not None:
@@ -553,17 +607,20 @@ class ApiWriter:
     def __init__(self, client: BoondClient, settings: Settings) -> None:
         self.client = client
         self.validator = settings.validator_resource_id
+        self.invoice_states = dict(settings.invoice_states)
+        self.order_states = dict(settings.order_states)
         self._reader = ApiReader(client, settings)
 
     # ── invoices ─────────────────────────────────────────────────────────────
 
     async def drafts_of(self, order_id: str, period: str | None) -> list[dict[str, Any]]:
         """The drafts of an order for a period, `None` meaning any draft of the order. Costs the pages of
-        `/invoices` (the vendor has no cheaper filter this server can rely on)."""
+        `/invoices` narrowed to the order's drafts by BoondManager (`BDC<order>` and `states[]`), checked again here."""
+        draft = mapping.DRAFT_INVOICE_CODE
         rows = [
             r
-            for r in _rows(await self.client.walk("/invoices"))
-            if str(r.get("order_id")) == order_id and str(r.get("state")) == "0"
+            for r in _rows(await self.client.walk("/invoices", _narrowed([draft], order=order_id)))
+            if str(r.get("order_id")) == order_id and str(r.get("state")) == str(draft)
         ]
         if period is not None:
             rows = [r for r in rows if str(r.get("start_date"))[:7] == period]
@@ -584,9 +641,11 @@ class ApiWriter:
     async def create_invoice_draft(self, new: NewInvoice, *, action_key: str) -> dict[str, Any]:
         body = await self.client.get(f"/orders/{new.order_id}", missing_is="order")
         state = normalise_item(body["data"]).get("state")
-        status = mapping.ORDER_STATUS.get(int(str(state))) if str(state).isdigit() else None
+        status = self.order_states.get(int(str(state))) if str(state).isdigit() else None
         if status is None:
-            raise NotSupported(f"order state code {state!r} is not one this server knows")
+            raise NotSupported(
+                f"order state code {state!r} is not one this server knows; the administrator maps it in `order_states`"
+            )
         if status in ("closed", "cancelled"):
             raise Conflict(f"order_closed: order {new.order_id} is {status}")
         first, last = _month_bounds(new.period) if new.period else (_today().isoformat(),) * 2
@@ -643,9 +702,10 @@ class ApiWriter:
     async def discard_invoice_draft(self, invoice_id: str, reason: str | None) -> dict[str, Any]:
         body = await self.client.get(f"/invoices/{invoice_id}", missing_is="invoice")
         code = normalise_item(body["data"]).get("state")
-        if str(code) != "0":
-            known = mapping.INVOICE_STATE.get(int(str(code))) if str(code).isdigit() else None
-            raise Conflict(f"not_a_draft: invoice {invoice_id} is {known or code}")
+        if str(code) != str(mapping.DRAFT_INVOICE_CODE):
+            known = self.invoice_states.get(int(str(code))) if str(code).isdigit() else None
+            what = f"in state code {code} ({known})" if known == "draft" else (known or f"in state code {code}")
+            raise Conflict(f"not_a_draft: invoice {invoice_id} is {what}")
         await self.client.request("DELETE", f"/invoices/{invoice_id}")
         return {"invoice_id": invoice_id, "state": "cancelled", "previous_state": "draft", "discarded": True}
 

@@ -479,7 +479,7 @@ async def test_a_draft_above_the_ordered_turnover_is_the_vendors_4324(world: Wor
 
 
 async def test_a_closed_order_is_a_conflict_and_nothing_is_posted(world: World) -> None:
-    world.mock.state.dataset["orders"][0]["attributes"]["state"] = 2
+    world.mock.state.dataset["orders"][0]["attributes"]["state"] = 0  # archived: the measured code of a closed order
     with pytest.raises(Conflict, match="order_closed"):
         await world.writer.create_invoice_draft(_new(), action_key="ak-3")
     assert world.journal() == []
@@ -805,3 +805,128 @@ async def test_a_collection_the_member_may_not_read_costs_one_call(stub: Any) ->
     with pytest.raises(BackendError, match=r"403.*GET /projects"):
         await reader.list_projects(client_id=None, status=None, person_id=None, name=None, limit=1, offset=0)
     assert counter.used == 2
+
+
+# ─────────────────── narrowed by BoondManager: references in `keywords` and `states[]` ───────────────────
+
+
+def _sent(route: Any) -> list[tuple[str, str]]:
+    return list(route.calls[0].request.url.params.multi_items())
+
+
+async def test_invoices_of_a_client_are_narrowed_by_boondmanager_and_checked_again(stub: Any) -> None:
+    """`keywords=CSOC<client>` and `states[]` do the work (measured 2026-12-18); a row BoondManager lets through
+    anyway (a filter it dropped) is filtered here; the few related rows are read by id, no collection is walked."""
+    router, reader, _, counter = stub
+    invoices = router.get("/invoices").respond(
+        200,
+        json=_collection(
+            _row("invoice", "60", {"order": "7"}, state=3, startDate="2026-10-01"),
+            _row("invoice", "61", {"order": "8"}, state=3, startDate="2026-10-01"),  # another client's
+            _row("invoice", "62", {"order": "7"}, state=2, startDate="2026-11-01"),  # unpaid: not `paid`
+        ),
+    )
+    router.get("/orders/7").respond(200, json={"data": _row("order", "7", {"project": "4"}, state=1)})
+    router.get("/orders/8").respond(200, json={"data": _row("order", "8", {"project": "9"}, state=1)})
+    router.get("/projects/4").respond(200, json={"data": _row("project", "4", {"company": "5"}, title="P")})
+    router.get("/projects/9").respond(200, json={"data": _row("project", "9", {"company": "6"}, title="Q")})
+    router.get("/companies/5").respond(200, json={"data": _row("company", "5", name="Client A")})
+    router.get("/companies/6").respond(200, json={"data": _row("company", "6", name="Client B")})
+    walked = router.get(url__regex=r".*/(orders|projects|companies)$").respond(500)
+    page = await reader.list_invoices(
+        client_id="5", order_id=None, project_id=None, period=None, state="paid", number=None, limit=10, offset=0
+    )
+    assert [i["id"] for i in page.items] == ["60"] and page.items[0]["client_name"] == "Client A"
+    sent = _sent(invoices)
+    assert ("keywords", "CSOC5") in sent and ("states[]", "3") in sent
+    assert not walked.called and counter.used == 7
+
+
+async def test_references_are_anded_and_a_period_keeps_its_window(stub: Any) -> None:
+    router, reader, _, _ = stub
+    invoices = router.get("/invoices").respond(200, json=_collection())
+    await reader.list_invoices(
+        client_id="5", order_id="7", project_id="4", period="2026-11", state=None, number=None, limit=10, offset=0
+    )
+    sent = dict(_sent(invoices))
+    assert sorted(sent["keywords"].split()) == ["BDC7", "CSOC5", "PRJ4"]
+    assert (sent["period"], sent["startDate"], sent["endDate"]) == ("period", "2026-11-01", "2026-11-30")
+    assert "states[]" not in sent
+
+
+async def test_orders_of_a_project_and_a_status_no_code_means(stub: Any) -> None:
+    router, reader, _, counter = stub
+    orders = router.get("/orders").respond(
+        200, json=_collection(_row("order", "7", {"project": "4"}, state=1, turnoverOrderedExcludingTax=10))
+    )
+    router.get("/projects/4").respond(200, json={"data": _row("project", "4", {"company": "5"}, title="P")})
+    router.get("/companies/5").respond(200, json={"data": _row("company", "5", name="Client A")})
+    page = await reader.list_orders(
+        project_id="4", client_id=None, status="active", with_remaining_only=False, customer_po_reference=None,
+        limit=10, offset=0,
+    )  # fmt: skip
+    assert [o["id"] for o in page.items] == ["7"] and page.items[0]["status"] == "active"
+    assert ("keywords", "PRJ4") in _sent(orders) and ("states[]", "1") in _sent(orders)
+    used = counter.used
+    # No order state of this tenant means `draft`: nothing is asked.
+    none = await reader.list_orders(
+        project_id=None, client_id=None, status="draft", with_remaining_only=False, customer_po_reference=None,
+        limit=10, offset=0,
+    )  # fmt: skip
+    assert none.total == 0 and counter.used == used
+
+
+async def test_the_drafts_of_an_order_are_one_narrowed_read(stub: Any) -> None:
+    router, _, writer, counter = stub
+    invoices = router.get("/invoices").respond(
+        200, json=_collection(_row("invoice", "61", {"order": "7"}, state=1, startDate="2026-11-01"))
+    )
+    assert await writer.drafts_of("7", None) == []  # an issued row BoondManager let through is not a draft
+    sent = _sent(invoices)
+    assert ("keywords", "BDC7") in sent and ("states[]", "0") in sent and counter.used == 1
+
+
+@pytest.mark.parametrize(
+    ("code", "state"),
+    [(0, "draft"), (1, "issued"), (2, "issued"), (3, "paid"), (4, "issued"), (6, "cancelled"), (10, "draft")],
+)
+async def test_the_measured_invoice_state_codes(stub: Any, code: int, state: str) -> None:
+    router, reader, _, _ = stub
+    router.get("/invoices/60").respond(
+        200, json={"data": _row("invoice", "60", {"order": "7"}, state=code, startDate="2026-11-01")}
+    )
+    router.get("/orders/7").respond(200, json={"data": _row("order", "7", {"project": "4"}, state=0)})
+    router.get("/projects/4").respond(200, json={"data": _row("project", "4", {"company": "5"}, title="P")})
+    router.get("/companies/5").respond(200, json={"data": _row("company", "5", name="Client A")})
+    assert (await reader.get_invoice("60"))["state"] == state
+    assert (await reader.get_order("7"))["status"] == "closed"  # 0 is an archived order
+
+
+async def test_a_pro_forma_is_listed_as_a_draft_and_never_discarded(stub: Any) -> None:
+    router, _, writer, _ = stub
+    router.get("/invoices/60").respond(200, json={"data": _row("invoice", "60", {"order": "7"}, state=10)})
+    deleted = router.delete("/invoices/60").respond(204)
+    with pytest.raises(Conflict, match=r"not_a_draft.*state code 10"):
+        await writer.discard_invoice_draft("60", None)
+    assert not deleted.called
+
+
+async def test_an_unknown_state_code_names_the_setting_that_maps_it(stub: Any) -> None:
+    router, reader, _, _ = stub
+    router.get("/invoices/60").respond(200, json={"data": _row("invoice", "60", {"order": "7"}, state=5)})
+    router.get("/orders/7").respond(200, json={"data": _row("order", "7", {}, state=1)})
+    with pytest.raises(NotSupported, match="invoice_states"):
+        await reader.get_invoice("60")
+
+
+async def test_a_tenant_maps_its_own_state_codes() -> None:
+    counter = CallCounter(1000)
+    with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        reader, _, client = build_api_backends(
+            _settings(invoice_states={0: "draft", 5: "paid"}, order_states={2: "active"}), counter
+        )
+        router.get("/invoices/60").respond(200, json={"data": _row("invoice", "60", {"order": "7"}, state=5)})
+        router.get("/orders/7").respond(200, json={"data": _row("order", "7", {}, state=2)})
+        invoice = await reader.get_invoice("60")
+        await client.aclose()
+    assert invoice["state"] == "paid"

@@ -94,3 +94,20 @@ def test_healthz_is_open_and_the_mcp_path_needs_the_token_and_the_count_is_shown
         assert health["calls"]["used"] == 0 and health["calls"]["limit"] == 1000
         assert client.post("/mcp", json={}).status_code == 401
         assert client.post("/mcp", json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_the_state_maps_default_to_the_measured_codes_and_a_setting_replaces_them() -> None:
+    env = {"BOOND_FAKE": "1", "TRANIBOR_SERVER_TOKEN": "t"}
+    measured = Settings.from_env(env)
+    assert measured.invoice_states[2] == "issued" and measured.invoice_states[3] == "paid"
+    assert measured.order_states == {0: "closed", 1: "active"}
+    own = Settings.from_env(
+        {**env, "BOOND_INVOICE_STATES": '{"0": "draft", "5": "paid"}', "BOOND_ORDER_STATES": '{"2": "active"}'}
+    )
+    assert own.invoice_states == {0: "draft", 5: "paid"} and own.order_states == {2: "active"}
+
+
+@pytest.mark.parametrize("bad", ['{"0": "unpaid"}', '{"x": "paid"}', "{}", "[0]", "not json"])
+def test_a_state_map_the_profile_cannot_say_is_refused_at_start(bad: str) -> None:
+    with pytest.raises(ValueError, match="BOOND_INVOICE_STATES"):
+        Settings.from_env({"BOOND_FAKE": "1", "TRANIBOR_SERVER_TOKEN": "t", "BOOND_INVOICE_STATES": bad})

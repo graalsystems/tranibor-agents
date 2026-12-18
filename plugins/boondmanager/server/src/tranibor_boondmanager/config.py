@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
 
 from .engines.fake import scene_name
 from .hr import PAY_KINDS, normalise_name
+from .mapping import INVOICE_STATE, ORDER_STATUS
 
 #: The platform's token variable, the current core's name first, then an older core's.
 TOKEN_ENVS = ("TRANIBOR_SERVER_TOKEN", "CHOREGOS_SERVER_TOKEN")
@@ -66,6 +67,33 @@ def _pay_kinds(raw: str) -> dict[str, str]:
     return {normalise_name(k): v for k, v in loaded.items()}
 
 
+#: The profile's values a state code may map to (time-billing's closed lists).
+INVOICE_STATE_VALUES = ("draft", "issued", "paid", "cancelled")
+ORDER_STATUS_VALUES = ("draft", "active", "closed", "cancelled")
+
+
+def _state_map(raw: str, name: str, values: tuple[str, ...], default: Mapping[int, str]) -> dict[int, str]:
+    """`BOOND_INVOICE_STATES` / `BOOND_ORDER_STATES`: a JSON object, a state code to the profile's value. Set, it
+    REPLACES the measured default whole, so a code can also be taken out."""
+    if not raw.strip():
+        return dict(default)
+    example = '{"0": "draft", "1": "issued", "3": "paid"}'
+    try:
+        loaded = json.loads(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a JSON object such as {example}") from None
+    if not isinstance(loaded, dict) or not loaded:
+        raise ValueError(f"{name} must be a non-empty JSON object such as {example}")
+    out: dict[int, str] = {}
+    for code, value in loaded.items():
+        if not str(code).strip().isdigit():
+            raise ValueError(f"{name}: {code!r} is not a state code (a whole number)")
+        if value not in values:
+            raise ValueError(f"{name}: {value!r} is not one of {', '.join(values)}")
+        out[int(code)] = value
+    return out
+
+
 def _integer(source: Mapping[str, str], name: str, default: int) -> int:
     raw = source.get(name) or ""
     try:
@@ -103,6 +131,9 @@ class Settings(BaseModel):
     #: The administrator's own map of an advantage type's name (casefolded) to a kind of pay variable; what it
     #: does not list is classified by `hr.classify`.
     pay_kinds: dict[str, str] = {}
+    #: A state code of BoondManager to the profile's value: the tenant's own dictionary, measured defaults.
+    invoice_states: dict[int, str] = dict(INVOICE_STATE)
+    order_states: dict[int, str] = dict(ORDER_STATUS)
 
     @model_validator(mode="after")
     def _a_configuration_this_version_serves(self) -> Settings:
@@ -155,6 +186,12 @@ class Settings(BaseModel):
             "instance": source.get("BOOND_INSTANCE") or "boondmanager",
             "entity": source.get("BOOND_ENTITY") or None,
             "pay_kinds": _pay_kinds(source.get("BOOND_PAY_KINDS") or ""),
+            "invoice_states": _state_map(
+                source.get("BOOND_INVOICE_STATES") or "", "BOOND_INVOICE_STATES", INVOICE_STATE_VALUES, INVOICE_STATE
+            ),
+            "order_states": _state_map(
+                source.get("BOOND_ORDER_STATES") or "", "BOOND_ORDER_STATES", ORDER_STATUS_VALUES, ORDER_STATUS
+            ),
         }
         if source.get("BOOND_FAKE", "") in ("1", "true", "yes"):
             return cls(fake=True, scene=scene_name(source.get("BOOND_FAKE_SCENE") or "default"), **common)

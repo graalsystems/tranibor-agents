@@ -211,6 +211,10 @@ A plugin that carries an agent and its skills needs no server and no code: start
 
 4. Open a pull request, each commit signed off (`git commit -s`).
 
+Questions, bug reports and requests for a new agent go in the
+[issues](https://github.com/graalsystems/tranibor-agents/issues/new/choose); a vulnerability never does
+([SECURITY.md](SECURITY.md)). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## 📄 Licence
 
 Apache License 2.0. Every commit certifies the [Developer Certificate of Origin](DCO).

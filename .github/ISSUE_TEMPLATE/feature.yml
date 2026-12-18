@@ -1,0 +1,21 @@
+name: Agent or plugin request
+description: An agent, a skill or a connector the catalogue does not have yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: The need
+      description: The work you want an agent to carry, for whom, and what stops you today.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Systems involved
+      description: The tools the agent would read or write (a ticketing system, an HR suite, a cloud...).
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: A sketch of the agent, its skills and where a human approves, if you have one.

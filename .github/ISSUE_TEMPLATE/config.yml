@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/graalsystems/tranibor-agents/security/advisories/new
+    about: Privately, never in a public issue (SECURITY.md).
+  - name: A problem with the platform itself
+    url: https://github.com/graalsystems/tranibor/issues/new/choose
+    about: Installation, the console, runs and gates belong to the core's issues.
+  - name: Documentation
+    url: https://graal.systems/en/docs/agentic-platform
+    about: Installation, concepts, connectors and the reference.

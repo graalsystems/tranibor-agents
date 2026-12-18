@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # The Pennylane MCP server, as the platform runs and governs it (ADR 0094, ADR 0096). Source: ../server.
 # It reads Pennylane's API v2 with ONE company API token and implements `accounting/accounting@1` (core ADR 0224): the
-# nine reads of the profile, no write, no payment, no bank detail. A tool not listed in `operations` is refused by the
-# platform.
+# nine reads of the profile, and since 0.2.0 two reads of its own, the card payments of Pennylane's business account and
+# their receipt; no write, no payment, no bank detail. A tool not listed in `operations` is refused by the platform.
 name: pennylane
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/pennylane-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -47,7 +47,8 @@ fake:
   env: {PENNYLANE_FAKE: "1"}
   scenes: [default]
 
-# The nine reads of the profile and nothing else. `access: read` is allowed by default. Each `input_schema` and
+# The nine reads of the profile, then the two of this provider (at the end, with their own closed shapes: no profile
+# carries card payments yet). `access: read` is allowed by default. Each `input_schema` and
 # `output_schema` is the profile's own (`plugins/accounting/profiles/accounting.yaml`), which the core's validator
 # compares with it: the shapes are closed, so a bank detail cannot be added to a result. There is no write, hence no
 # `human_approval`, no compensation and no `action_key`.
@@ -1009,3 +1010,160 @@ operations:
             - active
             - archived
         description: A supplier. It has no field for a bank detail, so none can be returned.
+- name: list_card_expenses
+  access: read
+  description: Payments made with the cards of Pennylane's business account ("Compte Pro"), by date then id, with the
+    VAT of the supplier invoice Pennylane matched to each. A card of another bank, or a payment still pending at the
+    card, is not one. Never a card's full number, never an account number.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      cards:
+        type: array
+        items:
+          type: string
+          maxLength: 40
+        minItems: 1
+        maxItems: 20
+        description: The cards whose payments to keep, each matched by its last four digits (`**** 4242` or `4242`).
+      employee_id:
+        type: string
+        description: Pennylane's id of the cardholder.
+      from:
+        $ref: '#/$defs/date'
+      to:
+        $ref: '#/$defs/date'
+      account_id:
+        type: string
+        pattern: ^[0-9]+$
+        description: Pennylane's id of one of the company's bank accounts (an id, never an account number).
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: 'Opaque: the previous page''s `next_cursor`, handed back as it came; absent for the first page.'
+    $defs:
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [expenses, total, next_cursor]
+    properties:
+      expenses:
+        type: array
+        items:
+          $ref: '#/$defs/card_expense'
+      total:
+        type: integer
+        minimum: 0
+      next_cursor:
+        type: [string, 'null']
+    $defs:
+      amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal number written as text with a point, never a float.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      card_expense:
+        type: object
+        additionalProperties: false
+        required: [id, date, amount, currency, direction, label, card, matched_supplier_invoices]
+        properties:
+          id:
+            type: string
+            description: Pennylane's id of the bank movement; a sync's `source_id`.
+          date:
+            $ref: '#/$defs/date'
+          amount:
+            $ref: '#/$defs/amount'
+            description: Positive; `direction` says whether it was paid or refunded.
+          currency:
+            type: string
+          direction:
+            type: string
+            enum: [debit, credit]
+          label:
+            type: string
+          card:
+            type: string
+            description: The card as Pennylane masks it, its last four digits only.
+          employee:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+          vat_amount:
+            $ref: '#/$defs/amount'
+            description: The VAT of the matched supplier invoice, present only when that invoice's total is the payment.
+          matched_supplier_invoices:
+            type: integer
+            minimum: 0
+            description: How many supplier invoices Pennylane matched to the payment; `invoice` only when it is one.
+          invoice:
+            type: object
+            additionalProperties: false
+            required: [id, total_incl_tax, has_document]
+            properties:
+              id:
+                type: string
+              number:
+                type: string
+              total_incl_tax:
+                $ref: '#/$defs/amount'
+              vat_amount:
+                $ref: '#/$defs/amount'
+              has_document:
+                type: boolean
+- name: get_card_expense_receipt
+  access: read
+  description: The receipt of one card payment, the file of each supplier invoice Pennylane matched to it, as a link
+    Pennylane signs for about 30 minutes. Fetch it at once, never store the link.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required: [expense_id]
+    properties:
+      expense_id:
+        type: string
+        description: The `id` of a card expense.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [expense_id, documents, url_valid_minutes]
+    properties:
+      expense_id:
+        type: string
+      documents:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [invoice_id]
+          properties:
+            invoice_id:
+              type: string
+            number:
+              type: string
+            filename:
+              type: string
+            url:
+              type: string
+              format: uri
+              description: Signed by Pennylane, valid about 30 minutes; absent when the invoice has no file.
+      url_valid_minutes:
+        type: integer
+        minimum: 1

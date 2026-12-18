@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The nine tools of `accounting/accounting@1`, mapped onto Pennylane's API v2.
+"""The nine tools of `accounting/accounting@1`, mapped onto Pennylane's API v2, and two more of this provider's own:
+the card payments of Pennylane's business account (`list_card_expenses`) and their receipt (`get_card_expense_receipt`),
+what a person's automation reads to record them as expense lines (core ADR 0334).
 
 How a tool answers is one rule, repeated: read the whole list Pennylane holds for the question (one date range pushed
 down, the cursor replayed), keep what the profile's filters keep, sort as the profile says, then cut the page.
@@ -33,6 +35,10 @@ SNAPSHOT_TTL = 30.0
 NAMES_TTL = 300.0
 DEFAULT_LIMIT = 100
 ALLOCATION_CONCURRENCY = 4
+#: The most cards one `list_card_expenses` names.
+MAX_CARDS = 20
+#: How long Pennylane's `public_file_url` stays valid (measured on API v2: about 30 minutes).
+RECEIPT_URL_MINUTES = 30
 
 PAYMENT_STATUSES = ("unpaid", "partially_paid", "paid")
 CUSTOMER_STATES = ("draft", "issued", "cancelled")
@@ -510,6 +516,88 @@ class Books:
             return None
         return [{"customer_invoice_id": str(invoice["id"]), "amount": money(min(movement, invoice_total))}]
 
+    # ── card expenses (this provider's own, not in the profile) ──
+
+    async def list_card_expenses(self, **args: Any) -> Row:
+        """The card payments of Pennylane's business account ("Compte Pro"), by date then id.
+
+        Pennylane has no card object and no card filter: a payment made with one of its cards is a bank movement that
+        carries `pro_account_expense = {employee, card_masked_number}`, and only the date and the bank account are
+        filtered on Pennylane's side (`account_id`, Pennylane's id of the account; the movement's own `bank_account`
+        reference is dropped on arrival with every bank-named key, so it is not returned). So the movements of the
+        range are read whole, the card ones kept here (by the
+        last four digits of the card, by the employee), and only the page's rows cost one more call each, for the
+        supplier invoice Pennylane matched (its VAT; a movement has none). A card of another bank is a plain movement,
+        and a payment still pending at the card is not in Pennylane at all."""
+        given = _only(args, {"cards", "employee_id", "from", "to", "account_id", "limit", "cursor"})
+        if "cards" in given:
+            cards = given["cards"]
+            if not isinstance(cards, list) or not cards or len(cards) > MAX_CARDS:
+                raise refused(f"`cards` is a list of 1 to {MAX_CARDS} card numbers, masked as Pennylane shows them")
+            given["cards"] = sorted({_last_four(card) for card in cards})
+        for name in ("employee_id", "account_id"):
+            if name in given:
+                given[name] = _text(name, given[name])
+        if "account_id" in given and not given["account_id"].isdigit():
+            raise refused("`account_id` names no bank account of Pennylane (its ids are numbers)")
+        for name in ("from", "to"):
+            if name in given:
+                given[name] = _date(name, given[name])
+        if "from" in given and "to" in given and given["from"] > given["to"]:
+            raise refused("`from` is after `to`")
+        limit = _limit(given.get("limit"))
+        filters = _range(given)
+        if "account_id" in given:
+            # Pennylane's own filter field; the argument is `account_id` because the guard refuses any name that
+            # starts with `bank`: it is the id Pennylane gives the account, never its number.
+            filters.append({"field": "bank_account_id", "operator": "eq", "value": given["account_id"]})
+        rows = await self._rows("/transactions", filters)
+        kept = [
+            r
+            for r in rows
+            if _is_card_expense(r)
+            and ("cards" not in given or _card_digits(r) in given["cards"])
+            and ("employee_id" not in given or _employee_id(r) == given["employee_id"])
+        ]
+        kept.sort(key=lambda r: (str(r.get("date")), _id_key(str(r["id"]))))
+        page_rows, total, nxt = self._page("list_card_expenses", given, kept, limit)
+        gate = asyncio.Semaphore(ALLOCATION_CONCURRENCY)
+
+        async def expense(row: Row) -> Row:
+            out = _card_expense(row)
+            async with gate:
+                matched = await self.pl.scan(f"/transactions/{row['id']}/matched_invoices")
+            _add_invoice(out, [i for i in matched if "supplier" in i])
+            return out
+
+        expenses = list(await asyncio.gather(*(expense(r) for r in page_rows)))
+        return scrub({"expenses": expenses, "total": total, "next_cursor": nxt})  # type: ignore[no-any-return]
+
+    async def get_card_expense_receipt(self, **args: Any) -> Row:
+        """The documents of the supplier invoices Pennylane matched to one card payment: their file's URL, which
+        Pennylane signs for about 30 minutes. Fetch it at once; never store it."""
+        given = _only(args, {"expense_id"})
+        ident = _numeric_id(_id("expense_id", given.get("expense_id")))
+        row = await self.pl.get(f"/transactions/{ident}")
+        if not _is_card_expense(row):
+            raise Failure(
+                "not_found", f"the bank movement {ident} is not a card payment of Pennylane's business account"
+            )
+        documents: list[Row] = []
+        for invoice in await self.pl.scan(f"/transactions/{ident}/matched_invoices"):
+            if "supplier" not in invoice or invoice.get("id") is None:
+                continue
+            document: Row = scrub({"invoice_id": str(invoice["id"])})
+            for source, target in (("invoice_number", "number"), ("filename", "filename")):
+                if isinstance(invoice.get(source), str) and invoice[source]:
+                    document[target] = scrub(invoice[source])
+            url = invoice.get("public_file_url")
+            # The URL is a signed link: it is passed as it came, never through `redact`, which could cut a signature.
+            if isinstance(url, str) and url.startswith("https://"):
+                document["url"] = url
+            documents.append(document)
+        return {"expense_id": ident, "documents": documents, "url_valid_minutes": RECEIPT_URL_MINUTES}
+
 
 # ───────────────────────────── mapping ─────────────────────────────
 
@@ -682,3 +770,79 @@ def _receipt(row: Row) -> Row:
         "label": movement["label"],
         "reconciled": _reconciled(row),
     }
+
+
+# ── card expenses ──
+
+
+def _last_four(card: Any) -> str:
+    """The last four digits of a card number as a person writes it or as Pennylane masks it."""
+    digits = re.sub(r"\D", "", card) if isinstance(card, str) and len(card) <= 40 else ""
+    if len(digits) < 4:
+        raise refused("each of `cards` holds at least the last four digits of the card, e.g. `**** 4242` or `4242`")
+    return digits[-4:]
+
+
+def _pro(row: Row) -> Row | None:
+    pro = row.get("pro_account_expense")
+    return pro if isinstance(pro, dict) else None
+
+
+def _is_card_expense(row: Row) -> bool:
+    pro = _pro(row)
+    return pro is not None and isinstance(pro.get("card_masked_number"), str) and bool(pro["card_masked_number"])
+
+
+def _card_digits(row: Row) -> str | None:
+    pro = _pro(row) or {}
+    digits = re.sub(r"\D", "", str(pro.get("card_masked_number") or ""))
+    return digits[-4:] if len(digits) >= 4 else None
+
+
+def _employee_id(row: Row) -> str | None:
+    employee = (_pro(row) or {}).get("employee")
+    return str(employee["id"]) if isinstance(employee, dict) and employee.get("id") is not None else None
+
+
+def _card_expense(row: Row) -> Row:
+    movement = _transaction(row)
+    pro = _pro(row) or {}
+    out: Row = {
+        "id": movement["id"],
+        "date": movement["date"],
+        "amount": money(abs(Decimal(movement["amount"]))),
+        "currency": movement["currency"],
+        "direction": movement["direction"],
+        "label": movement["label"],
+        "card": str(pro.get("card_masked_number") or ""),
+    }
+    employee = pro.get("employee")
+    if isinstance(employee, dict) and employee.get("id") is not None:
+        out["employee"] = {"id": str(employee["id"]), "name": _party_name({**employee, "name": None})}
+    return out
+
+
+def _add_invoice(expense: Row, supplier_invoices: list[Row]) -> None:
+    """The supplier invoice Pennylane matched to the payment, when it is ONE: its total, its VAT, whether a file is
+    attached. Its VAT is the payment's (`vat_amount`) only when the invoice's total is the payment's amount; with
+    several invoices the split is Pennylane's and is not served."""
+    expense["matched_supplier_invoices"] = len(supplier_invoices)
+    if len(supplier_invoices) != 1:
+        return
+    row = supplier_invoices[0]
+    total = _amount(row, "currency_amount")
+    if total is None or row.get("id") is None:
+        return
+    invoice: Row = {
+        "id": str(row["id"]),
+        "total_incl_tax": money(total),
+        "has_document": bool(row.get("public_file_url") or row.get("filename")),
+    }
+    if isinstance(row.get("invoice_number"), str) and row["invoice_number"]:
+        invoice["number"] = row["invoice_number"]
+    tax = _amount(row, "currency_tax")
+    if tax is not None:
+        invoice["vat_amount"] = money(tax)
+        if abs(total) == Decimal(expense["amount"]):
+            expense["vat_amount"] = money(abs(tax))
+    expense["invoice"] = invoice

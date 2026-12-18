@@ -4,7 +4,7 @@ title: Connect Pennylane (the accounting provider)
 applies_to: {connector: mcp/pennylane}
 audience: org_admin
 version: 1
-reviewed: 2026-12-06
+reviewed: 2026-12-18
 vendor_docs:
   - {title: "Pennylane API v2: getting started", url: "https://pennylane.readme.io/docs/getting-started"}
   - {title: "Pennylane API v2: scopes", url: "https://pennylane.readme.io/docs/v2-scopes"}
@@ -20,7 +20,9 @@ fields:
 ## Before you start
 
 This is the **Pennylane provider** of the `accounting` plugin: its server implements the profile
-`accounting/accounting@1`, which gives an agent the books of a company, **read only**.
+`accounting/accounting@1`, which gives an agent the books of a company, **read only**. Since 0.2.0 it also lists the
+payments made with the company's Pennylane cards (`list_card_expenses`, `get_card_expense_receipt`), for a person's
+automation that records them as expense lines; same token, same scopes.
 
 - Install both plugins in your organisation (Catalogue, **Plugins**): `accounting` first, then `pennylane`. A plugin that
   brings a server needs a second person's approval. The server runs in the platform; there is nothing to host.
@@ -86,6 +88,8 @@ is a position in that answer, bound to the question: another question's cursor i
 | `list_supplier_invoices`, `get_supplier_invoice` | `/supplier_invoices`, `/{id}/invoice_lines`, `/suppliers` | `state` from `accounting_status`: `draft` is draft, `archived` is cancelled, `entry`, `validation_needed` and `complete` are validated; any other value is a `backend_error`, not a guess. `has_document` is true when a file is attached |
 | `list_suppliers`, `get_supplier` | `/suppliers` | archived when `archived_at` is set. `phone` is not served (Pennylane's supplier has none). Never an IBAN |
 | `list_unreconciled_transactions` | `/transactions` | unreconciled = `outstanding_balance` is neither empty nor zero. `counterparty_name` is the customer or supplier Pennylane matched, when it matched one. `journal` is **not served** (it would need the `journals:readonly` scope) |
+| `list_card_expenses` (not in the profile) | `/transactions`, `/transactions/{id}/matched_invoices` | a card payment is a movement that carries `pro_account_expense` (the cardholder and the masked card), which Pennylane fills only for the cards of its business account ("Compte Pro"): a card of another bank is not listed, and **a payment still pending at the card is not in Pennylane yet**. Pennylane filters on `date` and `bank_account_id` only: the card and the cardholder are filtered by the server, on the range read whole. A movement has no VAT: `vat_amount` is the matched supplier invoice's, served only when Pennylane matched ONE invoice and its total is the payment's amount; each expense of the page costs one more call |
+| `get_card_expense_receipt` (not in the profile) | `/transactions/{id}`, `/transactions/{id}/matched_invoices` | the `public_file_url` of each matched supplier invoice, a link Pennylane signs for **about 30 minutes**: fetch it at once, never store it |
 | `list_receipts` | `/transactions` (credits), `/customer_invoices/{id}/matched_transactions`, `/transactions/{id}/matched_invoices` | a receipt is a credit on the bank. `reconciled` is the opposite of unreconciled. **`allocations` are derived**: Pennylane lists the invoices a movement settles without the amount each took, so with one invoice the amount is the smaller of the movement and the invoice, and with several no allocation is listed (the receipt is `reconciled` and the split is not served) |
 
 Dates are `YYYY-MM-DD`; amounts are text with a decimal point, in the invoice's currency (`currency_amount*`). The
@@ -108,7 +112,9 @@ Proved by its tests and evals, on the fake company and on the Pennylane mock: th
 shapes; no bank detail, in or out; only `GET`; the pagination replays its filter; the typed errors. **Not proved:**
 anything against a live Pennylane account (field names the mock reproduces from Pennylane's OpenAPI but nobody has seen on
 a real company, the real error body, the real filter fields beyond `date`, foreign-currency amounts, how a real
-`outstanding_balance` reads), and the quota under real load.
+`outstanding_balance` reads), and the quota under real load. For the card payments: the `bank_account_id` filter and
+the `pro_account_expense` fields were seen on API v2, but the masked number's exact format and the 30-minute life of
+`public_file_url` were not checked on every kind of card, and a refund's sign is assumed to be the movement's.
 
 ## When it fails
 

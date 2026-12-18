@@ -17,7 +17,15 @@ too: answers are always current, and every request counts against the ceiling.
   too, never retried. The form refuses a limit of 2,000 or more. The count is in the process: a restart restarts
   the day (the pod has no volume), so the default is 1000, half the budget. `GET /healthz` reports the day's
   count and limit.
-- **A listing costs calls.** One page of up to 100 rows is one call; `list_expense_lines` adds one call per
+- **A listing is narrowed by BoondManager, then checked here.** Measured on a production tenant (2026-12-18): a list
+  endpoint has no `companyId`, `projectId` or `orderId` parameter (it is ignored and the whole table comes back); a
+  reference in `keywords` selects the linked rows, `CSOC<company>`, `PRJ<project>`, `BDC<order>`, and an invoice
+  belongs to its order's project and company too; references are ANDed; `states[]` keeps the rows in those codes, and a
+  code the tenant does not declare is ignored. `list_projects` (client), `list_orders` (client, project, status),
+  `list_invoices` (client, project, order, state, and the period's window) and the drafts of an order send them. Every
+  filter is applied again on what comes back: a filter BoondManager drops costs calls, never a wrong answer. The related
+  rows a listing needs are read by id when there are four or fewer of a kind, else the collection is walked.
+- **A listing costs calls.** One page of up to 500 rows is one call; `list_expense_lines` adds one call per
   distinct report on the page to know whether a receipt is attached; a decision on an expense line walks
   `/expenses` to count the report's lines.
 - **Authentication.** `X-Jwt-Client-Boondmanager`: an HS256 JWT over `{userToken, clientToken}` signed with the
@@ -116,12 +124,30 @@ extended. The server never issues, numbers, sends or pays an invoice.
 - **Invoices.** A credit note's amounts are negative. `cancelled` is never returned (BoondManager deletes a draft).
 - **Projects.** `list_projects` with `person_id` is `not_supported`.
 
+## State codes (measured, and a setting)
+
+The dictionaries `setting.state.invoice` and `setting.state.order` of a production tenant (2026-12-18) are the
+defaults; `invoice_states` and `order_states` replace them for a tenant numbered otherwise.
+
+| Code | Invoice (label on that tenant) | Profile | Order | Profile |
+|:--|:--|:--|:--|:--|
+| 0 | edited | `draft` | archived | `closed` |
+| 1 | transmitted to the client | `issued` | current | `active` |
+| 2 | unpaid | `issued` | | |
+| 3 | paid | `paid` | | |
+| 4 | followed up | `issued` | | |
+| 6 | cancelled with a credit note | `cancelled` | | |
+| 10 | pro forma | `draft` | | |
+
+A code missing from the map makes the record `not_supported`, naming the setting. A draft this server creates is in
+code 0, and only code 0 is discarded or counted as an order's draft: a pro forma is listed as `draft`, never deleted.
+
 ## Assumptions (to check on your tenant)
 
 Dictionaries are per tenant. These codes are taken from BoondManager's usual configuration and from the
-simulator, and are not proved against a real tenant: resource type 0 employee and 1 freelance; order states 0
-draft, 1 active, 2 closed, 3 cancelled; invoice states 0 draft, 1 issued, 2 paid; currency 0 is EUR (any other code
-is `not_supported`); people are inactive when their state is in `inactive_resource_states`. A project is `closed`
-once its end date is past. An invoice's `period` is its start month. Timesheet states map `savedAndNoValidation`
-to `draft`, `waitingForValidation` to `submitted`, `validated`, `rejected`. Nothing here was run against a real
-BoondManager: the proof is the contract tests against the simulator (`boondmanager-mock`).
+simulator, and are not proved against a real tenant: resource type 0 employee and 1 freelance; currency 0 is EUR (any
+other code is `not_supported`); people are inactive when their state is in `inactive_resource_states`. A project is
+`closed` once its end date is past. An invoice's `period` is its start month. Timesheet states map
+`savedAndNoValidation` to `draft`, `waitingForValidation` to `submitted`, `validated`, `rejected`. Only the invoice and
+order state codes and the narrowing filters above were measured on a real tenant (read only, 2026-12-18); the rest is
+proved by the contract tests against the simulator (`boondmanager-mock` 0.13.0, which replays those measures).

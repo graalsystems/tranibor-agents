@@ -27,6 +27,19 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.5.0** - measured on a production BoondManager (2026-12-18), two corrections.
+  **Fewer calls.** `list_projects`, `list_orders`, `list_invoices` and the drafts of an order are narrowed by
+  BoondManager: a client, project or order is a reference in `keywords` (`CSOC<id>`, `PRJ<id>`, `BDC<id>`, ANDed), a
+  state is `states[]`. An `*Id` parameter would be ignored and answer the whole table. The related orders, projects,
+  companies and people are read by id when they are four or fewer, by a walk otherwise. Every filter is still applied
+  here on what comes back, so a filter BoondManager drops costs calls, never a wrong answer. Measured on that tenant:
+  the invoices of one client cost a few calls instead of about sixteen, and finding an order's drafts one call
+  instead of eight pages.
+  **The state codes were wrong.** Invoices: 0 edited, 1 transmitted, **2 unpaid** (was read as `paid`), **3 paid**
+  (was unknown, so any listing holding a paid invoice failed `not_supported`), 4 followed up, 6 cancelled with a credit
+  note, 10 pro forma. Orders: **0 archived** (was read as `draft`), 1 current. These are the new defaults, and two
+  settings, `invoice_states` and `order_states`, map a tenant's own codes. Only code 0, the state this server creates,
+  is discarded or counted as an order's draft: a pro forma is listed as `draft` and never discarded.
 - **0.4.1** - a member whose rights hide a manager or a client can read the project: the hidden record was an error that
   took the whole listing with it. The name is absent, the id stays. A listing no longer spends one call per hidden person,
   and a collection the member may not read costs one call. A hidden order or project is still an error: read as "none",

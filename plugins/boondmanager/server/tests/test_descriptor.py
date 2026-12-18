@@ -137,6 +137,7 @@ def test_the_rest_of_the_descriptor() -> None:
     assert {p["x-env"] for p in properties.values()} == {
         "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY", "BOOND_VALIDATOR_RESOURCE_ID",
         "BOOND_DAILY_CALL_LIMIT", "BOOND_INACTIVE_RESOURCE_STATES", "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
+        "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES",
     }  # fmt: skip
 
 

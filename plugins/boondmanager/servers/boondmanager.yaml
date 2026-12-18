@@ -81,6 +81,22 @@ config_schema:
         (prime or bonus is a bonus, indemnity, meal or transport an allowance, frais a flat fee, avance or acompte a
         bonus advance) and else is `other`.
       x-env: BOOND_PAY_KINDS
+    invoice_states:
+      type: string
+      description: >-
+        Optional, a JSON object: each invoice state code of your BoondManager (Settings, dictionary of invoice states)
+        and what it means, one of draft, issued, paid, cancelled. Empty, the codes measured on a production tenant
+        apply: 0 edited and 10 pro forma are draft, 1 transmitted, 2 unpaid and 4 followed up are issued, 3 is paid,
+        6 cancelled with a credit note is cancelled. Set, it replaces that list whole; an invoice in a code it does not
+        list answers `not_supported`.
+      x-env: BOOND_INVOICE_STATES
+    order_states:
+      type: string
+      description: >-
+        Optional, a JSON object: each order state code of your BoondManager and what it means, one of draft, active,
+        closed, cancelled. Empty, the codes measured on a production tenant apply: 0 archived is closed, 1 current is
+        active. Set, it replaces that list whole.
+      x-env: BOOND_ORDER_STATES
 secret_fields: [client_token, client_key]
 # Each member's own API user token (core ADR 0278): the platform sends it on a call made for that person, in
 # `X-Tranibor-Member-Secret-User-Token`, and the server signs the call to BoondManager with it, so BoondManager

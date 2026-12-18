@@ -9,6 +9,7 @@ issue), a pull request template, and a README that links them.
 from __future__ import annotations
 
 import pathlib
+import re
 
 import yaml
 
@@ -58,3 +59,12 @@ def test_the_readme_links_them() -> None:
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     for target in ("CODE_OF_CONDUCT.md", "SECURITY.md", "CONTRIBUTING.md", "/issues/new/choose"):
         assert target in text, target
+
+
+def test_the_readme_badge_counts_the_plugins_there_are() -> None:
+    plugins = sorted(path.parent.name for path in (ROOT / "plugins").glob("*/plugin.yaml"))
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    badge = re.search(r"badge/plugins-(\d+)-", text)
+    assert badge, "the README has no plugin-count badge"
+    assert int(badge.group(1)) == len(plugins), f"the badge says {badge.group(1)}, there are {len(plugins)}"
+    assert f'alt="{len(plugins)} plugins"' in text

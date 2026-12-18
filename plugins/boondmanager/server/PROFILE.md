@@ -106,7 +106,7 @@ Measured on a production tenant on 2026-12-18, read only, with the API access of
 | What | Measured | What the server does |
 |:--|:--|:--|
 | Narrowing | `keywords=CSOC<company>`, `CCON<contact>`, `AO<opportunity>` narrow contacts, opportunities and actions; `states[]` narrows companies and contacts; opportunities take **`opportunityStates[]`** (`states[]` is ignored there); actions take `actionTypes[]`; `period=created` (opportunities) and `period=started` (actions) with `startDate`/`endDate`. Repeated codes of one filter add up (`[]=1&[]=2` is the sum). | Every listing is narrowed by BoondManager; a page is one call. |
-| Order | `sort=name` orders companies; actions `sort=startDate&order=desc`; opportunities come most recently created first by default; no sort tried on contacts held. | Contacts come in BoondManager's own order (the profile says so). |
+| Order | `sort=name` orders companies; actions `sort=startDate&order=desc`; opportunities come most recently created first by default; no sort tried on contacts held. | Contacts come in BoondManager's own order, which the profile allows. |
 | Related names | A search answers the company, the contact and the account manager in `included`. | No extra call to name them. |
 | Details | `/companies/{id}`, `/contacts/{id}` and `/opportunities/{id}` have no `state`; an opportunity's detail has its `description` but no amounts. | A record is read from its search row; the detail tells "does not exist" (`not_found`) from "hidden", and gives an opportunity's description. |
 | Actions | One table for the actions of contacts, opportunities, candidates and resources (`dependsOn`); action kinds are declared per entity in the dictionary (`setting.action.<entity>`), with distinct codes. | Only actions on a contact or an opportunity are read: `actionTypes[]` is the kinds of those two, and each row is checked again. A candidate's or a resource's action never reaches an answer. |
@@ -119,12 +119,15 @@ administrator lists as `abandoned`). The amounts are `turnoverEstimatedExcluding
 `turnoverWeightedExcludingTax`, in the opportunity's currency. An opportunity's start date may be the word
 `immediate`: no `start_date` then.
 
-**Not proved on a real tenant: the write.** `log_activity` sends `POST /actions` with `typeOf`, `startDate` (the day at
-noon, Europe/Paris), `title`, `text` and the `dependsOn` relationship (the vendor answers 422 without it), plus
-`company` for a contact; `delete_activity` sends `DELETE /actions/{id}`. The request is the vendor's RAML and the shape
-a third-party server sends; it ran against stubbed answers only. The text ends with `[tranibor-action:<key>]`, which a
-replay looks for and `delete_activity` requires: if BoondManager stores the text as HTML, the marker is still found
-anywhere in it, but a person sees that last line in the action.
+**The write, proved on a real tenant (2026-12-18, on a test contact).** `log_activity` sends `POST /actions` with
+`typeOf`, `startDate` (the day at noon, Europe/Paris), `title`, `text` and the `dependsOn` relationship (the vendor
+answers 422 without it), plus `company` for a contact; `delete_activity` sends `DELETE /actions/{id}`. On the
+production tenant, one test contact: the action was created and read back with its type and its contact; a replay
+with the same key created nothing and answered the same id (`created: false`); `delete_activity` deleted it, a second
+call answered `deleted: false`, and the contact had no action left. The text ends with
+`[tranibor-action:<digest>]`, a digest of the action key, which a replay looks for and `delete_activity` requires: a
+person sees that last line in the action. Not tried on a real tenant: refusing to delete an action a person wrote
+(stubbed answers only, so that no real action was put at risk).
 
 ## Writes
 

@@ -94,7 +94,7 @@ tools:
         $ref: '#/$defs/company'
 - name: list_contacts
   access: read
-  description: 'Contacts, by last name, first name then id. `name` is a case-insensitive substring of the full name,
+  description: 'Contacts, in the system''s own order, the same from one page to the next. `name` is a case-insensitive substring of the full name,
     `email` an exact work e-mail; `status_code` is one of the system''s own contact statuses.'
   input:
     type: object

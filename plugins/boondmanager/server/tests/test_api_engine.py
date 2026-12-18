@@ -930,3 +930,13 @@ async def test_a_tenant_maps_its_own_state_codes() -> None:
         invoice = await reader.get_invoice("60")
         await client.aclose()
     assert invoice["state"] == "paid"
+
+
+async def test_an_invoice_in_dollars_is_listed_in_dollars(stub: Any) -> None:
+    """A production tenant bills in USD too (measured 2026-12-18): one such invoice failed the whole listing."""
+    router, reader, _, _ = stub
+    router.get("/invoices/60").respond(
+        200, json={"data": _row("invoice", "60", {"order": "7"}, state=1, currency=1, startDate="2026-11-01")}
+    )
+    router.get("/orders/7").respond(200, json={"data": _row("order", "7", {}, state=1)})
+    assert (await reader.get_invoice("60"))["currency"] == "USD"

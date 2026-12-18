@@ -145,9 +145,8 @@ code 0, and only code 0 is discarded or counted as an order's draft: a pro forma
 ## Assumptions (to check on your tenant)
 
 Dictionaries are per tenant. These codes are taken from BoondManager's usual configuration and from the
-simulator, and are not proved against a real tenant: resource type 0 employee and 1 freelance; currency 0 is EUR (any
-other code is `not_supported`); people are inactive when their state is in `inactive_resource_states`. A project is
+simulator, and are not proved against a real tenant: resource type 0 employee and 1 freelance; people are inactive when their state is in `inactive_resource_states`. A project is
 `closed` once its end date is past. An invoice's `period` is its start month. Timesheet states map
-`savedAndNoValidation` to `draft`, `waitingForValidation` to `submitted`, `validated`, `rejected`. Only the invoice and
-order state codes and the narrowing filters above were measured on a real tenant (read only, 2026-12-18); the rest is
+`savedAndNoValidation` to `draft`, `waitingForValidation` to `submitted`, `validated`, `rejected`. The currency codes (0 EUR, 1 USD, 2 GBP, 3 CHF, 4 COP, 5 BRL, 6 MXN; another code is `not_supported`), the
+invoice and order state codes and the narrowing filters above were measured on a real tenant (read only, 2026-12-18); the rest is
 proved by the contract tests against the simulator (`boondmanager-mock` 0.13.0, which replays those measures).

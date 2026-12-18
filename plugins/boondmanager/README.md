@@ -27,6 +27,10 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.5.1** - an invoice or a project in another currency than EUR no longer fails the listing: the currency codes
+  are the ones a production tenant declares (0 EUR, 1 USD, 2 GBP, 3 CHF, 4 COP, 5 BRL, 6 MXN), where 0.5.0 knew EUR only
+  and a USD invoice of November 2026 made `list_invoices` answer `not_supported`. Found by running 0.5.0 against that
+  tenant, read only.
 - **0.5.0** - measured on a production BoondManager (2026-12-18), two corrections.
   **Fewer calls.** `list_projects`, `list_orders`, `list_invoices` and the drafts of an order are narrowed by
   BoondManager: a client, project or order is a reference in `keywords` (`CSOC<id>`, `PRJ<id>`, `BDC<id>`, ANDed), a

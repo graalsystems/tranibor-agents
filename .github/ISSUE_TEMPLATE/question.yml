@@ -1,0 +1,11 @@
+name: Question
+description: How do I install, configure or write a plugin?
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you want to know, and what you already read (the README, CONTRIBUTING.md).
+    validations:
+      required: true

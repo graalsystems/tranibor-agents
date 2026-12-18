@@ -24,7 +24,7 @@ from typing import Any, Literal
 from .. import hr
 from ..errors import Conflict, NotFound
 from ..profile import Page, money, overlaps, paginate
-from .base import NewInvoice
+from .base import NewExpenseLine, NewInvoice
 
 SCENES = ("default", "draft-exists", "closed-order")
 VAT = Decimal("0.20")
@@ -399,6 +399,30 @@ EXPENSE_LINES: list[dict[str, Any]] = [
         description="Monthly subscription",
     ),
     _expense("ER-4:1", "ER-4", PEOPLE[0], "2026-10-08", "Meals", "18.50", "rejected", False),
+    # A December report still in draft, with one line the person typed and one a sync recorded earlier.
+    _expense("ER-5:1", "ER-5", PEOPLE[0], "2026-12-02", "Travel", "42.00", "draft", False, description="Taxi"),
+    _expense(
+        "ER-5:2",
+        "ER-5",
+        PEOPLE[0],
+        "2026-12-03",
+        "Parking",
+        "12.00",
+        "draft",
+        False,
+        description="[source:tx-seed-1] Parking, station",
+    ),
+]
+
+#: The expense types of the people's agency (one agency in the fake), `active: False` for one no longer in use.
+EXPENSE_TYPES: list[dict[str, Any]] = [
+    {"id": "1", "name": "Meals", "vat_rate": "10", "active": True},
+    {"id": "2", "name": "Travel", "vat_rate": "10", "active": True},
+    {"id": "3", "name": "Software", "vat_rate": "20", "active": True},
+    {"id": "4", "name": "Fuel", "vat_rate": "20", "active": True},
+    {"id": "5", "name": "Tolls", "vat_rate": "20", "active": True},
+    {"id": "6", "name": "Parking", "vat_rate": "20", "active": True},
+    {"id": "7", "name": "Telephone (old)", "active": False},
 ]
 
 
@@ -486,6 +510,20 @@ class FakeBoond:
         self.invoices = copy.deepcopy(INVOICES)
         self.absences = copy.deepcopy(ABSENCES)
         self.expense_lines = copy.deepcopy(EXPENSE_LINES)
+        self.types = copy.deepcopy(EXPENSE_TYPES)
+        #: The reports the lines belong to, by id: person, month (of their first line), state.
+        self.expense_reports: dict[str, dict[str, Any]] = {}
+        for line in self.expense_lines:
+            self.expense_reports.setdefault(
+                line["report_id"],
+                {
+                    "id": line["report_id"],
+                    "person_id": line["person"]["id"],
+                    "month": line["date"][:7],
+                    "state": line["state"],
+                    "closed": False,
+                },
+            )
         #: What was written, in order: the tests' proof of what the server did and did not do.
         self.writes: list[dict[str, Any]] = []
         self._keys: dict[str, str] = {}
@@ -752,6 +790,10 @@ class FakeBoond:
         ]
         return self._page(copy.deepcopy(rows), limit, offset, "date", "id")
 
+    async def expense_types(self, person_id: str) -> list[dict[str, Any]]:
+        self._find(self.people, person_id, "person")
+        return [{k: v for k, v in t.items() if k != "active"} for t in self.types if t["active"]]
+
     # ── writes ──────────────────────────────────────────────────────────────
 
     def _log(self, operation: str, **fields: Any) -> None:
@@ -851,6 +893,67 @@ class FakeBoond:
     @staticmethod
     def _decision(line: dict[str, Any], previous: str, changed: bool) -> dict[str, Any]:
         return {"expense_line_id": line["id"], "state": line["state"], "previous_state": previous, "changed": changed}
+
+    # ── expense reports (`expenses/expenses@1`) ─────────────────────────────
+
+    def _report(self, report_id: str) -> dict[str, Any]:
+        report = self.expense_reports.get(report_id)
+        if report is None:
+            raise NotFound(f"expenses report {report_id} does not exist")
+        lines = [
+            {"id": line["id"].partition(":")[2], "title": line.get("description", "")}
+            for line in self.expense_lines
+            if line["report_id"] == report_id
+        ]
+        return {
+            "id": report_id,
+            "month": report["month"],
+            "state": report["state"],
+            "closed": report["closed"],
+            "editable": report["state"] == "draft" and not report["closed"],
+            "lines": lines,
+        }
+
+    async def find_expense_report(self, person_id: str, month: str) -> dict[str, Any] | None:
+        self._find(self.people, person_id, "person")
+        for report_id, report in sorted(self.expense_reports.items()):
+            if report["person_id"] == person_id and report["month"] == month:
+                return self._report(report_id)
+        return None
+
+    async def create_expense_report(self, person_id: str, month: str) -> dict[str, Any]:
+        if (existing := await self.find_expense_report(person_id, month)) is not None:
+            return existing
+        number = 1 + max(int(r.removeprefix("ER-")) for r in self.expense_reports)
+        report_id = f"ER-{number}"
+        self.expense_reports[report_id] = {
+            "id": report_id, "person_id": person_id, "month": month, "state": "draft", "closed": False,
+        }  # fmt: skip
+        self._log("create_expense_report", report_id=report_id, person_id=person_id, month=month)
+        return self._report(report_id)
+
+    async def append_expense_lines(self, report_id: str, lines: list[NewExpenseLine]) -> dict[str, Any]:
+        report = self._report(report_id)
+        if not report["editable"]:
+            raise Conflict(f"report_{report['state']}: the report {report_id} is {report['state']}")
+        owner = self._find(self.people, self.expense_reports[report_id]["person_id"], "person")
+        names = {t["id"]: t["name"] for t in self.types}
+        titles = " ".join(line["title"] for line in report["lines"])
+        number = len(report["lines"])
+        for new in lines:
+            if f"[source:{new.source_id}]" in titles:
+                continue
+            number += 1
+            line = _expense(
+                f"{report_id}:{number}", report_id, owner, new.date, names[new.expense_type_id], new.amount, "draft",
+                False, description=new.title,
+            )  # fmt: skip
+            line["currency"] = new.currency or "EUR"
+            if new.vat_amount is not None:
+                line["vat_amount"] = new.vat_amount
+            self.expense_lines.append(line)
+            self._log("append_expense_line", expense_line_id=line["id"], source_id=new.source_id)
+        return self._report(report_id)
 
     def describe(self) -> dict[str, Any]:
         return {"instance": "boondmanager", "provider": "BoondManager (fake)", "entity": "Boréal Conseil"}

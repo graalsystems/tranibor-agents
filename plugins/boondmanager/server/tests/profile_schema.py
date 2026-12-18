@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """The profiles the server implements as a test oracle: `time-billing/time-billing@1`, `hr-admin/hr-admin@1` and
-`crm/crm@1`.
+`crm/crm@1` and `expenses/expenses@1`.
 
 `validate_output(tool, value)` checks a tool's answer against the output schema of EVERY profile that declares the
 tool, `validate_input` does the same for arguments, and `descriptor_schema(tool, "input")` is the schema a server
 descriptor must carry (the profile's, with the `$defs` it reaches written at its root: the form the core's validator
 compares).
 
-Two tools are in both profiles. `get_provider` has the same shape in both. `list_absences` differs, and the server
-must keep both (the core checks, per profile, that the server's input accepts what the profile's does and that its
-output is accepted by the profile's): its input is the hr-admin one, which is the wider (`email`, `parental`), and its
-output is the hr-admin shape (closed, with the work e-mail) with time-billing's narrower `kind`, so no absence is ever
-answered `parental`, which time-billing's closed enum refuses (`served_tool`).
+Two tools are in several profiles. `get_provider` has the same shape in all four. `list_absences` differs, and the
+server must keep both (the core checks, per profile, that the server's input accepts what the profile's does and that
+its output is accepted by the profile's): its input is the hr-admin one, which is the wider (`email`, `parental`), and
+its output is the hr-admin shape (closed, with the work e-mail) with time-billing's narrower `kind`, so no absence is
+ever answered `parental`, which time-billing's closed enum refuses (`served_tool`).
 """
 
 from __future__ import annotations
@@ -29,8 +29,9 @@ PROFILES = {
     "time-billing": PLUGINS / "time-billing" / "profiles" / "time-billing.yaml",
     "hr-admin": PLUGINS / "hr-admin" / "profiles" / "hr-admin.yaml",
     "crm": PLUGINS / "crm" / "profiles" / "crm.yaml",
+    "expenses": PLUGINS / "expenses" / "profiles" / "expenses.yaml",
 }
-#: The tools more than one profile declares (`get_provider` is in the three).
+#: The tools more than one profile declares (`get_provider` is in the four).
 SHARED = ("get_provider", "list_absences")
 
 
@@ -46,7 +47,7 @@ def declared_by(name: str) -> list[str]:
 
 
 def served_tools() -> list[str]:
-    """Every tool the server serves: the union of the two profiles' tools, in the order of the profiles."""
+    """Every tool the server serves: the union of the profiles' tools, in the order of the profiles."""
     seen: list[str] = []
     for p in PROFILES:
         seen.extend(t["name"] for t in profile(p)["tools"] if t["name"] not in seen)

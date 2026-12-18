@@ -24,12 +24,12 @@ fields:
 
 ## Before you start
 
-This is the **BoondManager provider** of the `time-billing` plugin, of the `hr-admin` plugin and of the `crm` plugin:
-its server implements `time-billing/time-billing@1`, the contract any time and billing server serves,
-`hr-admin/hr-admin@1`, the contract any HR administration server serves, and `crm/crm@1`, the contract any CRM serves,
-so an agent that uses any of the three profiles works the same with this server as with any other provider. Where your
-absences and pay variables live in BoondManager rather than in a separate HR product, it is your HR provider. Install
-the three plugins with it.
+This is the **BoondManager provider** of the `time-billing` plugin, of the `hr-admin` plugin, of the `crm` plugin and
+of the `expenses` plugin: its server implements `time-billing/time-billing@1`, the contract any time and billing server serves, `hr-admin/hr-admin@1`, the
+contract any HR administration server serves, `crm/crm@1`, the contract any CRM serves, and `expenses/expenses@1`, the
+contract a sync records expense lines through, so an agent or an automation that uses any of these profiles works the
+same with this server as with any other provider. Where your absences and pay variables live in BoondManager rather
+than in a separate HR product, it is your HR provider. Install the four plugins with it.
 
 - **The server reaches BoondManager's REST API** with the organisation's API access (`clientToken`, `clientKey`) **and the
   API user token (`userToken`) of the member the call is made for**, and signs each call as BoondManager asks (the
@@ -48,7 +48,7 @@ the three plugins with it.
 - **States and currencies are dictionaries of your BoondManager.** The server maps the usual codes; a code it does
   not know answers `not_supported`, naming it, rather than a guess. `inactive_resource_states` lists the state
   codes of people who no longer work for you (the default `0,5` is BoondManager's usual "off" and "leaving").
-- The `boondmanager` and `time-billing` plugins installed in your organisation (Catalogue, **Plugins**). The
+- The `boondmanager`, `time-billing`, `hr-admin`, `crm` and `expenses` plugins installed in your organisation (Catalogue, **Plugins**). The
   server runs in the platform; there is nothing to host. A plugin that brings a server needs a second person's
   approval.
 - **The HR profile is read only**: `list_absences`, `list_movements` (arrivals and departures from the contracts' dates) and
@@ -67,6 +67,17 @@ the three plugins with it.
   BoondManager keeps the actions of candidates and resources in the same table: the server reads only the actions on
   a contact or an opportunity, and the action kinds of those two. Statuses, stages and action kinds are your
   dictionary, answered with your labels; `opportunity_outcomes` says which stages are won, lost or abandoned.
+- **Expense lines a sync records** (`expenses/expenses@1`, since 0.7.0): `list_expense_types` reads the expense types
+  of the person's agency (`GET /resources/{id}`, then `GET /agencies/{id}/activity-expenses`), and
+  `record_card_expenses`, always under a person's approval, adds lines to that person's expense report of a month
+  (`POST /expenses-reports` when there is none), each line once: the line's id in its source is written first in its
+  title, `[source:<id>] <title>`, and read back before any write, so a line proposed again is `already_there`. A line
+  is an `internal` expense with no project, not rebilled; a report the person submitted is never changed. **Not proven
+  against a real BoondManager, from its public OpenAPI only**: that `PUT /expenses-reports/{id}` replaces the
+  report's whole `actualExpenses` (the server re-reads the report just before, sends every line back with its id, and
+  re-reads after: a line or a receipt that did not survive is a `backend_error`, never a silent success), the length a
+  title may have, that `tax` is the VAT amount (not a rate), and receipts, which are not sent (attach them in
+  BoondManager). Try it on a test person first (below).
 - **No bank detail** is ever read or written, and nothing here pays, transfers, issues or sends an invoice: a
   draft invoice is a draft. The API user needs, and should be given, no right on bank details or payments.
 - The fake is not a setting. An administrator cannot switch to it by typing a field: the platform runs it only for
@@ -78,7 +89,8 @@ the three plugins with it.
    number in their resource's URL), for `validator_resource_id`. Without it everything else works, and validating,
    rejecting or reopening an expense answers `not_supported`.
 2. **The least rights that serve the profiles**: read on resources, projects, orders, invoices, activity reports,
-   absences and expenses reports, **and, for the HR profile, on a resource's administrative tab (its contracts) and
+   absences and expenses reports, **for the expenses profile, read on the agency's activity and expenses settings and
+   create and update on expenses reports**, **and, for the HR profile, on a resource's administrative tab (its contracts) and
    its paid advantages** (a missing right on those answers `backend_error … 403`, never an empty month); create and delete on **draft invoices**; the right to validate, reject and
    reopen **expenses reports** (and be a validator allowed on them). No administration right, no access to
    banking or payment data.
@@ -90,13 +102,15 @@ the three plugins with it.
 
 ## Permissions
 
-Every read of the profiles is allowed by default. Their seven writes (`create_invoice_draft`,
+Every read of the profiles is allowed by default. Their eight writes (`create_invoice_draft`,
 `discard_invoice_draft`, `validate_expense_line`, `reject_expense_line`, `reopen_expense_line`, `log_activity`,
-`delete_activity`) always wait for a person: the descriptor's `human_approval` is a floor an organisation can raise
-and never lower. Each write carries the platform's `action_key`, so the same governed action replayed writes once,
-also after a restart (a draft invoice carries the key in its information, an action at the end of its text, where a
-replay finds it). A draft created by mistake is undone by discarding it, a validation or a rejection by reopening the
-line, a logged action by deleting it; an action a person wrote in BoondManager is never deleted.
+`delete_activity`, `record_card_expenses`) always wait for a person: the descriptor's `human_approval` is a floor an
+organisation can raise and never lower. Each write carries the platform's `action_key`, so the same governed action
+replayed writes once, also after a restart (a draft invoice carries the key in its information, an action at the end of
+its text, where a replay finds it). A draft created by mistake is undone by discarding it, a validation or a rejection
+by reopening the line, a logged action by deleting it; an action a person wrote in BoondManager is never deleted.
+`record_card_expenses` has no compensation: a line added by mistake is removed by the person in BoondManager, before
+they submit the report.
 
 ## In Tranibor
 
@@ -125,7 +139,11 @@ user's right on the paid-advantages tab (the `403` message names it otherwise), 
 `create_invoice_draft` on an invented small order and `discard_invoice_draft` for it: that proves the write
 rights. Nothing is ever issued. For the CRM profile, `list_companies` with a `name` you know and
 `list_activity_types` with `about: contact` prove the reads and your dictionary; `log_activity` on a test contact,
-then `delete_activity` for it, prove the action rights.
+then `delete_activity` for it, prove the action rights. For the expenses profile, on a **test person** whose current
+month has no report or a draft with lines typed by hand: `list_expense_types` with their `person_id`, then, approved,
+`record_card_expenses` with one line, then the same line again under another approval. The first answers `added`, the
+second `already_there`; open the report in BoondManager and check that every line typed by hand is still there with
+its receipt, and how the title and the VAT read. That is the proof this server's tests cannot give.
 
 ## When it fails
 
@@ -141,6 +159,9 @@ then `delete_activity` for it, prove the action rights.
   raise the limit within what your deployment allows. The count restarts at midnight UTC.
 - `not_supported: …`: the profile asked for what BoondManager has no honest equivalent of (deliveries, a decision
   on a report of several lines, a state or currency code the server does not know). Nothing was written.
+- `backend_error: the expenses report … no longer holds, unchanged, the line(s) …`: BoondManager's `PUT` did not keep a
+  line or a receipt the report had. Check the report in BoondManager and restore what is missing; tell the plugin's
+  maintainers, since it means the PUT does not behave as its public OpenAPI reads.
 - `conflict: draft_exists …`: the order already has a draft for that period; use or discard it.
   `conflict: order_closed`, `not_a_draft`, `not_submitted`: the record is not in a state that allows the write.
 - `refused: …`: the call broke a rule of the profile (a bank detail, a malformed date, a missing `action_key`).

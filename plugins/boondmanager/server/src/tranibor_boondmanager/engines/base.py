@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What an engine implements: how the server reads, and how it writes.
 
-A **reader** serves the reads of the two profiles and a **writer** the five writes, both on BoondManager's REST API
+A **reader** serves the reads of the profiles and a **writer** the writes, both on BoondManager's REST API
 or on the seeded fake. The server composes one of each (`Backend`). They receive only validated, typed values:
 filters are fields, never a query string of the system. A reader that cannot serve a filter or a field raises
 `NotSupported` and never approximates.
@@ -48,8 +48,25 @@ class NewInvoice:
         return money(sum((Decimal(line.amount) for line in self.lines), Decimal(0)))
 
 
+@dataclass(frozen=True)
+class NewExpenseLine:
+    """One line `record_card_expenses` adds, validated. `title` already carries the `[source:<id>]` marker, first."""
+
+    source_id: str
+    date: str
+    expense_type_id: str
+    amount: str
+    title: str
+    vat_amount: str | None = None
+    currency: str | None = None
+
+
 class Reader(Protocol):
     name: str
+
+    async def expense_types(self, person_id: str) -> list[dict[str, Any]]:
+        """The expense types in use for this person (`{id, name, vat_rate?}`). `NotFound` (person)."""
+        ...
 
     async def list_people(
         self, *, name: str | None, email: str | None, status: str | None, kind: str | None, limit: int, offset: int
@@ -265,7 +282,27 @@ class CrmBackend(Protocol):
     async def delete_activity(self, activity_id: str) -> dict[str, Any]: ...
 
 
-class Backend(Reader, HrReader, Writer, Protocol):
+class ExpenseWriter(Protocol):
+    """`expenses/expenses@1`: a person's monthly expense report, and lines added to it.
+
+    A report is `{id, month, state, editable, closed, lines}`: `state` in the profile's words (draft, submitted,
+    validated, rejected), `lines` each `{id, title}` (the title carries the `[source:<id>]` markers)."""
+
+    async def find_expense_report(self, person_id: str, month: str) -> dict[str, Any] | None:
+        """The report of this person and month, or None. `NotFound` (person)."""
+        ...
+
+    async def create_expense_report(self, person_id: str, month: str) -> dict[str, Any]:
+        """Create the report (empty, a draft); one that a concurrent call created is returned instead."""
+        ...
+
+    async def append_expense_lines(self, report_id: str, lines: list[NewExpenseLine]) -> dict[str, Any]:
+        """Re-read the report, add the lines whose marker it does not hold yet, keep every line it had, and return the
+        report as read AFTER the write. `Conflict` when the report is no longer editable."""
+        ...
+
+
+class Backend(Reader, HrReader, Writer, ExpenseWriter, Protocol):
     """One reader and one writer, as the server composes them."""
 
     def describe(self) -> dict[str, Any]:
@@ -280,7 +317,7 @@ class Composite:
     """A reader and a writer presented as one backend."""
 
     reader: Reader  # it serves the HR reads too (`HrReader`)
-    writer: Writer
+    writer: Writer  # and the expense reports (`ExpenseWriter`)
     provider: dict[str, Any]
     closers: list[Any] = field(default_factory=list)
     name: str = "composite"
@@ -299,5 +336,14 @@ class Composite:
 
 
 _WRITER_METHODS = frozenset(
-    {"draft_of_action", "drafts_of", "create_invoice_draft", "discard_invoice_draft", "decide_expense_line"}
+    {
+        "draft_of_action",
+        "drafts_of",
+        "create_invoice_draft",
+        "discard_invoice_draft",
+        "decide_expense_line",
+        "find_expense_report",
+        "create_expense_report",
+        "append_expense_lines",
+    }
 )

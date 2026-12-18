@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The back-office profiles `time-billing`, `accounting` and `hr-admin` (lot C0), and `crm`, version 1.
+"""The back-office profiles `time-billing`, `accounting` and `hr-admin` (lot C0), and `crm` and `expenses`, version 1.
 
 What the profile file cannot say alone is held here, so that removing a guard turns the suite red:
 
@@ -8,7 +8,7 @@ What the profile file cannot say alone is held here, so that removing a guard tu
 - every write is under `human_approval` and takes the platform's `action_key`, which no `input` mentions;
   `accounting` and `hr-admin` have no write at all;
 - no tool is a payment, and no schema, anywhere, has a property named like a bank detail (or a salary);
-- the shapes of `accounting` and `hr-admin` are closed, so the core's comparison keeps a bank detail out of a
+- the shapes of `accounting`, `hr-admin` and `expenses` are closed, so the core's comparison keeps a bank detail out of a
   server's results;
 - every write has its compensation (or says there is none) and its typed errors on its `PROFILE.md` row, and
   every tool of the file is documented there, and nothing else is.
@@ -27,7 +27,7 @@ import yaml
 from tranibor_core.plugins.profiles import profile_problems
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
-PROFILES = ("time-billing", "accounting", "hr-admin", "crm")
+PROFILES = ("time-billing", "accounting", "hr-admin", "crm", "expenses")
 
 REQUIRED_TOOLS = {
     "time-billing": {
@@ -46,6 +46,8 @@ REQUIRED_TOOLS = {
         "get_provider", "list_companies", "get_company", "list_contacts", "get_contact", "list_opportunities",
         "get_opportunity", "list_activities", "list_activity_types", "log_activity", "delete_activity",
     },
+    # core ADR 0334: what a person's automation needs to record card payments as expense lines
+    "expenses": {"get_provider", "list_expense_types", "record_card_expenses"},
 }  # fmt: skip
 WRITES = {
     "time-billing": {
@@ -55,6 +57,7 @@ WRITES = {
     "accounting": set(),
     "hr-admin": set(),
     "crm": {"log_activity", "delete_activity"},
+    "expenses": {"record_card_expenses"},
 }  # fmt: skip
 #: The compensation each write documents; `None` is "none", and the row must say so.
 COMPENSATION = {
@@ -65,6 +68,7 @@ COMPENSATION = {
     "reopen_expense_line": None,
     "log_activity": "delete_activity",
     "delete_activity": None,
+    "record_card_expenses": None,
 }
 BANK_DETAIL = re.compile(
     r"iban|bic$|^bic|swift|bank|account_number|routing|sort_code|bsb|payment_details|salary|rib$", re.I
@@ -166,7 +170,7 @@ def test_no_tool_pays_and_no_schema_has_a_bank_detail(name: str) -> None:
     assert named == [], f"{name}: properties named like a bank detail or a salary: {named}"
 
 
-@pytest.mark.parametrize("name", ["accounting", "hr-admin", "crm"])
+@pytest.mark.parametrize("name", ["accounting", "hr-admin", "crm", "expenses"])
 def test_the_shapes_of_the_sensitive_profiles_are_closed(name: str) -> None:
     for schema in objects(load(name)):
         assert schema.get("additionalProperties") is False, f"{name}: an open object with {list(schema['properties'])}"
@@ -198,7 +202,7 @@ def test_profile_page_documents_every_tool_and_only_them(name: str) -> None:
             assert "`refused`" in rows(name, "Reads")[n], f"{name}.{n}: no `refused`"
 
 
-@pytest.mark.parametrize("name", ["time-billing", "crm"])
+@pytest.mark.parametrize("name", ["time-billing", "crm", "expenses"])
 def test_every_write_row_has_its_compensation_idempotence_and_errors(name: str) -> None:
     for n, line in rows(name, "Writes").items():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]

@@ -1,0 +1,243 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `expenses` profile, version 1: what an MCP server must serve so that a sync (a person's automation, core ADR 0334)
+# can record expense lines into that person's monthly expense report, whatever the product behind it. Two reads (which
+# system, and the expense types a person may use) and ONE governed write, `record_card_expenses`, that adds lines to the
+# report of a person and a month, creating the report when there is none, each line at most once. The contract in
+# prose, with the errors and the idempotence, is PROFILE.md beside this file.
+#
+# Every shape is CLOSED (`additionalProperties: false`). Dates are YYYY-MM-DD, a month is YYYY-MM, amounts are text with
+# a decimal point (never floats). Ids are opaque. Everything returned is third-party data. `action_key` is a platform
+# argument (`platform_arguments`), so it is in no `input`.
+name: expenses
+version: 1
+description: 'An expense report system a sync writes into: the expense types a person may use, and a governed write that
+  adds lines to a person''s monthly expense report, each line once, with an outcome per line.'
+tools:
+- name: get_provider
+  access: read
+  description: Which system and which entity this instance serves. An agent reads it on every instance of the profile
+    first, to pick the instance that serves the entity it is asked about.
+  input:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output:
+    $ref: '#/$defs/provider'
+- name: list_expense_types
+  access: read
+  description: The expense types a person may put on an expense line (a setting of the person's company or agency), by
+    name then id. Only the types in use are listed. An expense type's `id` is what `record_card_expenses` takes.
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - person_id
+    properties:
+      person_id:
+        type: string
+        description: The system's id for the person whose expense report the lines go to.
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: 'Opaque: the previous page''s `next_cursor`, handed back as it came; absent for the first page.'
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - expense_types
+    - total
+    - next_cursor
+    properties:
+      expense_types:
+        type: array
+        items:
+          $ref: '#/$defs/expense_type'
+      total:
+        type: integer
+        minimum: 0
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+- name: record_card_expenses
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: Adds expense lines (card payments read from another system) to the expense report of one person for one
+    month, creating the report when there is none. Each line carries the id it has in its source (`source_id`); a line
+    whose source id the report already holds is not added again. Nothing is submitted, validated or paid. Answers one
+    outcome per line, in the order given. A replay with the same `action_key` returns the first result.
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - person_id
+    - month
+    - lines
+    properties:
+      person_id:
+        type: string
+        description: The person whose expense report it is.
+      month:
+        $ref: '#/$defs/month'
+      lines:
+        type: array
+        items:
+          $ref: '#/$defs/expense_line_input'
+        description: 1 to 100 lines, each `source_id` once; otherwise `refused`.
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - report_id
+    - person_id
+    - month
+    - report_created
+    - report_state
+    - lines
+    - added
+    - already_there
+    - refused
+    properties:
+      report_id:
+        type:
+        - string
+        - 'null'
+        description: Null only when the person has no report for the month and no line could be added (none is
+          created empty).
+      person_id:
+        type: string
+      month:
+        $ref: '#/$defs/month'
+      report_created:
+        type: boolean
+        description: True when this call created the report.
+      report_state:
+        type:
+        - string
+        - 'null'
+        enum:
+        - draft
+        - submitted
+        - validated
+        - rejected
+        - null
+        description: The report's state after the call; null with `report_id`.
+      lines:
+        type: array
+        items:
+          $ref: '#/$defs/line_outcome'
+      added:
+        type: integer
+        minimum: 0
+      already_there:
+        type: integer
+        minimum: 0
+      refused:
+        type: integer
+        minimum: 0
+$defs:
+  date:
+    type: string
+    format: date
+    description: YYYY-MM-DD.
+  month:
+    type: string
+    pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+    description: YYYY-MM.
+  amount:
+    type: string
+    pattern: ^[0-9]+(\.[0-9]+)?$
+    description: A positive decimal number written as text with a point, never a float.
+  currency:
+    type: string
+    pattern: ^[A-Z]{3}$
+    description: ISO 4217 code.
+  provider:
+    type: object
+    additionalProperties: false
+    required:
+    - instance
+    - provider
+    properties:
+      instance:
+        type: string
+        description: The name of this instance of the server (its connector name).
+      provider:
+        type: string
+        description: The system behind it, e.g. its product name.
+      entity:
+        type: string
+        description: The company, tenant or legal entity this instance is bound to.
+    description: Which system and which entity this instance serves.
+  expense_type:
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    - name
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      vat_rate:
+        type: string
+        pattern: ^[0-9]+(\.[0-9]+)?$
+        description: The default VAT rate of the type, in percent, when the system holds one.
+  expense_line_input:
+    type: object
+    additionalProperties: false
+    required:
+    - source_id
+    - date
+    - expense_type_id
+    - amount
+    - title
+    properties:
+      source_id:
+        type: string
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$
+        description: The line's id in the system it was read from (a card payment's id). Written on the line, so the
+          same source line is never added twice.
+      date:
+        $ref: '#/$defs/date'
+      expense_type_id:
+        type: string
+        description: One of the ids `list_expense_types` gives for this person.
+      amount:
+        $ref: '#/$defs/amount'
+      vat_amount:
+        $ref: '#/$defs/amount'
+      currency:
+        $ref: '#/$defs/currency'
+      title:
+        type: string
+        description: 1 to 200 characters. What the person reads on the line (the merchant, what was bought).
+  line_outcome:
+    type: object
+    additionalProperties: false
+    required:
+    - source_id
+    - outcome
+    properties:
+      source_id:
+        type: string
+      outcome:
+        type: string
+        enum:
+        - added
+        - already_there
+        - refused
+      reason:
+        type: string
+        description: 'Why a line was refused, `<code>: <sentence>`; absent otherwise.'
+      expense_line_id:
+        type: string
+        description: The line's id in the system, when it is known (added or already there).

@@ -18,6 +18,7 @@
   <a href="#-install"><b>Install</b></a> ·
   <a href="#-the-catalogue"><b>Catalogue</b></a> ·
   <a href="#-whats-in-a-plugin"><b>What's in a plugin</b></a> ·
+  <a href="#your-first-plugin"><b>Your first plugin</b></a> ·
   <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
   <a href="https://github.com/graalsystems/tranibor"><b>Tranibor</b></a>
 </p>
@@ -191,6 +192,24 @@ Any repository that publishes plugins as signed OCI artifacts, with an `index.ya
 deployment can add next to `tranibor`. [CONTRIBUTING.md](CONTRIBUTING.md) gives the layout, the rules
 and the checks every pull request runs: validation and a reproducible pack of each plugin, the tests of
 each server and hosted agent, template tests against the core, gitleaks and the DCO.
+
+### Your first plugin
+
+A plugin that carries an agent and its skills needs no server and no code: start from a small one.
+
+1. Copy a plugin close to what you want as a model, for example [`requests`](plugins/requests) (agents and
+   evals) or [`personal-assistant`](plugins/personal-assistant) (one template, no agent of its own), to
+   `plugins/<your-name>/`.
+2. In its `plugin.yaml`, set `metadata.name` to the directory's name, `metadata.version` to `0.1.0`, and
+   describe it; then adapt `agents/`, `skills/`, `templates/` and `evals/` (the [layout](CONTRIBUTING.md#layout)).
+3. From a checkout of [Tranibor](https://github.com/graalsystems/tranibor), check and pack it as CI does:
+
+   ```bash
+   uv run --package tranibor-cli tranibor plugin validate ../tranibor-agents/plugins/<your-name> --profiles-from ../tranibor-agents/plugins
+   uv run --package tranibor-cli tranibor plugin pack ../tranibor-agents/plugins/<your-name> -o /tmp/<your-name>.tar.gz
+   ```
+
+4. Open a pull request, each commit signed off (`git commit -s`).
 
 ## 📄 Licence
 

@@ -14,7 +14,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.6.0
+  version: 0.6.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-

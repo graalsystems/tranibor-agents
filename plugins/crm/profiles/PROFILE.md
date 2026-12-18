@@ -39,7 +39,7 @@ is a new provider plugin whose server `implements: [crm/crm@1]` and no workflow 
 | `get_provider` | none | `{instance, provider, entity?}`: which system and entity this instance serves | none |
 | `list_companies` | `name?`, `status_code?`, page | `{companies, total, next_cursor}`, by name then id | `refused` |
 | `get_company` | `company_id` | `{company}` | `not_found` |
-| `list_contacts` | `company_id?`, `name?`, `email?` (exact), `status_code?`, page | `{contacts, ...}`, by last name, first name then id | `refused` |
+| `list_contacts` | `company_id?`, `name?`, `email?` (exact), `status_code?`, page | `{contacts, ...}`, in the system's own order, the same from one page to the next | `refused` |
 | `get_contact` | `contact_id` | `{contact}` | `not_found` |
 | `list_opportunities` | `company_id?`, `contact_id?`, `outcome?` (`open`, `won`, `lost`, `abandoned`), `from?`, `to?` (creation date), page | `{opportunities, ...}`, most recently created first; `stage`, `outcome`, `estimated_amount?` and `weighted_amount?` before tax | `refused` |
 | `get_opportunity` | `opportunity_id` | `{opportunity}`, with its `description` | `not_found` |

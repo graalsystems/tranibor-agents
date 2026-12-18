@@ -33,6 +33,8 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.6.1** - `list_contacts` promises BoondManager's own order, the one measured, no longer a sort by name
+  (`crm` 0.1.1, same profile `crm/crm@1`).
 - **0.6.0** - implements `crm/crm@1` (plugin `crm` 0.1.0): `list_companies`, `get_company`, `list_contacts`,
   `get_contact`, `list_opportunities`, `get_opportunity`, `list_activities`, `list_activity_types`, and the governed
   `log_activity` with its compensation `delete_activity`. Measured on a production tenant (2026-12-18, read only):

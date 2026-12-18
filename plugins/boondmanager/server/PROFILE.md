@@ -119,12 +119,15 @@ administrator lists as `abandoned`). The amounts are `turnoverEstimatedExcluding
 `turnoverWeightedExcludingTax`, in the opportunity's currency. An opportunity's start date may be the word
 `immediate`: no `start_date` then.
 
-**Not proved on a real tenant: the write.** `log_activity` sends `POST /actions` with `typeOf`, `startDate` (the day at
-noon, Europe/Paris), `title`, `text` and the `dependsOn` relationship (the vendor answers 422 without it), plus
-`company` for a contact; `delete_activity` sends `DELETE /actions/{id}`. The request is the vendor's RAML and the shape
-a third-party server sends; it ran against stubbed answers only. The text ends with `[tranibor-action:<key>]`, which a
-replay looks for and `delete_activity` requires: if BoondManager stores the text as HTML, the marker is still found
-anywhere in it, but a person sees that last line in the action.
+**The write, proved on a real tenant (2026-12-18, on a test contact).** `log_activity` sends `POST /actions` with
+`typeOf`, `startDate` (the day at noon, Europe/Paris), `title`, `text` and the `dependsOn` relationship (the vendor
+answers 422 without it), plus `company` for a contact; `delete_activity` sends `DELETE /actions/{id}`. On the
+production tenant, one test contact: the action was created and read back with its type and its contact; a replay
+with the same key created nothing and answered the same id (`created: false`); `delete_activity` deleted it, a second
+call answered `deleted: false`, and the contact had no action left. The text ends with
+`[tranibor-action:<digest>]`, a digest of the action key, which a replay looks for and `delete_activity` requires: a
+person sees that last line in the action. Not tried on a real tenant: refusing to delete an action a person wrote
+(stubbed answers only, so that no real action was put at risk).
 
 ## Writes
 

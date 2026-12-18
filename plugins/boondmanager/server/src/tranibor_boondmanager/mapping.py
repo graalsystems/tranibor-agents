@@ -43,8 +43,9 @@ INVOICE_STATE: Mapping[int, str] = {
 }
 #: The invoice state code a draft is created in, and the only one this server discards or counts as its draft.
 DRAFT_INVOICE_CODE = 0
-#: Boond currency codes (`setting.currency`): 0 is the agency's default, taken as EUR.
-CURRENCY = {0: "EUR"}
+#: Boond currency codes (`setting.currency`, each with its `iso`), as a production tenant declares them (measured
+#: 2026-12-18): an invoice of that tenant is in USD, so EUR alone failed every listing that held one.
+CURRENCY = {0: "EUR", 1: "USD", 2: "GBP", 3: "CHF", 4: "COP", 5: "BRL", 6: "MXN"}
 #: Report states, the one vocabulary of timesheets, expenses reports and absences reports.
 REPORT_STATE = {
     "savedAndNoValidation": "draft",

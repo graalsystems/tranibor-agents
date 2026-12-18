@@ -224,9 +224,20 @@ class ApiReader:
         return paginate(projects, limit, offset)
 
     async def get_project(self, project_id: str) -> dict[str, Any]:
-        body = await self.client.get(f"/projects/{project_id}", missing_is="project")
-        lk = _Lookups(self.client)
-        return await self._project(normalise_item(body["data"]), lk)
+        """The project's SEARCH row, by `keywords=PRJ<id>`: BoondManager's detail `/projects/{id}` has no `endDate`
+        (measured 2026-12-18), so a project over since 2019 read there was `active` while its listing said `closed`.
+        The detail is read only when the search has no such row, to tell "does not exist" from "hidden"."""
+        found = [
+            row
+            for row in _rows(await self.client.walk("/projects", _narrowed(project=project_id)))
+            if str(row["id"]) == project_id
+        ]
+        if found:
+            row = found[0]
+        else:
+            body = await self.client.get(f"/projects/{project_id}", missing_is="project")
+            row = normalise_item(body["data"])
+        return await self._project(row, _Lookups(self.client))
 
     # ── orders ───────────────────────────────────────────────────────────────
 

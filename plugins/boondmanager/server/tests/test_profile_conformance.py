@@ -31,6 +31,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "list_leave_balances": {"kind": "paid_leave", "as_of": "2026-11-30"},  # always not_supported: see below
     "list_movements": {"from": "2026-01-01"},
     "list_pay_variables": {"period": "2026-11"},
+    "list_expense_types": {"person_id": "P-001"},
     "create_invoice_draft": {
         "order_id": "ORD-2026-014",
         "period": "2026-11",
@@ -59,6 +60,21 @@ CALLS: dict[str, dict[str, Any]] = {
     "list_activity_types": {"about": "contact"},
     "log_activity": {"about": "contact", "about_id": "K-03", "type_id": "63", "text": "Report of the meeting.", **KEY},
     "delete_activity": {"activity_id": "A-201", **KEY},  # replaced below
+    "record_card_expenses": {
+        "person_id": "P-002",
+        "month": "2026-12",
+        "lines": [
+            {
+                "source_id": "tx-501",
+                "date": "2026-12-04",
+                "expense_type_id": "5",
+                "amount": "18.40",
+                "vat_amount": "3.07",
+                "title": "Motorway toll",
+            }
+        ],
+        **KEY,
+    },
 }
 
 
@@ -90,13 +106,13 @@ async def test_the_one_tool_that_cannot_answer_says_so_in_the_profiles_error(mcp
 async def test_a_listing_is_paged_by_a_cursor_that_only_the_server_reads(mcp: Mcp) -> None:
     seen: list[str] = []
     page = await mcp.call("list_expense_lines", limit=2)
-    assert page["total"] == 5 and len(page["expense_lines"]) == 2 and page["next_cursor"]
+    assert page["total"] == 7 and len(page["expense_lines"]) == 2 and page["next_cursor"]
     while True:
         seen += [line["id"] for line in page["expense_lines"]]
         if page["next_cursor"] is None:
             break
         page = await mcp.call("list_expense_lines", limit=2, cursor=page["next_cursor"])
-    assert len(seen) == len(set(seen)) == 5
+    assert len(seen) == len(set(seen)) == 7
     assert (await mcp.error("list_expense_lines", cursor="not-a-cursor")).startswith("refused: bad_cursor")
 
 

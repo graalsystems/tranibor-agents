@@ -129,6 +129,14 @@ def _tx(ident: int, day: str, amount: str, label: str, outstanding: str | None, 
     }  # fmt: skip
 
 
+def _card(last_four: str, employee: int, first_name: str, last_name: str) -> dict[str, Any]:
+    """What API v2 puts on a movement paid with one of Pennylane's own cards."""
+    return {
+        "employee": {"id": employee, "first_name": first_name, "last_name": last_name},
+        "card_masked_number": f"**** **** **** {last_four}",
+    }
+
+
 def seed() -> dict[str, list[dict[str, Any]]]:
     customers = [
         _customer(1, "Lumina Retail"), _customer(2, "Groupe Ardentes"), _customer(3, "Voltalis Energie"),
@@ -166,6 +174,13 @@ def seed() -> dict[str, list[dict[str, Any]]]:
         _tx(6, "2026-07-11", "-36.00", "FRAIS BANCAIRES", "-36.00"),
         _tx(7, "2026-06-25", "-360.00", "VIR SEPA BUREAU & CIE BC-77", None, supplier=_ref("suppliers", 2)),
         _tx(8, "2026-07-03", "480.00", "VIR SEPA CAMILLE ROUX", "0.00", customer=_ref("customers", 5)),
+        # Payments with the cards of the business account ("Compte Pro"): only they carry `pro_account_expense`.
+        _tx(9, "2026-07-15", "-18.40", "CB PEAGE A10", None, pro_account_expense=_card("4242", 31, "Alex", "Moreau")),
+        _tx(10, "2026-07-16", "-1200.00", "CB CLOUDORA SUBSCRIPTION", None, supplier=_ref("suppliers", 3),
+            pro_account_expense=_card("4242", 31, "Alex", "Moreau")),
+        _tx(11, "2026-07-16", "-54.00", "CB HOTEL DU PORT", None, pro_account_expense=_card("1881", 32, "Sam", "Leroy")),
+        _tx(12, "2026-07-18", "-9.99", "CB PARKING GARE", None, bank_account=_ref("bank_accounts", 2),
+            pro_account_expense=_card("4242", 31, "Alex", "Moreau")),
     ]  # fmt: skip
     return {
         "customers": customers, "suppliers": suppliers, "customer_invoices": customer_invoices,
@@ -179,6 +194,8 @@ MATCHED_INVOICES = {
     2: [("customer_invoices", 3)],
     7: [("supplier_invoices", 2)],
     8: [("customer_invoices", 8)],
+    10: [("supplier_invoices", 3)],  # its total is the payment: its VAT is the payment's
+    11: [("supplier_invoices", 4)],  # its total is not: the invoice is shown, its VAT is not the payment's
 }
 MATCHED_TRANSACTIONS = {
     ("customer_invoices", 1): [1],
@@ -285,7 +302,7 @@ class FakePennylane:
         limit = min(limit, self.page_cap or limit)
         filters = json.loads(query.get("filter", "[]"))
         for f in filters:
-            rows = [r for r in rows if _matches(r.get(f["field"]), f["operator"], f["value"])]
+            rows = [r for r in rows if _matches(_field(r, f["field"]), f["operator"], f["value"])]
         sort = query.get("sort", "-id")
         rows = sorted(rows, key=lambda r: r["id"], reverse=sort.startswith("-"))
         if sort.lstrip("-") != "id":
@@ -300,6 +317,13 @@ class FakePennylane:
         page, more = rows[:limit], len(rows) > limit
         next_cursor = base64.urlsafe_b64encode(json.dumps({"id": page[-1]["id"]}).encode()).decode() if more else None
         return self._json(200, {"items": page, "has_more": more, "next_cursor": next_cursor})
+
+
+def _field(row: dict[str, Any], name: str) -> Any:
+    """A filter's field: a movement's `bank_account_id` is the id of its `bank_account` reference (as text)."""
+    if name == "bank_account_id" and isinstance(row.get("bank_account"), dict):
+        return str(row["bank_account"]["id"])
+    return row.get(name)
 
 
 def _matches(value: Any, operator: str, wanted: Any) -> bool:

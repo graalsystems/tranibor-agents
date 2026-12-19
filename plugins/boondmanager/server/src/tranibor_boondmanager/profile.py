@@ -2,7 +2,7 @@
 """The rules that hold whatever the engine is (PROFILE.md): pages, cursors, amounts, dates, bank details.
 
 Nothing here knows BoondManager. An engine maps its own records to the profile's shapes (plain dicts that
-`tests/test_profile_conformance.py` checks against `profiles/time-billing.yaml`); the tools (`tools.py`)
+`tests/test_profile_conformance.py` checks against the profiles it implements); the tools (`tools.py`)
 validate a call against these rules before an engine sees it.
 """
 
@@ -52,6 +52,8 @@ READS = (
     "get_opportunity",
     "list_activities",
     "list_activity_types",
+    # The read of `expenses/expenses@1` (its `get_provider` is the same tool).
+    "list_expense_types",
 )
 WRITES = (
     "create_invoice_draft",
@@ -61,6 +63,8 @@ WRITES = (
     "reopen_expense_line",
     "log_activity",
     "delete_activity",
+    # The write of `expenses/expenses@1`.
+    "record_card_expenses",
 )
 OPERATIONS = (*READS, *WRITES)
 

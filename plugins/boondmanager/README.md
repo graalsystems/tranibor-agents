@@ -1,16 +1,22 @@
 # boondmanager
 
 The BoondManager provider of three profiles: [`time-billing`](../time-billing) (`time-billing/time-billing@1`), since
-0.2.0 [`hr-admin`](../hr-admin) (`hr-admin/hr-admin@1`) and since 0.6.0 [`crm`](../crm) (`crm/crm@1`). One MCP server
-serves the nineteen operations of the first (fourteen reads, five governed writes), the five reads of the second, which
-share `get_provider` and `list_absences`, and the eleven of the third (nine reads, two governed writes, `get_provider`
-shared): thirty-two tools, for a services company's BoondManager. It brings no agent and no workflow; agents name a
-profile, never the product.
+0.2.0 [`hr-admin`](../hr-admin) (`hr-admin/hr-admin@1`), since 0.6.0 [`crm`](../crm) (`crm/crm@1`) and since 0.7.0
+[`expenses`](../expenses) (`expenses/expenses@1`). One MCP server serves the nineteen operations of the first
+(fourteen reads, five governed writes), the five reads of the second, which share `get_provider` and `list_absences`,
+the eleven of the third (nine reads, two governed writes, `get_provider` shared) and the three of the fourth
+(`list_expense_types` and the governed write `record_card_expenses`, `get_provider` shared): thirty-four tools, for a
+services company's BoondManager. It brings no agent and no workflow; agents name a profile, never the product.
 
 - **Reads and writes go through BoondManager's REST API**, signed with the token of the member the call is made for, so
   BoondManager decides what each member may read.
 - **Writes** (a draft invoice and its discard, the validation, rejection and reopening of an expense line) are
   always under a person's approval, idempotent through the platform's `action_key`.
+- **Expense lines a sync records** (`expenses/expenses@1`): the expense types of a person's agency, and card payments
+  added to their monthly expense report under approval, each line once (`[source:<id>]` first in its title, read back
+  before any write), one outcome per line. **From BoondManager's public OpenAPI, not run against a real tenant**: the
+  `PUT` that replaces a report's lines, a title's length, what `tax` means, receipts (none sent). See
+  `server/PROFILE.md`, "The expenses profile".
 - **A daily call ceiling**, below BoondManager's budget, counts every call the server sends.
 - **No bank detail** in or out; nothing is paid, issued or sent.
 - **HR administration, read only** (`hr-admin/hr-admin@1`), for a company whose absences and pay variables live in
@@ -33,6 +39,12 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.7.0** - the provider of `expenses/expenses@1` (new plugin `expenses`, required): `list_expense_types` and
+  `record_card_expenses`, what a person's automation (core ADR 0334) needs to record company card payments as lines of
+  that person's expense report. A new report is created when the month has none; the lines it holds are sent back
+  whole with the new ones, and the report is read after the write to prove nothing was lost. Proved on the fake, on
+  a stand-in of BoondManager's routes and on the simulator (`boondmanager-mock` 0.14.0), not on a real tenant: see
+  `server/PROFILE.md`. The fake gains a December draft report (`ER-5`), so it lists seven expense lines.
 - **0.6.1** - `list_contacts` promises BoondManager's own order, the one measured, no longer a sort by name
   (`crm` 0.1.1, same profile `crm/crm@1`). The CRM reads, and `log_activity`, its replay and `delete_activity`,
   ran on a production tenant (2026-12-18; the write on a test contact).

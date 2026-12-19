@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `expenses` plugin (ADR 0224; the operations ADR 0334 of the core asks of a time-and-billing system for a person's
+# automation): the `expenses/expenses@1` profile, the contract a server serves to RECORD expense lines into a person's
+# monthly expense report, whatever the product behind it. It brings no server, agent or template: a provider plugin
+# brings a server that `implements: [expenses/expenses@1]`. `time-billing/time-billing@1` is frozen, so this write
+# lives in a profile of its own rather than in a new version of that one.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: expenses
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of an expense report system that a sync writes into: the expense types a person may use, and a governed
+    write that adds lines to a person's monthly expense report, each line once (a source id per line), with an outcome
+    per line. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/expenses.yaml]

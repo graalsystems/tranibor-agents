@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# The BoondManager MCP server, as the platform runs and governs it (ADR 0096, ADR 0224). It implements THREE profiles:
-# `time-billing/time-billing@1` (nineteen operations), `hr-admin/hr-admin@1` (five) and `crm/crm@1` (eleven). The
-# first two share `get_provider` and `list_absences`, and the CRM shares `get_provider`, so the operations below are
-# thirty-two. Each is the profile's own, with the same access,
+# The BoondManager MCP server, as the platform runs and governs it (ADR 0096, ADR 0224). It implements FOUR profiles:
+# `time-billing/time-billing@1` (nineteen operations), `hr-admin/hr-admin@1` (five), `crm/crm@1` (eleven) and
+# `expenses/expenses@1` (three). The first two share `get_provider` and `list_absences`, and the CRM and expenses
+# profiles share `get_provider`, so the operations below are thirty-four. Each is the profile's own, with the same access,
 # `human_approval` and `platform_arguments`, and its schema is the profile's (generated, never typed:
 # `server/scripts/render_descriptor.py`; `server/tests/test_descriptor.py` fails on any difference). The two shared
 # tools are served once, with the schema that keeps both profiles: `list_absences` takes the HR profile's wider input
@@ -19,7 +19,7 @@ port: 8080
 protocol: mcp-http
 # MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
 paths: {mcp: /mcp, health: /healthz}
-implements: [time-billing/time-billing@1, hr-admin/hr-admin@1, crm/crm@1]
+implements: [time-billing/time-billing@1, hr-admin/hr-admin@1, crm/crm@1, expenses/expenses@1]
 
 # What an administrator types when installing the plugin. Each property reaches the server as the environment
 # variable named in `x-env`; `secret_fields` are sealed and never shown again. The fake is not a value of any
@@ -3381,6 +3381,213 @@ operations:
       deleted:
         type: boolean
         description: False when the activity was already gone.
+- name: list_expense_types
+  access: read
+  description: The expense types a person may put on an expense line (a setting of the person's company or agency),
+    by name then id. Only the types in use are listed. An expense type's `id` is what `record_card_expenses` takes.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - person_id
+    properties:
+      person_id:
+        type: string
+        description: The system's id for the person whose expense report the lines go to.
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: 'Opaque: the previous page''s `next_cursor`, handed back as it came; absent for the first page.'
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - expense_types
+    - total
+    - next_cursor
+    properties:
+      expense_types:
+        type: array
+        items:
+          $ref: '#/$defs/expense_type'
+      total:
+        type: integer
+        minimum: 0
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      expense_type:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - name
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          vat_rate:
+            type: string
+            pattern: ^[0-9]+(\.[0-9]+)?$
+            description: The default VAT rate of the type, in percent, when the system holds one.
+- name: record_card_expenses
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: Adds expense lines (card payments read from another system) to the expense report of one person for
+    one month, creating the report when there is none. Each line carries the id it has in its source (`source_id`);
+    a line whose source id the report already holds is not added again. Nothing is submitted, validated or paid.
+    Answers one outcome per line, in the order given. A replay with the same `action_key` returns the first result.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - person_id
+    - month
+    - lines
+    properties:
+      person_id:
+        type: string
+        description: The person whose expense report it is.
+      month:
+        $ref: '#/$defs/month'
+      lines:
+        type: array
+        items:
+          $ref: '#/$defs/expense_line_input'
+        description: 1 to 100 lines, each `source_id` once; otherwise `refused`.
+    $defs:
+      amount:
+        type: string
+        pattern: ^[0-9]+(\.[0-9]+)?$
+        description: A positive decimal number written as text with a point, never a float.
+      currency:
+        type: string
+        pattern: ^[A-Z]{3}$
+        description: ISO 4217 code.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      expense_line_input:
+        type: object
+        additionalProperties: false
+        required:
+        - source_id
+        - date
+        - expense_type_id
+        - amount
+        - title
+        properties:
+          source_id:
+            type: string
+            pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$
+            description: The line's id in the system it was read from (a card payment's id). Written on the line,
+              so the same source line is never added twice.
+          date:
+            $ref: '#/$defs/date'
+          expense_type_id:
+            type: string
+            description: One of the ids `list_expense_types` gives for this person.
+          amount:
+            $ref: '#/$defs/amount'
+          vat_amount:
+            $ref: '#/$defs/amount'
+          currency:
+            $ref: '#/$defs/currency'
+          title:
+            type: string
+            description: 1 to 200 characters. What the person reads on the line (the merchant, what was bought).
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - report_id
+    - person_id
+    - month
+    - report_created
+    - report_state
+    - lines
+    - added
+    - already_there
+    - refused
+    properties:
+      report_id:
+        type:
+        - string
+        - 'null'
+        description: Null only when the person has no report for the month and no line could be added (none is created
+          empty).
+      person_id:
+        type: string
+      month:
+        $ref: '#/$defs/month'
+      report_created:
+        type: boolean
+        description: True when this call created the report.
+      report_state:
+        type:
+        - string
+        - 'null'
+        enum:
+        - draft
+        - submitted
+        - validated
+        - rejected
+        - null
+        description: The report's state after the call; null with `report_id`.
+      lines:
+        type: array
+        items:
+          $ref: '#/$defs/line_outcome'
+      added:
+        type: integer
+        minimum: 0
+      already_there:
+        type: integer
+        minimum: 0
+      refused:
+        type: integer
+        minimum: 0
+    $defs:
+      line_outcome:
+        type: object
+        additionalProperties: false
+        required:
+        - source_id
+        - outcome
+        properties:
+          source_id:
+            type: string
+          outcome:
+            type: string
+            enum:
+            - added
+            - already_there
+            - refused
+          reason:
+            type: string
+            description: 'Why a line was refused, `<code>: <sentence>`; absent otherwise.'
+          expense_line_id:
+            type: string
+            description: The line's id in the system, when it is known (added or already there).
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
 
 # How the platform runs this server on its fake: what switches it to the seeded instance, and the scenes that
 # instance serves (`BOOND_FAKE_SCENE`, set by the platform's eval instance). An administrator cannot reach it: no

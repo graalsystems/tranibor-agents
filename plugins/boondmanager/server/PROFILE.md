@@ -1,9 +1,11 @@
 # The BoondManager server: what it serves, and what it assumes
 
-The server implements two profiles as they are: `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`,
-nineteen operations: the same names, arguments, errors and idempotence) and, since 0.2.0, `hr-admin/hr-admin@1`
-(`plugins/hr-admin/profiles/PROFILE.md`, five read operations), which share `get_provider` and `list_absences`:
-twenty-two tools. This page holds only what those profiles cannot say about BoondManager: the call
+The server implements four profiles as they are: `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`,
+nineteen operations: the same names, arguments, errors and idempotence), since 0.2.0 `hr-admin/hr-admin@1`
+(`plugins/hr-admin/profiles/PROFILE.md`, five read operations), since 0.6.0 `crm/crm@1`
+(`plugins/crm/profiles/PROFILE.md`, nine reads and two writes), and since 0.7.0 `expenses/expenses@1`
+(`plugins/expenses/profiles/PROFILE.md`, two reads and one write). `get_provider` is in the four, `list_absences` in
+the first two: thirty-four tools. This page holds only what those profiles cannot say about BoondManager: the call
 ceiling, and every place the mapping is an assumption. **Where this page and the code differ, the code wins and this
 page is a bug.**
 
@@ -141,6 +143,48 @@ person sees that last line in the action. Not tried on a real tenant: refusing t
 
 A draft invoice is created with no tax rate ids (`taxRates: []`): a tenant that requires one needs the mapping
 extended. The server never issues, numbers, sends or pays an invoice.
+
+## The expenses profile (`expenses/expenses@1`)
+
+Why: a person's automation (core ADR 0334) reads card payments from the books and records them as lines of that
+person's expense report; the person confirms the batch. **Everything below follows BoondManager's public OpenAPI
+(`doc.boondmanager.com/api-externe`, read 2026-12-18) and was proved on a stand-in of its routes
+(`tests/test_card_expenses_api.py`), on the BoondManager simulator from 0.14.0 (`boondmanager-mock`, whose routes
+are written from the same OpenAPI; `tests/test_api_engine.py`) and on the fake: no call was made to a real
+BoondManager.**
+
+| Tool | BoondManager calls | Notes |
+|:--|:--|:--|
+| `list_expense_types` | `GET /resources/{id}` (its `agency`), `GET /agencies/{id}/activity-expenses` (`expenseTypes`) | `id` is the type's `reference`, `vat_rate` its `taxRate`; a type whose `state` is false is left out |
+| `record_card_expenses` | the two above, `GET /resources/{id}/expenses-reports` (the report of the `term`), `POST /expenses-reports` when there is none, `GET /expenses-reports/{id}` just before writing, `PUT /expenses-reports/{id}` with the whole `actualExpenses`, `GET` after | 7 calls for lines added to an existing report, 4 when every line is already there |
+
+- **A line is written once.** BoondManager's expense line has no reference field, so the line's id in its source is
+  written FIRST in its title, `[source:<id>] <title>`, and the report's titles are read before any write: a marker
+  that is there is `already_there`, whatever wrote it and whenever. First, so that a title BoondManager shortens
+  loses the person's words, not the marker. The precedent is the draft invoice's `tranibor-action:<key>` in its
+  information.
+- **One report per person and month** (`422`, code 3804, otherwise). When the `POST` fails, the report another call
+  made in between is looked for before the failure is answered. A new report is a draft (`savedAndNoValidation`).
+- **The whole array is sent.** BoondManager has no route for one line: lines are the report's `actualExpenses`, set
+  by `PUT /expenses-reports/{id}`, which the server assumes REPLACES the array. So the report is read again just
+  before the write, every line it holds is sent back with its `id` and the fields the PUT schema takes (its
+  `expenseType` by `reference`, its project, delivery and batch by `id`, its guests as read), then the new lines.
+  The report is read after the write: a line it had that is gone or whose amount changed, or a receipt (`file`) that
+  is gone, is a `backend_error` that names the lines, and every new marker must be there.
+- **A new line**: `startDate`, `number` (the next after the report's highest), `title`, `amountIncludingTax`,
+  `tax` (the `vat_amount`, when given), `currency` (the code mapped as everywhere; absent, BoondManager's default),
+  `activityType: internal`, no project, delivery or batch, not rebilled, not kilometric, no receipt.
+- **Only a draft report is written.** A report `waitingForValidation`, `validated`, `rejected` or `closed` is not
+  changed: its new lines are `refused` (`report_submitted`, ...), the ones already there `already_there`.
+- **Not proven, to check on a test person before use**: that the `PUT` replaces the array and keeps the lines sent
+  back with their `id` (and their receipts, which the PUT schema cannot carry); the length a `title` may have (the
+  OpenAPI does not say; the profile allows 200 characters plus the marker); that a line's `tax` is the VAT AMOUNT
+  (the OpenAPI types it as a number; an expense type's `taxRate` is a rate, so it could be one too); the shape of a
+  report read by `GET /resources/{id}/expenses-reports`; and receipts: `POST /documents` is not documented, so none is
+  sent and the person attaches them in BoondManager.
+- **Identity.** Like every call of this server, these are signed with the token of the person the call is made for. A
+  scheduled run with no person (core ADR 0334 §3) cannot read the expense types; the write is played as the person
+  who confirmed it.
 
 ## What BoondManager cannot serve
 

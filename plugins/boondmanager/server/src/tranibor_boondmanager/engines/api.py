@@ -39,7 +39,7 @@ import httpx
 from .. import hr, mapping
 from ..config import Settings
 from ..counter import CallCounter
-from ..errors import Conflict, Forbidden, NotFound, NotSupported
+from ..errors import BackendError, Conflict, Forbidden, NotFound, NotSupported
 from ..member import current_token
 from ..profile import Page, money, number, overlaps, paginate
 from ..rows import normalise_item
@@ -578,6 +578,32 @@ class ApiReader:
             items.append(mapping.expense_line(row, has_receipt=bool(has)))
         return Page(items=items, total=page.total, limit=limit, offset=offset)
 
+    # ── expense types (expenses/expenses@1) ──────────────────────────────────
+
+    async def expense_types(self, person_id: str) -> list[dict[str, Any]]:
+        """The expense types of the person's agency: `GET /resources/{id}` for the agency, then
+        `GET /agencies/{id}/activity-expenses` (`expenseTypes`, each `{reference, name, taxRate, state}` in
+        BoondManager's public OpenAPI; NOT measured on a tenant). A type whose `state` is false is left out."""
+        body = await self.client.get(f"/resources/{person_id}", missing_is="person")
+        agency = (((body.get("data") or {}).get("relationships") or {}).get("agency") or {}).get("data") or {}
+        if agency.get("id") is None:
+            raise NotSupported(f"person {person_id} has no agency in BoondManager, so no expense type is defined")
+        settings = await self.client.get(f"/agencies/{agency['id']}/activity-expenses", missing_is="agency")
+        types = ((settings.get("data") or {}).get("attributes") or {}).get("expenseTypes") or []
+        out: list[dict[str, Any]] = []
+        for kind in types:
+            if not isinstance(kind, dict) or kind.get("state") is False:
+                continue
+            reference, name = kind.get("reference"), str(kind.get("name") or "").strip()
+            if reference is None or not name:
+                continue
+            item: dict[str, Any] = {"id": str(reference), "name": name}
+            with contextlib.suppress(InvalidOperation, ValueError):
+                if kind.get("taxRate") is not None and (rate := Decimal(str(kind["taxRate"]))) >= 0:
+                    item["vat_rate"] = number(rate)
+            out.append(item)
+        return out
+
 
 def _window(start: date | None, end: date | None) -> dict[str, Any]:
     if start is None and end is None:
@@ -786,6 +812,171 @@ class ApiWriter:
             f"BoondManager has no route to reopen a {current} expenses report (only `unvalidate` of a validated one); "
             "nothing was written"
         )
+
+    # ── expense reports (expenses/expenses@1) ────────────────────────────────
+    # Everything below follows BoondManager's public OpenAPI and was NOT run against a real tenant: the routes, the
+    # body of `POST /expenses-reports`, and above all that `PUT /expenses-reports/{id}` REPLACES `actualExpenses` with
+    # the array it is sent (so the array is re-read just before and sent whole, each line it had echoed with its `id`),
+    # the length a `title` may have, what `tax` means (an amount here) and whether a line's receipt survives the PUT
+    # (the PUT schema has no `file`: the read after the write checks it). See server/PROFILE.md.
+
+    async def _expense_report_data(self, report_id: str) -> dict[str, Any]:
+        body = await self.client.get(f"/expenses-reports/{report_id}", missing_is="expenses report")
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise BackendError(f"BoondManager answered GET /expenses-reports/{report_id} without its data")
+        return data
+
+    @staticmethod
+    def _expense_report(report_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        attributes = data.get("attributes") or {}
+        raw_state = str(attributes.get("state"))
+        state = mapping.REPORT_STATE.get(raw_state)
+        if state is None:
+            raise NotSupported(f"expenses report state {raw_state!r} is not one this server knows")
+        closed = bool(attributes.get("closed"))
+        return {
+            "id": report_id,
+            "month": str(attributes.get("term") or "")[:7],
+            "state": state,
+            "closed": closed,
+            "editable": raw_state == "savedAndNoValidation" and not closed,
+            "lines": [
+                {"id": str(item.get("id")), "title": str(item.get("title") or "")}
+                for item in attributes.get("actualExpenses") or []
+                if isinstance(item, dict)
+            ],
+        }
+
+    async def find_expense_report(self, person_id: str, month: str) -> dict[str, Any] | None:
+        """`GET /resources/{id}/expenses-reports` (the person's reports, `term` on each), walked."""
+        rows = await self.client.walk(f"/resources/{person_id}/expenses-reports", missing_is="person")
+        ids = sorted(
+            (str(r.get("id")) for r in rows if str((r.get("attributes") or {}).get("term") or "")[:7] == month),
+            key=lambda i: (int(i), i) if i.isdigit() else (0, i),
+        )
+        if not ids:
+            return None
+        return self._expense_report(ids[0], await self._expense_report_data(ids[0]))
+
+    async def create_expense_report(self, person_id: str, month: str) -> dict[str, Any]:
+        """`POST /expenses-reports` with the term and the resource. BoondManager holds one report per person and month
+        (422, code 3804): when the POST fails, the report a concurrent call made is looked for before failing."""
+        body = {
+            "data": {
+                "type": "expensesreport",
+                "attributes": {"term": month},
+                "relationships": {"resource": {"data": {"id": person_id, "type": "resource"}}},
+            }
+        }
+        try:
+            created = await self.client.request("POST", "/expenses-reports", json_body=body)
+        except BackendError:
+            if (existing := await self.find_expense_report(person_id, month)) is not None:
+                return existing
+            raise
+        report_id = str((created.get("data") or {}).get("id") or "")
+        if not report_id:
+            raise BackendError("BoondManager created an expenses report and gave no id")
+        return self._expense_report(report_id, await self._expense_report_data(report_id))
+
+    async def append_expense_lines(self, report_id: str, lines: list[Any]) -> dict[str, Any]:
+        data = await self._expense_report_data(report_id)  # read again just before the write
+        before = self._expense_report(report_id, data)
+        if not before["editable"]:
+            why = "closed" if before["closed"] else before["state"]
+            raise Conflict(f"report_{why}: the expenses report {report_id} is {why}; nothing was written")
+        existing = [i for i in (data.get("attributes") or {}).get("actualExpenses") or [] if isinstance(i, dict)]
+        titles = " ".join(str(i.get("title") or "") for i in existing)
+        numbers = [i["number"] for i in existing if isinstance(i.get("number"), int)]
+        sent = [_echo_expense(item) for item in existing]
+        following = max(numbers, default=0)
+        for line in lines:
+            if f"[source:{line.source_id}]" in titles:
+                continue
+            following += 1
+            sent.append(_new_expense(line, following))
+        if len(sent) == len(existing):
+            return before
+        await self.client.request(
+            "PUT",
+            f"/expenses-reports/{report_id}",
+            json_body={"data": {"type": "expensesreport", "attributes": {"actualExpenses": sent}}},
+        )
+        after_data = await self._expense_report_data(report_id)
+        after_items = {
+            str(i.get("id")): i
+            for i in (after_data.get("attributes") or {}).get("actualExpenses") or []
+            if isinstance(i, dict)
+        }
+        lost = [
+            str(item.get("id"))
+            for item in existing
+            if str(item.get("id")) not in after_items
+            or after_items[str(item.get("id"))].get("amountIncludingTax") != item.get("amountIncludingTax")
+            or (item.get("file") and not after_items[str(item.get("id"))].get("file"))
+        ]
+        if lost:
+            raise BackendError(
+                f"the expenses report {report_id} read after the write no longer holds, unchanged, the line(s) "
+                f"{', '.join(lost)} it had (amount or receipt): BoondManager's PUT did not keep them. Check the report "
+                "in BoondManager; nothing will be written to it again until it is checked"
+            )
+        return self._expense_report(report_id, after_data)
+
+
+#: The fields of a line `PUT /expenses-reports/{id}` takes back as they were read (public OpenAPI, "Update").
+_ECHOED = (
+    "startDate", "number", "title", "currency", "exchangeRate", "numberOfKilometers", "amountIncludingTax", "tax",
+    "reinvoiced", "isKilometricExpense", "activityType", "guestResources", "guestResourcesManual", "guestContacts",
+    "guestContactsManual", "guestCandidates", "guestCandidatesManual",
+)  # fmt: skip
+
+
+def _relation_id(value: Any) -> Any:
+    if not isinstance(value, dict):
+        return None
+    if value.get("id") is not None:
+        return value["id"]
+    data = value.get("data")
+    return data.get("id") if isinstance(data, dict) else None
+
+
+def _echo_expense(item: dict[str, Any]) -> dict[str, Any]:
+    """A line the report already holds, sent back as it was read: its `id`, its fields, its relations by id."""
+    out: dict[str, Any] = {"id": item.get("id")}
+    out.update({key: item[key] for key in _ECHOED if key in item})
+    kind = item.get("expenseType")
+    reference = kind.get("reference") if isinstance(kind, dict) else None
+    out["expenseType"] = {"reference": reference} if reference is not None else {"data": None}
+    for relation in ("delivery", "batch", "project"):
+        identifier = _relation_id(item.get(relation))
+        out[relation] = {"id": str(identifier)} if identifier is not None else {"data": None}
+    return out
+
+
+def _new_expense(line: Any, position: int) -> dict[str, Any]:
+    """A new line ("Create" in the public OpenAPI): an internal expense, no project, not rebilled, no receipt."""
+    out: dict[str, Any] = {
+        "startDate": line.date,
+        "number": position,
+        "title": line.title,
+        "amountIncludingTax": float(Decimal(line.amount)),
+        "reinvoiced": False,
+        "isKilometricExpense": False,
+        "activityType": "internal",
+        "expenseType": {"reference": int(line.expense_type_id)}
+        if line.expense_type_id.isdigit()
+        else {"reference": line.expense_type_id},
+        "delivery": {"data": None},
+        "batch": {"data": None},
+        "project": {"data": None},
+    }
+    if line.vat_amount is not None:
+        out["tax"] = float(Decimal(line.vat_amount))  # an amount: what BoondManager's `tax` means is not proven
+    if line.currency is not None:
+        out["currency"] = next(code for code, iso in mapping.CURRENCY.items() if iso == line.currency)
+    return out
 
 
 def _marker(action_key: str) -> str:

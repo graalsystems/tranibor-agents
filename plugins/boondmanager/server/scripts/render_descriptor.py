@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Print the `operations` of `servers/boondmanager.yaml` from the time-billing, hr-admin and crm profiles.
+"""Print the `operations` of `servers/boondmanager.yaml` from the time-billing, hr-admin, crm and expenses profiles.
 
-The descriptor must serve every tool of both profiles with the same access, a governance never weaker and schemas
+The descriptor must serve every tool of the four profiles with the same access, a governance never weaker and schemas
 the core's validator can compare with the profile's (`input_schema` and `output_schema`, `$defs` at their root,
 core ADR 0224). They are the profile's own, so they are generated, never typed: run this when the profile moves
 and paste the result (`tests/test_descriptor.py` fails on any difference).

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The operations of the time-billing, hr-admin and crm profiles, independent of MCP and of the engine.
+"""The operations of the time-billing, hr-admin, crm and expenses profiles, independent of MCP and of the engine.
 
-Thirty-two tools: the nineteen of `time-billing/time-billing@1`, the three more of `hr-admin/hr-admin@1`
+Thirty-four tools: the nineteen of `time-billing/time-billing@1`, the three more of `hr-admin/hr-admin@1`
 (`list_leave_balances`, `list_movements`, `list_pay_variables`; its `get_provider` and `list_absences` are the same
-tools), and the ten more of `crm/crm@1` (its `get_provider` is the same tool), served by their own engine
-(`CrmBackend`).
+tools), the ten more of `crm/crm@1` (its `get_provider` is the same tool), served by their own engine
+(`CrmBackend`), and the two more of `expenses/expenses@1` (`list_expense_types`, `record_card_expenses`; its
+`get_provider` is the same tool).
 
 Each method validates its arguments (typed filters, bounded pages, dates, months, decimal amounts written as
 text), calls the backend (`engines/base.py`) and returns a plain dict. The rules that hold whatever the engine is
@@ -20,6 +21,9 @@ live here:
 - **No bank detail.** Nothing here takes or returns one; `refuse_bank_details` (app.py, on every call) and the
   closed shapes keep it that way.
 - **Arithmetic is code.** A draft's line amounts and total are computed here, exactly, never by the caller.
+- **A recorded expense line is written once.** `record_card_expenses` writes `[source:<source_id>]` first in each line's
+  title and reads the report back before writing: a line whose marker is there is `already_there`, whoever wrote it
+  and whenever. The marker goes first so that a title the system shortens loses the person's words, not the marker.
 """
 
 from __future__ import annotations
@@ -34,9 +38,10 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from . import crm
-from .engines.base import Backend, CrmBackend, InvoiceLine, NewInvoice
-from .errors import Conflict, NotSupported, Refused
+from .engines.base import Backend, CrmBackend, InvoiceLine, NewExpenseLine, NewInvoice
+from .errors import BackendError, Conflict, NotSupported, Refused
 from .hr import BALANCE_KINDS, MOVEMENT_KINDS, PAY_KINDS, PAY_STATES
+from .mapping import CURRENCY
 from .profile import (
     DEFAULT_PAGE,
     MAX_LINES,
@@ -46,6 +51,7 @@ from .profile import (
     decode_cursor,
     money,
     number,
+    paginate,
     parse_amount,
     parse_date,
     parse_month,
@@ -55,6 +61,11 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _KEY = re.compile(r"^[\x21-\x7e]{1,200}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _UNITS = ("day", "hour", "fixed_price")
+#: A line's id in the system it was read from, as `[source:<id>]` holds it (no `]`, no space).
+_SOURCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+_MARKER = re.compile(r"\[source:([A-Za-z0-9][A-Za-z0-9._:-]{0,63})\]")
+_CURRENCIES = frozenset(CURRENCY.values())
+MAX_EXPENSE_TITLE = 200
 
 PEOPLE_KINDS = ("employee", "freelance", "other")
 PERSON_STATUS = ("active", "inactive")
@@ -465,6 +476,15 @@ class TimeBillingTools:
         )
         return _page(page, "expense_lines")
 
+    async def list_expense_types(
+        self, person_id: str, limit: int = DEFAULT_PAGE, cursor: str | None = None
+    ) -> dict[str, Any]:
+        """The expense types in use for the person, by name then id (`expenses/expenses@1`)."""
+        limit, offset = _paging(limit, cursor)
+        types = await self.backend.expense_types(_identifier(person_id, "person_id"))
+        rows = sorted(types, key=lambda t: (str(t["name"]).casefold(), str(t["id"])))
+        return _page(paginate(rows, limit, offset), "expense_types")
+
     # ─────────────────────────── writes ───────────────────────────
 
     async def create_invoice_draft(
@@ -726,6 +746,84 @@ class TimeBillingTools:
 
         return await self._write("delete_activity", action_key, {"activity_id": aid, "reason": why}, perform)
 
+    async def record_card_expenses(
+        self,
+        person_id: str,
+        month: str,
+        lines: list[dict[str, Any]],
+        action_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Add lines to the person's report of the month, each at most once (`expenses/expenses@1`).
+
+        The order: the expense types and the report are read; a line whose marker the report holds is
+        `already_there`; the others are `refused` when the report is no longer a draft, when their type is not one
+        of the person's or their date is not in the month; what is left is written in ONE change of the report
+        (created first when there is none and something is to be added), then read back: a line the read does not
+        show is a `backend_error`, never a silent `added`."""
+        pid = _identifier(person_id, "person_id")
+        term = parse_month(month, "month")
+        built = _expense_lines(lines)
+
+        async def perform() -> dict[str, Any]:
+            types = {str(t["id"]) for t in await self.backend.expense_types(pid)}
+            report = await self.backend.find_expense_report(pid, term)
+            outcomes: dict[str, dict[str, Any]] = {}
+            present = _markers(report) if report is not None else {}
+            for line in built:
+                if line.source_id in present:
+                    outcomes[line.source_id] = {
+                        "outcome": "already_there",
+                        "expense_line_id": present[line.source_id],
+                    }
+                elif report is not None and not report["editable"]:
+                    why = "report_closed" if report.get("closed") else f"report_{report['state']}"
+                    outcomes[line.source_id] = _refused(
+                        why, f"the report {report['id']} is {report['state']}: it is not changed behind its person"
+                    )
+                elif line.expense_type_id not in types:
+                    outcomes[line.source_id] = _refused(
+                        "unknown_expense_type",
+                        f"{line.expense_type_id!r} is not an expense type in use for {pid} (see list_expense_types)",
+                    )
+                elif line.date[:7] != term:
+                    outcomes[line.source_id] = _refused("date_outside_month", f"{line.date} is not in {term}")
+            to_add = [line for line in built if line.source_id not in outcomes]
+            created = False
+            if to_add:
+                if report is None:
+                    report = await self.backend.create_expense_report(pid, term)
+                    created = True
+                    if not report["editable"]:
+                        raise BackendError(f"the report {report['id']} BoondManager created is not a draft")
+                report = await self.backend.append_expense_lines(str(report["id"]), to_add)
+                after = _markers(report)
+                missing = [line.source_id for line in to_add if line.source_id not in after]
+                if missing:
+                    raise BackendError(
+                        f"the report {report['id']} read after the write does not hold the lines of "
+                        f"{', '.join(missing)}: check it in BoondManager before proposing them again"
+                    )
+                for line in to_add:
+                    outcomes[line.source_id] = {"outcome": "added", "expense_line_id": after[line.source_id]}
+            answered = [{"source_id": line.source_id, **outcomes[line.source_id]} for line in built]
+            count = {kind: sum(1 for o in answered if o["outcome"] == kind) for kind in _OUTCOMES}
+            return {
+                "report_id": str(report["id"]) if report is not None else None,
+                "person_id": pid,
+                "month": term,
+                "report_created": created,
+                "report_state": report["state"] if report is not None else None,
+                "lines": answered,
+                **count,
+            }
+
+        return await self._write(
+            "record_card_expenses",
+            action_key,
+            {"person_id": pid, "month": term, "lines": [vars(line) for line in built]},
+            perform,
+        )
+
 
 def _invoice_lines(lines: object) -> list[InvoiceLine]:
     if not isinstance(lines, list) or not lines:
@@ -769,4 +867,72 @@ def _invoice_lines(lines: object) -> list[InvoiceLine]:
     return built
 
 
-__all__ = ["TimeBillingTools"]
+_OUTCOMES = ("added", "already_there", "refused")
+
+
+def _refused(code: str, sentence: str) -> dict[str, Any]:
+    return {"outcome": "refused", "reason": f"{code}: {sentence}"}
+
+
+def marker(source_id: str) -> str:
+    """What a recorded line's title starts with: the source line's id, read back to never write it twice."""
+    return f"[source:{source_id}]"
+
+
+def _markers(report: dict[str, Any]) -> dict[str, str]:
+    """Source id to the system's line id (`<report>:<line>`), for every marker in the report's lines' titles."""
+    found: dict[str, str] = {}
+    for line in report.get("lines") or []:
+        for source_id in _MARKER.findall(str(line.get("title") or "")):
+            found.setdefault(source_id, f"{report['id']}:{line['id']}")
+    return found
+
+
+def _expense_lines(lines: object) -> list[NewExpenseLine]:
+    if not isinstance(lines, list) or not lines:
+        raise Refused("no_lines: record_card_expenses needs at least one line")
+    if len(lines) > MAX_LINES:
+        raise Refused(f"lines holds at most {MAX_LINES} lines")
+    required = {"source_id", "date", "expense_type_id", "amount", "title"}
+    allowed = required | {"vat_amount", "currency"}
+    built: list[NewExpenseLine] = []
+    seen: set[str] = set()
+    for index, line in enumerate(lines, start=1):
+        if not isinstance(line, dict) or not required <= set(line):
+            raise Refused(f"line {index} needs {', '.join(sorted(required))}")
+        if unknown := sorted(set(line) - allowed):
+            raise Refused(f"line {index}: unknown field {unknown[0]!r}")
+        source_id = _text(line["source_id"], f"line {index} source_id", limit=64)
+        if not _SOURCE_ID.match(source_id):
+            raise Refused(f"line {index} source_id is letters, digits and . _ : - (at most 64), got {source_id!r}")
+        if source_id in seen:
+            raise Refused(f"duplicate_source_id: {source_id!r} is given twice; nothing was written")
+        seen.add(source_id)
+        day = parse_date(line["date"], f"line {index} date").isoformat()
+        amount = parse_amount(line["amount"], f"line {index} amount", positive=True)
+        vat = (
+            parse_amount(line["vat_amount"], f"line {index} vat_amount", positive=False)
+            if line.get("vat_amount") is not None
+            else None
+        )
+        if vat is not None and vat > amount:
+            raise Refused(f"line {index} vat_amount is more than its amount")
+        currency = line.get("currency")
+        if currency is not None and currency not in _CURRENCIES:
+            raise Refused(f"line {index} currency must be one of {', '.join(sorted(_CURRENCIES))}, got {currency!r}")
+        title = _text(line["title"], f"line {index} title", limit=MAX_EXPENSE_TITLE)
+        built.append(
+            NewExpenseLine(
+                source_id=source_id,
+                date=day,
+                expense_type_id=_identifier(line["expense_type_id"], f"line {index} expense_type_id"),
+                amount=money(amount),
+                title=f"{marker(source_id)} {title}",
+                vat_amount=money(vat) if vat is not None else None,
+                currency=currency,
+            )
+        )
+    return built
+
+
+__all__ = ["TimeBillingTools", "marker"]

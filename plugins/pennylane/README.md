@@ -7,8 +7,8 @@ API's shape, not a dependency: its operations do not follow the profile, and the
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.1.0; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
-| Server descriptor | [`servers/pennylane.yaml`](servers/pennylane.yaml) | the image, `implements: [accounting/accounting@1]`, the nine reads with the profile's own schemas, egress `app.pennylane.com`, the fake |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.2.0; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
+| Server descriptor | [`servers/pennylane.yaml`](servers/pennylane.yaml) | the image, `implements: [accounting/accounting@1]`, the nine reads with the profile's own schemas, the two card reads with their own closed schemas, egress `app.pennylane.com`, the fake |
 | Server | [`server/`](server) | Python 3.12, `mcp`, `httpx`; built, signed (cosign, keyless) and published by CI |
 | Procedure | [`procedures/connector.mcp.pennylane.md`](procedures/connector.mcp.pennylane.md) | the five read scopes of the token and no other, the mapping, the limits, the errors |
 | Evals | [`server/evals/accounting-stories.yaml`](server/evals/accounting-stories.yaml) | twelve stories of a finance team, played on the fake by `server/tests/test_evals.py`, with the guards removed to prove they go red |
@@ -17,6 +17,12 @@ API's shape, not a dependency: its operations do not follow the profile, and the
 
 - Nine tools, all reads: `get_provider`, `list_customer_invoices`, `get_customer_invoice`, `list_receipts`,
   `list_unreconciled_transactions`, `list_supplier_invoices`, `get_supplier_invoice`, `list_suppliers`, `get_supplier`.
+- **Since 0.2.0, two reads of its own** (in no profile; their contract is the descriptor's closed shapes), for a
+  person's automation that records company card payments as expense lines (core ADR 0334):
+  `list_card_expenses` (the payments made with the cards of Pennylane's business account, filtered by card, cardholder,
+  dates and bank account, each with the VAT of the ONE supplier invoice Pennylane matched to it) and
+  `get_card_expense_receipt` (that invoice's file, as a link Pennylane signs for about 30 minutes). No new scope:
+  `transactions:readonly` and `supplier_invoices:readonly` are enough.
 - **One credential**: a company API token with five read scopes (`customer_invoices`, `supplier_invoices`, `customers`,
   `suppliers`, `transactions`, all `:readonly`), sealed by the platform. Only `GET`, only `app.pennylane.com`.
 - **No payment, no write, no bank detail.** An argument named or shaped like an IBAN or BIC is refused before anything
@@ -39,6 +45,15 @@ plain-text 429, IBANs in the data). `tests/test_against_mock.py` plays it on `pe
 Boréal Conseil's 60 customer and 34 supplier invoices) and is skipped where the mock is not installed, CI included.
 
 **Not proved**: anything against a live Pennylane account. See the procedure's last section.
+
+## Versions
+
+- **0.2.0** - `list_card_expenses` and `get_card_expense_receipt`. From what API v2 is measured to give: no card object
+  and no card filter, so the movements of the range are read whole (date and bank account filtered by Pennylane) and the
+  card ones kept here; a movement has no VAT, so it is the matched supplier invoice's, given only when that invoice's
+  total is the payment; a payment still pending at the card is not in Pennylane. The fake company gains four card
+  payments (no other read changes).
+- **0.1.0** - the provider of `accounting/accounting@1`.
 
 ## Run it on the fake
 

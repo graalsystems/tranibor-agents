@@ -3,8 +3,8 @@ id: connector.mcp.mcp.lacydon
 title: Connect Lacydon, the graal Data Platform, as the compute connector
 applies_to: {connector: mcp/mcp, preset: lacydon}
 audience: org_admin
-version: 1
-reviewed: 2026-12-08
+version: 2
+reviewed: 2026-12-20
 vendor_docs:
   - {title: "RFC 6749 §4.4: Client Credentials Grant", url: "https://www.rfc-editor.org/rfc/rfc6749#section-4.4"}
   - {title: "MCP specification: transports (Streamable HTTP)", url: "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"}
@@ -97,7 +97,7 @@ human approval of a Lacydon workflow), the other write tools, or any tool that d
   cap (`compute_limits`) estimates with, read from the price grid (`/prices`, product type `INSTANCE`, monthly
   price / 43,200). The submit agent sizes its worst case with it. A type with no price in the grid answers
   `price_per_minute: null`: under a cost cap a run on it is refused (`AGENT_RUN_COST_UNKNOWN`), so post a price
-  for every type the agent may use. A Lacydon older than graalsystems/lacydon#1042 gives no price at all: the
+  for every type the agent may use. A Lacydon older than 0.1.0 gives no price at all: the
   agent then needs a price in the request, or stops and asks.
 - **A refusal names its rule.** A write the agent policy refuses answers an `AGENT_*` code and a reason
   (`AGENT_JOB_TYPE_NOT_ALLOWED`, `AGENT_INSTANCE_TYPE_NOT_ALLOWED`, `AGENT_RUN_COST_EXCEEDED`, ...). A Tranibor

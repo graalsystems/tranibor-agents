@@ -151,7 +151,7 @@ def test_the_plugin_loads_with_no_server_and_no_agent_of_its_own() -> None:
     from tranibor_core.plugins import load_directory
 
     plugin = load_directory(PLUGIN)
-    assert (plugin.name, plugin.version) == ("personal-assistant", "0.1.0")
+    assert (plugin.name, plugin.version) == ("personal-assistant", "0.1.1")
     assert plugin.servers == {}, "a plugin that brings a server cannot be installed where no plugin server runs"
     assert plugin.agents == {}, "the agents are the `requests` plugin's, named by reference, never copied"
     assert plugin.assistants == {} and plugin.matrix_cases == {} and plugin.procedures == ()

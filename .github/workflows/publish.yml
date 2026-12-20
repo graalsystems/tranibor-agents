@@ -22,8 +22,8 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io/graalsystems/tranibor-agents
-  # The core whose `tranibor plugin` validates and packs; the same commit as ci.yml (the v0.30.2 tag of graalsystems/tranibor).
-  TRANIBOR_REF: 206176dd9af43ed7a0d0c100a74351268d39f8eb
+  # The core whose `tranibor plugin` validates and packs; the same commit as ci.yml (the v0.33.4 tag of graalsystems/tranibor).
+  TRANIBOR_REF: 742265c57f556db5b38895ac284ee807b80c0f99
   # The cosign release the core's API verifies with (docker/api.Dockerfile).
   COSIGN_RELEASE: v3.1.3
   ORAS_VERSION: 1.3.1

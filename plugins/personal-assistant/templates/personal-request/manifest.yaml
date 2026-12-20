@@ -3,7 +3,7 @@ apiVersion: tranibor/v1
 kind: Template
 metadata:
   name: personal-request
-  version: 0.1.0
+  version: 0.1.1
   display: Personal assistant · your requests
   description: >-
     Write what you need, in your own words. An agent turns it into a one-page brief (the need, the

@@ -60,25 +60,3 @@ review:
 # The software-delivery plugin's section (the core's ADR 0181 C2), as `solo` writes it: nothing here delivers code.
 delivery:
   scope: { max_diff_files: 60, max_diff_lines: 3000 }
-  release_train:
-    dev: { mode: auto_sync }
-    staging: { mode: train, schedule: "*/30 9-19 * * 1-5", batch_max: 10, soak_minutes: 10 }
-    prod:
-      mode: train
-      schedule: "0 10,14,17 * * 1-4"
-      timezone: Europe/Paris
-      windows: ["Mon-Thu 09:00-18:00"]
-      batch_min: 1
-      batch_max: 8
-      soak_minutes: 20
-      approval: { group: release-captains, required: true, timeout_hours: 4 }
-      canary: { steps: [10, 50, 100], analysis: slo-default, step_minutes: [10, 15, 0] }
-      express_lane:
-        label: hotfix
-        soak_minutes: 5
-        skip_schedule: true
-        approval: { group: release-captains, required: true }
-      freeze: false
-      auto_rollback: true
-      freeze_on_rollback: true
-      terraform: { via: atlantis, apply_requires_approval: true }

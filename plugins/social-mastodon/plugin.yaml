@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# The social-mastodon plugin: the Mastodon provider of the `social/social@1` profile (plugin `social`). It brings one MCP
+# server, `social-mastodon`, that serves the profile's seven operations on a Mastodon instance, as each member with
+# an access token of their own, and the procedure that connects it. It brings no agent and no template: the agents that
+# publish name the profile, never this network.
+#
+# Every write waits for a person's approval. Nothing here favourites, replies, boosts, follows or sends a message.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: social-mastodon
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Mastodon as a social network an organisation publishes on, on one instance, as each member with an access token of
+    their own: their account as the author, a status, its replies and its figures, and, each under a person's approval,
+    publishing a status and deleting it. Implements social@1. No engagement, no message.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.33.4: `required` member secret fields (the core's ADR 0334 §10), and the floor of the `social` profile.
+  core: ">=0.33.4,<1.0.0"
+requires:
+  plugins:
+    - {name: social, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/social-mastodon.yaml]

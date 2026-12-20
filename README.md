@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-53-2563eb?style=flat-square" alt="53 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-54-2563eb?style=flat-square" alt="54 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -151,6 +151,7 @@ flowchart LR
 | [`data-compute`](plugins/data-compute) | Offload a long computation (minutes to hours) to a data platform: an agent sizes and submits it within budget, a step waits with no model, an agent reports, a person accepts |
 | [`data-compute-lacydon`](plugins/data-compute-lacydon) | [Lacydon](https://github.com/graalsystems/lacydon), the open-source core of the graal Data Platform, as the `compute` connector of `data-compute` |
 | [`sas-migration`](plugins/sas-migration) | Migrate a SAS estate to Python/PySpark program by program, with a proof of equivalence: the original and the conversion run on the same inputs, a job compares the outputs, a person validates |
+| [`community-watch`](plugins/community-watch) | What the public says about a project, read only: Hacker News and GitHub mentions outside the organisation's own repositories, and the repositories' figures; an agent flags what needs a person's answer within 48 business hours and drafts it, never posting 🧪 |
 
 ### 🧱 Building blocks
 

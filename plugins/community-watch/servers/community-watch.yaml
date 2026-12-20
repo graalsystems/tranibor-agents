@@ -1,0 +1,210 @@
+# SPDX-License-Identifier: Apache-2.0
+# The community-watch MCP server, as the platform runs and governs it (ADR 0096). Source: ../server.
+# It reads what the public says about a project, from public sources only: Hacker News through Algolia's search API,
+# and GitHub's search and repository APIs. It writes nothing anywhere (every operation is `access: read`), holds no
+# identity of its own but an optional GitHub token that raises GitHub's limit, and stores nothing. Reddit is
+# deliberately not a source: its API needs a registered application and Reddit's agreement for a commercial use.
+name: community-watch
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/community-watch-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    own_organisations:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9-]{0,38}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}){0,9}$"
+      description: >-
+        The organisation's own GitHub organisations, comma separated (up to 10): a mention inside them is the team's,
+        not the public's, and `github_mentions` leaves it out.
+      x-env: COMMUNITY_WATCH_OWN_ORGANISATIONS
+    github_token:
+      type: string
+      description: >-
+        Optional. A GitHub token that reads public repositories and nothing else (a fine-grained token with "Public
+        repositories (read-only)"). Without it GitHub allows 60 calls an hour and no discussion search; with it, 5,000
+        an hour and `kind: discussion`.
+      x-env: COMMUNITY_WATCH_GITHUB_TOKEN
+secret_fields: [github_token]
+
+# The only hosts the server may reach.
+egress:
+  hosts: [hn.algolia.com, api.github.com]
+
+# Four reads, nothing else: no operation writes, votes, comments, stars or replies. Every title, comment and body in a
+# result is written by strangers, trimmed and returned as data, with the author's username only.
+operations:
+- name: search_hacker_news
+  access: read
+  description: Hacker News stories or comments that mention a query since a date, newest first, through Algolia's
+    search; comments trimmed to 500 characters, authors as usernames.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required: [query]
+    properties:
+      query: {type: string, minLength: 2, maxLength: 100, description: The words searched, without double quotes.}
+      since: {type: string, description: 'A date (YYYY-MM-DD) or an RFC 3339 time, at most 365 days back; 7 days when absent.'}
+      kind: {type: string, enum: [story, comment], default: story}
+      limit: {type: integer, minimum: 1, maximum: 50, default: 20}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [query, kind, since, as_of, total, hits]
+    properties:
+      query: {type: string}
+      kind: {type: string, enum: [story, comment]}
+      since: {type: string}
+      as_of: {type: string}
+      total: {type: integer, description: What Algolia counts as matching; `hits` holds at most `limit` of them.}
+      hits:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, kind, author, created_at, link]
+          properties:
+            id: {type: string}
+            kind: {type: string, enum: [story, comment]}
+            title: {type: string}
+            url: {type: string}
+            text: {type: string, maxLength: 500}
+            author: {type: string}
+            points: {type: integer}
+            comments: {type: integer}
+            story_id: {type: string}
+            story_title: {type: string}
+            created_at: {type: string}
+            link: {type: string, description: The item on news.ycombinator.com.}
+- name: get_hacker_news_thread
+  access: read
+  description: One Hacker News story with its points, its whole comment count and its first 30 top-level comments,
+    each trimmed to 500 characters with its reply count.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required: [item_id]
+    properties:
+      item_id: {type: string, pattern: "^[0-9]{1,12}$"}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [id, kind, author, created_at, link, points, comment_count, top_comments, as_of]
+    properties:
+      id: {type: string}
+      kind: {type: string}
+      title: {type: string}
+      url: {type: string}
+      text: {type: string, maxLength: 500}
+      author: {type: string}
+      created_at: {type: string}
+      link: {type: string}
+      points: {type: integer}
+      comment_count: {type: integer}
+      top_comments:
+        type: array
+        maxItems: 30
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, author, text, created_at, replies]
+          properties:
+            id: {type: string}
+            author: {type: string}
+            text: {type: string, maxLength: 500}
+            created_at: {type: string}
+            replies: {type: integer}
+      as_of: {type: string}
+- name: github_mentions
+  access: read
+  description: GitHub issues, pull requests or (with the connector's github_token) discussions that mention a query
+    since a date, outside the organisation's own GitHub organisations, newest first; bodies trimmed to 500 characters.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required: [query]
+    properties:
+      query: {type: string, minLength: 2, maxLength: 100}
+      since: {type: string}
+      kind: {type: string, enum: [any, issue, pull_request, discussion], default: any}
+      limit: {type: integer, minimum: 1, maximum: 50, default: 20}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [query, kind, since, as_of, excluded_organisations, total, mentions]
+    properties:
+      query: {type: string}
+      kind: {type: string}
+      since: {type: string}
+      as_of: {type: string}
+      excluded_organisations: {type: array, items: {type: string}}
+      total: {type: integer}
+      mentions:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [kind, repository, number, title, author, state, comments, created_at, url, excerpt]
+          properties:
+            kind: {type: string, enum: [issue, pull_request, discussion]}
+            repository: {type: string}
+            number: {type: integer}
+            title: {type: string}
+            author: {type: string}
+            state: {type: string}
+            comments: {type: integer}
+            created_at: {type: string}
+            url: {type: string}
+            excerpt: {type: string, maxLength: 500}
+- name: repository_signals
+  access: read
+  description: The public figures of up to 10 GitHub repositories - stars, forks, open issues, watchers, last push and
+    latest release.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required: [repositories]
+    properties:
+      repositories:
+        type: array
+        minItems: 1
+        maxItems: 10
+        items: {type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [repositories, as_of]
+    properties:
+      as_of: {type: string}
+      repositories:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [repository, stars, forks, open_issues, watchers, pushed_at, archived, latest_release]
+          properties:
+            repository: {type: string}
+            stars: {type: integer}
+            forks: {type: integer}
+            open_issues: {type: integer}
+            watchers: {type: integer}
+            pushed_at: {type: string}
+            archived: {type: boolean}
+            latest_release:
+              type: [object, "null"]
+              additionalProperties: false
+              required: [tag, published_at]
+              properties:
+                tag: {type: string}
+                published_at: {type: string}
+
+# How the platform runs this server on its fake for the eval matrix (core #1372): the variable that switches it to its
+# seeded in-memory sources (server/src/tranibor_community_watch/fake.py), which no configuration field reaches.
+fake:
+  env: {COMMUNITY_WATCH_FAKE: "1"}
+  scenes: [default]

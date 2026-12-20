@@ -10,10 +10,10 @@ permissions:
 
 env:
   # The core whose validator, packer, eval matrix and publication library every job runs: the commit of
-  # the graalsystems/tranibor v0.30.2 tag (ADR 0232: the `tracker.update` effect; ADR 0233: a template's
-  # list of trackers; its template conformance requires `apiVersion: tranibor/v1`; before it, ADR 0224's
-  # plugin profiles of 0.30.1, ADRs 0196-0202 and ADR 0181's windows of 0.29.0). publish.yml pins the same commit.
-  TRANIBOR_REF: 206176dd9af43ed7a0d0c100a74351268d39f8eb
+  # the graalsystems/tranibor v0.33.4 tag (ADR 0334 §10: `required` on a server's member secret field; before it,
+  # v0.30.2: ADR 0232's `tracker.update` effect, ADR 0233's list of trackers, ADR 0224's plugin profiles of 0.30.1,
+  # ADRs 0196-0202 and ADR 0181's windows of 0.29.0). publish.yml pins the same commit.
+  TRANIBOR_REF: 742265c57f556db5b38895ac284ee807b80c0f99
 
 jobs:
   servers:

@@ -1,0 +1,30 @@
+---
+title: "Social networks: the social plugin and its providers"
+sidebar_label: Social networks
+description: "The social plugin: the social/social@1 profile, the contract any provider's server serves to publish for an organisation on a social network. The provider today: social-linkedin."
+profile: social/social@1
+provider_labels: "social-linkedin: LinkedIn"
+---
+
+# Social networks: the social plugin and its providers
+
+`social` is a profile plugin (core ADR 0224): it declares what a server must serve to publish for an organisation on a
+social network, whatever the network, and runs no server itself. A provider plugin brings a server that implements the
+profile. The provider today is `social-linkedin`, on LinkedIn's Posts API, as each person with their own consent.
+
+## What the social plugin brings
+
+| Part | Name | What it does |
+|:--|:--|:--|
+| Profile | `social/social@1` | 5 reads (the authors a person may publish as, a post, its comments, its figures, the instance) and 1 governed write with its compensation (publish a post, delete it) |
+
+Every publication waits for a person's approval, and nothing in the profile likes, follows, comments or sends a
+message: engagement stays a person's gesture. The full contract, with the arguments, the errors, the idempotence key
+and the compensation of every tool, is
+[PROFILE.md](https://github.com/graalsystems/tranibor-agents/blob/main/plugins/social/profiles/PROFILE.md).
+
+## Install
+
+Install `social` and a provider plugin: `social-linkedin`, whose setup page follows this one. Agents name the profile,
+never a network, so another network is one more provider without changing a workflow. Several instances (several
+networks, or several organisations) are told apart by `get_provider`.

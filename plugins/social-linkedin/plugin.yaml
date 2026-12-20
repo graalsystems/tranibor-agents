@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# The social-linkedin plugin: the LinkedIn provider of the `social/social@1` profile (plugin `social`). It brings one MCP
+# server, `social-linkedin`, that serves the profile's seven operations on LinkedIn's Posts API, as each person with
+# their own consent (the person, and the pages they administer), and the procedure that connects it. It brings no
+# agent and no template: the agents that publish name the profile, never this network, so another network is another
+# provider without changing a workflow.
+#
+# Every write waits for a person's approval. Nothing here likes, comments, follows or sends a message.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: social-linkedin
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    LinkedIn as a social network an organisation publishes on, as each person with their own consent: the authors they
+    may publish as (themselves, the pages they administer), a page's posts, comments and figures, and, each under a
+    person's approval, publishing a post and deleting it. Implements social@1. No engagement, no message.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.33.4: `user_consent` connected accounts with a revocation endpoint, and the floor of the `social` profile.
+  core: ">=0.33.4,<1.0.0"
+requires:
+  plugins:
+    - {name: social, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/social-linkedin.yaml]

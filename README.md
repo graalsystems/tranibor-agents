@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-49-2563eb?style=flat-square" alt="49 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-51-2563eb?style=flat-square" alt="51 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -121,6 +121,10 @@ flowchart LR
 | [`documents-sharepoint`](plugins/documents-sharepoint) | SharePoint and OneDrive as each person, with their delegated permissions only; reads Excel, Word, PowerPoint, PDF and more as text 🧪 |
 | [`documents-confluence`](plugins/documents-confluence) | Confluence Cloud as each person, with their own credentials; pages read as Markdown 🧪 |
 | [`microsoft-365`](plugins/microsoft-365) | Calendar, mail and Teams chats as each person, with their delegated permissions only, through Microsoft Graph |
+
+| Profile | Providers |
+| :-- | :-- |
+| [`social`](plugins/social): the authors a person may publish as, a post, its comments and its figures; a post published, or deleted, as a governed write; no like, follow, comment or message by an agent | [`social-linkedin`](plugins/social-linkedin) 🧪 |
 
 ### 💶 Finance, HR and purchasing
 

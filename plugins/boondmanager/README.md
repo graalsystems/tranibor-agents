@@ -39,6 +39,9 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.7.1** - the member's `user_token` is `required: true` (core >= 0.33.2, ADR 0334 §10): a call for a member who has
+  not set it is refused by the platform before it leaves, with the link to My account, instead of reaching the
+  server and coming back `not linked`. The core floor moves to 0.33.2, the first core that reads `required`.
 - **0.7.0** - the provider of `expenses/expenses@1` (new plugin `expenses`, required): `list_expense_types` and
   `record_card_expenses`, what a person's automation (core ADR 0334) needs to record company card payments as lines of
   that person's expense report. A new report is created when the month has none; the lines it holds are sent back

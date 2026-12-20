@@ -111,10 +111,13 @@ secret_fields: [client_token, client_key]
 # `X-Tranibor-Member-Secret-User-Token`, and the server signs the call to BoondManager with it, so BoondManager
 # decides what that member may read. There is NO organisation-level user token and no fallback: a call without it
 # is answered `not linked`, a scheduled or person-less call included (the platform sends nothing for those).
+# `required: true` (core >= 0.33.2, ADR 0334 §10): the platform refuses a call before it leaves when the member has not
+# set it (`member_secret_missing`, with the link to My account), and treats the connector as the person's identity.
 member_secret_fields:
   - name: user_token
     title: BoondManager API user token
     description: In BoondManager, your profile > API / configuration (the userToken generated for your own user).
+    required: true
 
 # The only host the server may reach: BoondManager's API.
 egress:

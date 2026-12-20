@@ -106,6 +106,15 @@ config_schema:
         won and 2 is lost (BoondManager's own codes) and every other state is open. Set, it replaces that list whole,
         and a code it does not list is open: list your postponed or abandoned states here.
       x-env: BOOND_OPPORTUNITY_OUTCOMES
+    verify_member_identity:
+      type: boolean
+      default: false
+      description: >-
+        Optional. On, every call checks that the API user token a member gave in Tranibor is their own: BoondManager
+        says whose token it is (its login and e-mail), and a token that belongs to another account than the person's
+        Tranibor address is refused before anything is read or written. It costs one counted call per token and per
+        hour. The login or the first e-mail of each BoondManager user must then be their Tranibor address.
+      x-env: BOOND_VERIFY_MEMBER_IDENTITY
 secret_fields: [client_token, client_key]
 # Each member's own API user token (core ADR 0278): the platform sends it on a call made for that person, in
 # `X-Tranibor-Member-Secret-User-Token`, and the server signs the call to BoondManager with it, so BoondManager
@@ -118,6 +127,9 @@ member_secret_fields:
     title: BoondManager API user token
     description: In BoondManager, your profile > API / configuration (the userToken generated for your own user).
     required: true
+# The address of the person a call is made for, sent with their token (core ADR 0339): what the option
+# `verify_member_identity` compares with the owner BoondManager gives for the token. Not a secret.
+member_email: true
 
 # The only host the server may reach: BoondManager's API.
 egress:

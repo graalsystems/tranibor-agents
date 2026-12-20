@@ -144,8 +144,13 @@ def test_the_rest_of_the_descriptor() -> None:
     assert {p["x-env"] for p in properties.values()} == {
         "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY", "BOOND_VALIDATOR_RESOURCE_ID",
         "BOOND_DAILY_CALL_LIMIT", "BOOND_INACTIVE_RESOURCE_STATES", "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
-        "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES", "BOOND_OPPORTUNITY_OUTCOMES",
+        "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES", "BOOND_OPPORTUNITY_OUTCOMES", "BOOND_VERIFY_MEMBER_IDENTITY",
     }  # fmt: skip
+    # The check of a member's token (core ADR 0339): off unless an administrator turns it on, and the platform
+    # sends the person's address with their token.
+    assert properties["verify_member_identity"] == {**properties["verify_member_identity"], "type": "boolean"}
+    assert properties["verify_member_identity"]["default"] is False
+    assert d["member_email"] is True
 
 
 def test_a_configuration_saved_before_0_4_0_is_still_accepted_and_nothing_else_unknown_is() -> None:

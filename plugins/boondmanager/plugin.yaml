@@ -16,7 +16,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.7.1
+  version: 0.8.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -26,7 +26,7 @@ metadata:
     card payments into (each line once, under approval). Implements time-billing@1, hr-admin@1, crm@1 and expenses@1.
     No salary, no bank detail.
   homepage: https://github.com/graalsystems/tranibor-agents
-  core: ">=0.33.2,<1.0.0"
+  core: ">=0.33.6,<1.0.0"
 requires:
   plugins:
     - {name: time-billing, version: ">=0.1.0,<1.0.0"}

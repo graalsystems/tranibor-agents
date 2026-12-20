@@ -36,6 +36,14 @@ too: answers are always current, and every request counts against the ceiling.
   Without it a call that reaches BoondManager is `not linked` (nothing is sent or counted); there is no
   organisation-level user token and no fallback, because the platform sends nothing both for a call with no person
   and for a person who has set nothing. Tokens never appear in a log or an error.
+- **Whose token it is (option `verify_member_identity`, off by default).** Nothing in the signature says that the
+  `userToken` a member typed is their own. With the option on, the platform sends the address of the person the call
+  is made for (`X-Tranibor-Member-Email`, core ADR 0339, declared by `member_email: true`); the server reads
+  `GET /application/current-user` with the token, keeps only its `login` and `email1` (casefolded, under a digest of
+  the token, for an hour) and refuses the call `not linked` when the person's address is neither. One counted call
+  per token per hour. Measured on a production tenant (2026-12-20, read only, values never printed): `login` and
+  `email1` are both addresses and equal, case ignored; the answer also holds the `userToken` itself, which the server
+  never logs or returns. A tenant whose logins are not its people's addresses cannot use the option.
 - **No redirect is followed, nothing is retried, and the server reaches only the host of `base_url`.**
 
 ## The HR profile (`hr-admin/hr-admin@1`)

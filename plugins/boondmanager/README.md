@@ -39,6 +39,11 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.8.0** - the option `verify_member_identity` (off by default): every call checks that the member's API user token
+  belongs to the person it is made for, from BoondManager's `current-user` (its login or first e-mail against the
+  person's address, which the platform sends since `member_email: true`, core ADR 0339), and a colleague's token is
+  refused `not linked` before anything is read or written. One counted call per token per hour. The core floor moves to
+  0.33.6, the first core that knows `member_email`.
 - **0.7.1** - the member's `user_token` is `required: true` (core >= 0.33.2, ADR 0334 §10): a call for a member who has
   not set it is refused by the platform before it leaves, with the link to My account, instead of reaching the
   server and coming back `not linked`. The core floor moves to 0.33.2, the first core that reads `required`.

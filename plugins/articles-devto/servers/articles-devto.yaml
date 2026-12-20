@@ -1,0 +1,476 @@
+# SPDX-License-Identifier: Apache-2.0
+# The dev.to server of the `articles/articles@1` profile (plugins/articles), as the platform runs and governs it (ADR
+# 0096). Source: ../server. It publishes as ONE dev.to account, the organisation's, with its API key (a sealed secret of
+# the connector), and reaches dev.to only. It stores nothing.
+name: articles-devto
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/articles-devto-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+implements: [articles/articles@1]
+
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [api_key]
+  properties:
+    api_key:
+      type: string
+      minLength: 8
+      description: The organisation's dev.to API key (dev.to, Settings, Extensions, DEV Community API Keys). A sealed secret, sent to dev.to only.
+      x-env: DEVTO_API_KEY
+    daily_write_limit:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 10
+      description: The most drafts and publications this server writes in one UTC day; one beyond answers `rate_limited` and is not sent.
+      x-env: DEVTO_DAILY_WRITE_LIMIT
+    instance:
+      type: string
+      description: The name `get_provider` reports for this instance; leave it empty to use `devto`.
+      x-env: DEVTO_INSTANCE
+    entity:
+      type: string
+      description: The organisation this instance publishes for, reported by `get_provider`.
+      x-env: DEVTO_ENTITY
+secret_fields: [api_key]
+
+# The only host the server may reach. Fixed: an administrator cannot send the key elsewhere.
+egress:
+  hosts: [dev.to]
+
+# The profile's seven operations, with its schemas (`tranibor plugin validate --profiles-from` proves they keep it).
+# Every write is `human_approval: true`, a floor no organisation lowers, and takes the platform's `action_key` (filled by
+# the platform, never by the agent). dev.to cannot delete an article: `create_draft` has no compensation (a draft is
+# seen by nobody but the account), and a publication is undone by `unpublish_article`, which makes it a draft again.
+operations:
+- name: get_provider
+  access: read
+  description: Which platform, which account and which organisation this instance serves. An agent reads it on every instance
+    of the profile first, to pick the instance of the platform it is asked to publish on.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    $ref: '#/$defs/provider'
+    $defs:
+      provider:
+        type: object
+        additionalProperties: false
+        required:
+        - instance
+        - provider
+        properties:
+          instance:
+            type: string
+            description: The name of this instance of the server (its connector name).
+          provider:
+            type: string
+            description: The platform behind it, e.g. its product name.
+          account:
+            type: string
+            description: The account's name on the platform.
+          entity:
+            type: string
+            description: The organisation this instance publishes for.
+- name: list_articles
+  access: read
+  description: The account's own articles, drafts and published alike, most recent first. `status` keeps the drafts or the
+    published ones.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties:
+      status:
+        type: string
+        enum:
+        - draft
+        - published
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - articles
+    - total
+    - next_cursor
+    properties:
+      articles:
+        type: array
+        items:
+          $ref: '#/$defs/article'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      article:
+        type: object
+        additionalProperties: false
+        required:
+        - article_id
+        - title
+        - status
+        - url
+        - tags
+        properties:
+          article_id:
+            type: string
+          title:
+            type: string
+          status:
+            type: string
+            enum:
+            - draft
+            - published
+          url:
+            type: string
+            description: The article's address on the platform; for a draft, an address only the account can open.
+          tags:
+            type: array
+            items:
+              type: string
+          canonical_url:
+            type: string
+          cover_image_url:
+            type: string
+          published_at:
+            $ref: '#/$defs/time'
+          body_markdown:
+            type: string
+            description: Given by `get_article` only.
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: get_article
+  access: read
+  description: One of the account's articles, with its body.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article
+    properties:
+      article:
+        $ref: '#/$defs/article'
+    $defs:
+      article:
+        type: object
+        additionalProperties: false
+        required:
+        - article_id
+        - title
+        - status
+        - url
+        - tags
+        properties:
+          article_id:
+            type: string
+          title:
+            type: string
+          status:
+            type: string
+            enum:
+            - draft
+            - published
+          url:
+            type: string
+            description: The article's address on the platform; for a draft, an address only the account can open.
+          tags:
+            type: array
+            items:
+              type: string
+          canonical_url:
+            type: string
+          cover_image_url:
+            type: string
+          published_at:
+            $ref: '#/$defs/time'
+          body_markdown:
+            type: string
+            description: Given by `get_article` only.
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: get_article_stats
+  access: read
+  description: The figures of one of the account's articles as the platform counts them now. A figure the platform does
+    not give is null, never estimated.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - stats
+    properties:
+      stats:
+        $ref: '#/$defs/stats'
+    $defs:
+      stats:
+        type: object
+        additionalProperties: false
+        required:
+        - article_id
+        - as_of
+        - views
+        - reactions
+        - comments
+        properties:
+          article_id:
+            type: string
+          as_of:
+            $ref: '#/$defs/time'
+          views:
+            type:
+            - integer
+            - 'null'
+          reactions:
+            type:
+            - integer
+            - 'null'
+          comments:
+            type:
+            - integer
+            - 'null'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: create_draft
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Writes a DRAFT on the platform, seen by nobody but the account: a title, a Markdown body, tags, the canonical
+    address of the original (the organisation''s own site). Publishes nothing. A replay with the same `action_key`, or an
+    article of the account already at the same canonical address, returns that article and writes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - body_markdown
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 250
+        description: 'At most 250 characters; a platform that takes fewer refuses with `refused: too_long`.'
+      body_markdown:
+        type: string
+        minLength: 1
+        maxLength: 200000
+      tags:
+        type: array
+        items:
+          type: string
+          pattern: ^[a-z0-9]{1,30}$
+        description: 'Lower-case letters and digits; a platform that takes fewer than the list refuses with `refused: too_many_tags`
+          (dev.to: 4).'
+      canonical_url:
+        type: string
+        format: uri
+        pattern: ^https://
+        description: The address of the original, on the organisation's own site, so that search engines credit it.
+      cover_image_url:
+        type: string
+        format: uri
+        pattern: ^https://
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - created
+    - article
+    properties:
+      article_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action, or an article at the same canonical address, already existed.
+      article:
+        $ref: '#/$defs/article'
+    $defs:
+      article:
+        type: object
+        additionalProperties: false
+        required:
+        - article_id
+        - title
+        - status
+        - url
+        - tags
+        properties:
+          article_id:
+            type: string
+          title:
+            type: string
+          status:
+            type: string
+            enum:
+            - draft
+            - published
+          url:
+            type: string
+            description: The article's address on the platform; for a draft, an address only the account can open.
+          tags:
+            type: array
+            items:
+              type: string
+          canonical_url:
+            type: string
+          cover_image_url:
+            type: string
+          published_at:
+            $ref: '#/$defs/time'
+          body_markdown:
+            type: string
+            description: Given by `get_article` only.
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: publish_article
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  compensation:
+    operation: unpublish_article
+    arguments:
+      article_id: '{{ result.article_id }}'
+      reason: Publication undone.
+  description: Makes a draft of the account public. Publishing an article already public changes nothing.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - changed
+    - article
+    properties:
+      article_id:
+        type: string
+      changed:
+        type: boolean
+        description: False when the article was already public.
+      article:
+        $ref: '#/$defs/article'
+    $defs:
+      article:
+        type: object
+        additionalProperties: false
+        required:
+        - article_id
+        - title
+        - status
+        - url
+        - tags
+        properties:
+          article_id:
+            type: string
+          title:
+            type: string
+          status:
+            type: string
+            enum:
+            - draft
+            - published
+          url:
+            type: string
+            description: The article's address on the platform; for a draft, an address only the account can open.
+          tags:
+            type: array
+            items:
+              type: string
+          canonical_url:
+            type: string
+          cover_image_url:
+            type: string
+          published_at:
+            $ref: '#/$defs/time'
+          body_markdown:
+            type: string
+            description: Given by `get_article` only.
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: unpublish_article
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Withdraws a public article of the account: it becomes a draft again, seen by nobody but the account (the
+    compensation of `publish_article`). Withdrawing a draft changes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+      reason:
+        type: string
+        maxLength: 500
+        description: Why, for the platform's journal; never sent to the platform.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - changed
+    properties:
+      article_id:
+        type: string
+      changed:
+        type: boolean
+        description: False when the article was already a draft.
+
+# How the platform runs this server on its fake for the eval matrix (core #1372): the variable that switches it to its
+# seeded in-memory dev.to (server/src/tranibor_articles_devto/fake.py), which no configuration field reaches. The
+# platform adds its own token (TRANIBOR_SERVER_TOKEN) and nothing of the configuration.
+fake:
+  env: {DEVTO_FAKE: "1"}
+  scenes: [default]

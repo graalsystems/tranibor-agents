@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `articles` plugin: the `articles/articles@1` profile, the contract any long-form publishing platform's server must
+# serve for an organisation (its own articles, one, and its figures, read; a draft written, then published, then
+# unpublished, each a governed write). It brings no server, agent or template: a provider plugin brings a server that
+# `implements: [articles/articles@1]` (the first is `articles-devto`), and the agents that use the profile come with the
+# workflows that need them.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: articles
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of a long-form publishing platform an organisation writes on: its own articles, one article and its
+    figures, read; and, each under a person's approval, a draft written on the platform, its publication and its
+    withdrawal. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.33.4,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/articles.yaml]

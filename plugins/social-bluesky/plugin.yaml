@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# The social-bluesky plugin: the Bluesky provider of the `social/social@1` profile (plugin `social`). It brings one MCP
+# server, `social-bluesky`, that serves the profile's seven operations on Bluesky (the AT Protocol), as each member with
+# an app password of their own, and the procedure that connects it. It brings no agent and no template: the agents that
+# publish name the profile, never this network.
+#
+# Every write waits for a person's approval. Nothing here likes, replies, follows or sends a message.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: social-bluesky
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Bluesky as a social network an organisation publishes on, as each member with an app password of their own: their
+    account as the author, a post, its replies and its figures, and, each under a person's approval, publishing a post
+    and deleting it. Implements social@1. No engagement, no message.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.33.4: `required` member secret fields (the core's ADR 0334 §10), and the floor of the `social` profile.
+  core: ">=0.33.4,<1.0.0"
+requires:
+  plugins:
+    - {name: social, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/social-bluesky.yaml]

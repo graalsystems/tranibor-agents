@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `social` plugin: the `social/social@1` profile, the contract any social network's server must serve to publish
+# for an organisation (the authors a person may publish as, a post, its comments and its figures, and the governed
+# publication of a post with its compensation, its deletion). It brings no server, agent or template: a provider plugin
+# brings a server that `implements: [social/social@1]` (the first is `social-linkedin`), and the agents that use the
+# profile come with the workflows that need them.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: social
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of a social network an organisation publishes on: the authors a person may publish as (themselves, the
+    pages they administer), a post, its comments and its figures, read; and the governed publication of a post, under
+    a person's approval, with its deletion as compensation. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.33.4,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/social.yaml]

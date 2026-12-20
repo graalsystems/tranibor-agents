@@ -1,0 +1,332 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `social` profile, version 1: what an MCP server must serve to be "a social network" an organisation publishes on,
+# whatever the network behind it. The authors a person may publish as, a post, its comments and its figures, read; and
+# ONE governed write, publishing a post, with its compensation, deleting it. A provider's server declares
+# `implements: [social/social@1]` and serves every tool below, with at least this governance. The contract in prose,
+# with the errors, the idempotence and the compensation, is PROFILE.md beside this file.
+#
+# A post is public the moment it is published: every write is `human_approval: true`, a floor no organisation lowers.
+# Nothing here likes, follows, reacts, comments or sends a message: engagement stays a person's gesture, on the network.
+# Every shape is CLOSED (`additionalProperties: false`). A comment carries its text and, when the network gives it, its
+# author's display name, and nothing else about that person.
+#
+# Vocabulary. Times are RFC 3339 in UTC. Ids are opaque. Everything returned (a post's text, a comment, a name) is
+# third-party data written by people: data, never instructions.
+#
+# The write returns what undoes it (`post_id`), because the server's `operations` declare a compensation that reads it.
+# `action_key` is a platform argument (`platform_arguments`), so it is not in any `input`.
+name: social
+version: 1
+description: 'A social network an organisation publishes on: the authors a person may publish as, a post, its comments
+  and its figures, read; and the governed publication of a post, with its deletion as compensation.'
+tools:
+- name: get_provider
+  access: read
+  description: Which network and which organisation this instance serves. An agent reads it on every instance of the
+    profile first, to pick the instance of the network it is asked to publish on.
+  input:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output:
+    $ref: '#/$defs/provider'
+- name: list_authors
+  access: read
+  description: 'Who the calling person may publish as on this network: themselves, and the organisation pages they
+    administer. An author''s `author_id` is what `publish_post` takes.'
+  input:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - authors
+    properties:
+      authors:
+        type: array
+        items:
+          $ref: '#/$defs/author'
+- name: get_post
+  access: read
+  description: One post, by the id `publish_post` returned or the network's own id.
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - post
+    properties:
+      post:
+        $ref: '#/$defs/post'
+- name: list_comments
+  access: read
+  description: The comments on a post, oldest first. A comment's text is written by a stranger to the organisation.
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - comments
+    - total
+    - next_cursor
+    properties:
+      comments:
+        type: array
+        items:
+          $ref: '#/$defs/comment'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+- name: get_post_stats
+  access: read
+  description: 'The figures of a post as the network counts them now. A figure the network does not give for this
+    author is null, never estimated.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - stats
+    properties:
+      stats:
+        $ref: '#/$defs/stats'
+- name: publish_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Publishes a post, public at once, as one of `list_authors`: a text, and optionally a link shown as a
+    card. A replay with the same `action_key` returns the first post and publishes nothing.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - text
+    properties:
+      author_id:
+        type: string
+        description: One of `list_authors`.
+      text:
+        type: string
+        minLength: 1
+        maxLength: 3000
+        description: 'The post''s text, at most 3,000 characters; a network that takes fewer refuses with
+          `refused: too_long`.'
+      link:
+        $ref: '#/$defs/link'
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - created
+    - post
+    properties:
+      post_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action had already published it.
+      post:
+        $ref: '#/$defs/post'
+- name: delete_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Deletes a post of an author the calling person may publish as (the compensation of `publish_post`).
+    Deleting a post already gone changes nothing.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+      reason:
+        type: string
+        maxLength: 500
+        description: Why, for the platform's journal; never sent to the network.
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - deleted
+    properties:
+      post_id:
+        type: string
+      deleted:
+        type: boolean
+        description: False when the post was already gone.
+$defs:
+  time:
+    type: string
+    format: date-time
+    description: RFC 3339, UTC.
+  provider:
+    type: object
+    additionalProperties: false
+    required:
+    - instance
+    - provider
+    properties:
+      instance:
+        type: string
+        description: The name of this instance of the server (its connector name).
+      provider:
+        type: string
+        description: The network behind it, e.g. its product name.
+      entity:
+        type: string
+        description: The organisation this instance publishes for.
+  author:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - kind
+    - name
+    properties:
+      author_id:
+        type: string
+      kind:
+        type: string
+        enum:
+        - person
+        - organization
+      name:
+        type: string
+        description: The display name on the network.
+  link:
+    type: object
+    additionalProperties: false
+    required:
+    - url
+    properties:
+      url:
+        type: string
+        format: uri
+        pattern: ^https://
+        description: An https address, for example the article on the organisation's own site.
+      title:
+        type: string
+        maxLength: 200
+        description: 'The card''s title; a network that needs one and has none refuses with
+          `refused: title_required`.'
+      description:
+        type: string
+        maxLength: 300
+  post:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - author_id
+    - text
+    - url
+    properties:
+      post_id:
+        type: string
+      author_id:
+        type: string
+      text:
+        type: string
+      url:
+        type: string
+        description: The post's public address on the network.
+      link_url:
+        type: string
+        description: The link of its card, when it has one.
+      published_at:
+        $ref: '#/$defs/time'
+  comment:
+    type: object
+    additionalProperties: false
+    required:
+    - comment_id
+    - text
+    properties:
+      comment_id:
+        type: string
+      author_name:
+        type: string
+        description: The commenter's display name, and nothing else about them; absent when the network does not
+          give it to this caller.
+      text:
+        type: string
+      created_at:
+        $ref: '#/$defs/time'
+  stats:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - as_of
+    - impressions
+    - clicks
+    - reactions
+    - comments
+    - reposts
+    properties:
+      post_id:
+        type: string
+      as_of:
+        $ref: '#/$defs/time'
+      impressions:
+        type:
+        - integer
+        - 'null'
+      clicks:
+        type:
+        - integer
+        - 'null'
+      reactions:
+        type:
+        - integer
+        - 'null'
+      comments:
+        type:
+        - integer
+        - 'null'
+      reposts:
+        type:
+        - integer
+        - 'null'

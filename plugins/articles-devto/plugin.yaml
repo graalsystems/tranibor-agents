@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# The articles-devto plugin: the dev.to provider of the `articles/articles@1` profile (plugin `articles`). It brings one
+# MCP server, `articles-devto`, that serves the profile's seven operations on dev.to's Forem API as the organisation's
+# account, and the procedure that connects it. It brings no agent and no template: the agents that publish name the
+# profile, never this platform.
+#
+# Every write waits for a person's approval. dev.to cannot delete an article: a publication is undone by making it a
+# draft again.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: articles-devto
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    dev.to as a long-form platform an organisation publishes on, as its account: its articles, one article and its
+    figures, and, each under a person's approval, a draft, its publication and its withdrawal. The original stays on the
+    organisation's site (canonical address). Implements articles@1.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.33.4,<1.0.0"
+requires:
+  plugins:
+    - {name: articles, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/articles-devto.yaml]

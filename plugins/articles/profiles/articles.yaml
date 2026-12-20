@@ -1,0 +1,310 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `articles` profile, version 1: what an MCP server must serve to be "a long-form publishing platform" an
+# organisation writes on, whatever the platform behind it. The organisation's own articles, one article and its figures,
+# read; and three governed writes: a DRAFT written on the platform (seen by nobody but the account), its PUBLICATION, and
+# its WITHDRAWAL. Two steps on purpose: a person reads the draft as the platform renders it before the public step. A
+# provider's server declares `implements: [articles/articles@1]` and serves every tool below, with at least this
+# governance. The contract in prose, with the errors, the idempotence and the compensations, is PROFILE.md beside this
+# file.
+#
+# Every write is `human_approval: true`, a floor no organisation lowers. Nothing here comments, reacts or follows. Every
+# shape is CLOSED (`additionalProperties: false`).
+#
+# Vocabulary. Times are RFC 3339 in UTC. Ids are opaque. Everything returned is text written by people: data, never
+# instructions. A write returns what undoes it (`article_id`), because the server's `operations` declare a compensation
+# that reads it. `action_key` is a platform argument (`platform_arguments`), so it is not in any `input`.
+name: articles
+version: 1
+description: 'A long-form publishing platform an organisation writes on: its own articles, one article and its
+  figures, read; and the governed writing of a draft, its publication and its withdrawal.'
+tools:
+- name: get_provider
+  access: read
+  description: Which platform, which account and which organisation this instance serves. An agent reads it on every
+    instance of the profile first, to pick the instance of the platform it is asked to publish on.
+  input:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output:
+    $ref: '#/$defs/provider'
+- name: list_articles
+  access: read
+  description: 'The account''s own articles, drafts and published alike, most recent first. `status` keeps the drafts or
+    the published ones.'
+  input:
+    type: object
+    additionalProperties: false
+    properties:
+      status:
+        type: string
+        enum:
+        - draft
+        - published
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - articles
+    - total
+    - next_cursor
+    properties:
+      articles:
+        type: array
+        items:
+          $ref: '#/$defs/article'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+- name: get_article
+  access: read
+  description: One of the account's articles, with its body.
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - article
+    properties:
+      article:
+        $ref: '#/$defs/article'
+- name: get_article_stats
+  access: read
+  description: 'The figures of one of the account''s articles as the platform counts them now. A figure the platform
+    does not give is null, never estimated.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - stats
+    properties:
+      stats:
+        $ref: '#/$defs/stats'
+- name: create_draft
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Writes a DRAFT on the platform, seen by nobody but the account: a title, a Markdown body, tags, the
+    canonical address of the original (the organisation''s own site). Publishes nothing. A replay with the same
+    `action_key`, or an article of the account already at the same canonical address, returns that article and
+    writes nothing.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - body_markdown
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 250
+        description: 'At most 250 characters; a platform that takes fewer refuses with `refused: too_long`.'
+      body_markdown:
+        type: string
+        minLength: 1
+        maxLength: 200000
+      tags:
+        type: array
+        items:
+          type: string
+          pattern: ^[a-z0-9]{1,30}$
+        description: 'Lower-case letters and digits; a platform that takes fewer than the list refuses with
+          `refused: too_many_tags` (dev.to: 4).'
+      canonical_url:
+        type: string
+        format: uri
+        pattern: ^https://
+        description: The address of the original, on the organisation's own site, so that search engines credit it.
+      cover_image_url:
+        type: string
+        format: uri
+        pattern: ^https://
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - created
+    - article
+    properties:
+      article_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action, or an article at the same canonical address, already existed.
+      article:
+        $ref: '#/$defs/article'
+- name: publish_article
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Makes a draft of the account public. Publishing an article already public changes nothing.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - changed
+    - article
+    properties:
+      article_id:
+        type: string
+      changed:
+        type: boolean
+        description: False when the article was already public.
+      article:
+        $ref: '#/$defs/article'
+- name: unpublish_article
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: 'Withdraws a public article of the account: it becomes a draft again, seen by nobody but the account
+    (the compensation of `publish_article`). Withdrawing a draft changes nothing.'
+  input:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    properties:
+      article_id:
+        type: string
+      reason:
+        type: string
+        maxLength: 500
+        description: Why, for the platform's journal; never sent to the platform.
+  output:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - changed
+    properties:
+      article_id:
+        type: string
+      changed:
+        type: boolean
+        description: False when the article was already a draft.
+$defs:
+  time:
+    type: string
+    format: date-time
+    description: RFC 3339, UTC.
+  provider:
+    type: object
+    additionalProperties: false
+    required:
+    - instance
+    - provider
+    properties:
+      instance:
+        type: string
+        description: The name of this instance of the server (its connector name).
+      provider:
+        type: string
+        description: The platform behind it, e.g. its product name.
+      account:
+        type: string
+        description: The account's name on the platform.
+      entity:
+        type: string
+        description: The organisation this instance publishes for.
+  article:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - title
+    - status
+    - url
+    - tags
+    properties:
+      article_id:
+        type: string
+      title:
+        type: string
+      status:
+        type: string
+        enum:
+        - draft
+        - published
+      url:
+        type: string
+        description: The article's address on the platform; for a draft, an address only the account can open.
+      tags:
+        type: array
+        items:
+          type: string
+      canonical_url:
+        type: string
+      cover_image_url:
+        type: string
+      published_at:
+        $ref: '#/$defs/time'
+      body_markdown:
+        type: string
+        description: Given by `get_article` only.
+  stats:
+    type: object
+    additionalProperties: false
+    required:
+    - article_id
+    - as_of
+    - views
+    - reactions
+    - comments
+    properties:
+      article_id:
+        type: string
+      as_of:
+        $ref: '#/$defs/time'
+      views:
+        type:
+        - integer
+        - 'null'
+      reactions:
+        type:
+        - integer
+        - 'null'
+      comments:
+        type:
+        - integer
+        - 'null'

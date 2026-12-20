@@ -95,6 +95,16 @@ def _state_map(raw: str, name: str, values: tuple[str, ...], default: Mapping[in
     return out
 
 
+def _boolean(source: Mapping[str, str], name: str) -> bool:
+    """`true`/`false` as the platform writes a boolean field (also `1`/`0`, `yes`/`no`); empty is false."""
+    raw = (source.get(name) or "").strip().lower()
+    if raw in ("", "false", "0", "no"):
+        return False
+    if raw in ("true", "1", "yes"):
+        return True
+    raise ValueError(f"{name} must be true or false, got {raw!r}")
+
+
 def _integer(source: Mapping[str, str], name: str, default: int) -> int:
     raw = source.get(name) or ""
     try:
@@ -137,6 +147,9 @@ class Settings(BaseModel):
     order_states: dict[int, str] = dict(ORDER_STATUS)
     #: An opportunity stage code to the CRM profile's outcome; a code it does not list is `open`.
     opportunity_outcomes: dict[int, str] = dict(OPPORTUNITY_OUTCOME)
+    #: Check, on every call, that the member's user token belongs to the person the call is made for (core ADR
+    #: 0339): off by default.
+    verify_member_identity: bool = False
 
     @model_validator(mode="after")
     def _a_configuration_this_version_serves(self) -> Settings:
@@ -195,6 +208,7 @@ class Settings(BaseModel):
             "order_states": _state_map(
                 source.get("BOOND_ORDER_STATES") or "", "BOOND_ORDER_STATES", ORDER_STATUS_VALUES, ORDER_STATUS
             ),
+            "verify_member_identity": _boolean(source, "BOOND_VERIFY_MEMBER_IDENTITY"),
             "opportunity_outcomes": _state_map(
                 source.get("BOOND_OPPORTUNITY_OUTCOMES") or "",
                 "BOOND_OPPORTUNITY_OUTCOMES",

@@ -42,7 +42,8 @@ from .engines.base import Backend, Composite, CrmBackend
 from .engines.crm_fake import FakeCrm
 from .engines.fake import FakeBoond
 from .errors import BoondError, Refused
-from .member import acting_with, token_from_headers
+from .identity import IdentityCheck
+from .member import acting_with, email_from_headers, has_token, token_from_headers
 from .profile import DEFAULT_PAGE, refuse_bank_details
 from .redaction import RedactingFilter
 from .tools import TimeBillingTools
@@ -154,6 +155,8 @@ class Runtime:
         self.fake: FakeBoond | None = None
         self.fake_crm: FakeCrm | None = None
         self.counter: CallCounter | None = None
+        #: The check that a member's token is their own (option `verify_member_identity`); never on the fake.
+        self.identity: IdentityCheck | None = None
         if backend is None:
             if settings.fake:
                 self.fake = FakeBoond(settings.scene, settings.pay_kinds)
@@ -171,6 +174,8 @@ class Runtime:
 
         self.counter = CallCounter(settings.daily_call_limit, settings.call_counter_path)
         reader, writer, client = build_api_backends(settings, self.counter)
+        if settings.verify_member_identity:
+            self.identity = IdentityCheck(client)
         self.crm: CrmBackend = ApiCrm(client, settings)
         provider = {"instance": settings.instance, "provider": "BoondManager"}
         if settings.entity:
@@ -180,6 +185,9 @@ class Runtime:
 
 class BoondServer(MCPServer):
     """The MCP server, refusing on the raw call what a typed signature would drop silently."""
+
+    #: Set by `build_server` from the runtime: the check of the member's identity, or `None` when it is off.
+    identity: IdentityCheck | None = None
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:
         try:
@@ -196,12 +204,23 @@ class BoondServer(MCPServer):
         arguments = {("from_" if key == "from" else key): value for key, value in arguments.items()}
         # The member's own token (core ADR 0278), for this call only; absent, a call that reaches BoondManager is
         # answered `not linked` (see member.py).
-        with acting_with(token_from_headers(getattr(context, "headers", None))):
+        headers = getattr(context, "headers", None)
+        with acting_with(token_from_headers(headers)):
+            # With the option on (core ADR 0339), a token that belongs to another BoondManager account than the
+            # person's is refused here, before the tool reaches anything. Without a token, the tool's own call
+            # answers `not linked`, as before.
+            if self.identity is not None and has_token():
+                try:
+                    await self.identity.verify(email_from_headers(headers))
+                except BoondError as error:
+                    log.info("tool_failed", code=error.code, reason=str(error), tool=name)
+                    raise ToolError(f"Error executing tool {name}: {error}") from error
             return await super().call_tool(name, arguments, context)
 
 
 def build_server(runtime: Runtime) -> MCPServer:
     server = BoondServer(name="boondmanager", version=__version__, instructions=INSTRUCTIONS)
+    server.identity = runtime.identity
     tools = runtime.tools
 
     # ─────────────────────────── reads ───────────────────────────

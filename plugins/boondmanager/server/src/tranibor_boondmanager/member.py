@@ -28,6 +28,10 @@ NOT_LINKED = (
     "(this call needs the token of the person it is made for)"
 )
 
+#: The header the platform carries the address of the person the call is made for in (core ADR 0339), next to
+#: their token, because the descriptor declares `member_email`. Not a secret: it is who the call is for.
+MEMBER_EMAIL_HEADER = "X-Tranibor-Member-Email"
+
 _current: ContextVar[SecretStr | None] = ContextVar("boond_member_token", default=None)
 
 
@@ -42,6 +46,22 @@ def token_from_headers(headers: Mapping[str, str] | None) -> SecretStr | None:
 
             return SecretStr(value.strip())
     return None
+
+
+def email_from_headers(headers: Mapping[str, str] | None) -> str | None:
+    """The address of the person this call is made for, or `None` when the platform sent none."""
+    if not headers:
+        return None
+    wanted = MEMBER_EMAIL_HEADER.lower()
+    for name, value in headers.items():
+        if name.lower() == wanted and value.strip():
+            return value.strip()
+    return None
+
+
+def has_token() -> bool:
+    """Whether this call carries the member's own token (the check of their identity needs one)."""
+    return _current.get() is not None
 
 
 @contextmanager

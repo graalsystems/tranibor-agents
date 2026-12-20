@@ -2,4 +2,4 @@
 """MCP server for BoondManager, implementing `time-billing/time-billing@1`, `hr-admin/hr-admin@1`, `crm/crm@1` and
 `expenses/expenses@1`."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

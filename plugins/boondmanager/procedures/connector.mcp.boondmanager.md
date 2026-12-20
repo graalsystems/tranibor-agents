@@ -99,6 +99,10 @@ than in a separate HR product, it is your HR provider. Install the four plugins 
    console never shows them again. **Each member** then types their own `userToken` once in Tranibor, My account >
    linked accounts (it is sealed and never shown again), and BoondManager decides what that member may read. Revoke
    a token at BoondManager if one leaks; an administrator can also delete a member's token in Tranibor.
+4. **Optional, `verify_member_identity`**: turn it on so that a member cannot sign with a colleague's token. Every
+   call then checks with BoondManager that the token belongs to the person's own account (its login or first e-mail
+   must be their Tranibor address), and refuses it otherwise, before anything is read or written. It costs one call
+   per token and per hour, and needs a core that sends the person's address (ADR 0339).
 
 ## Permissions
 

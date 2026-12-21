@@ -1077,7 +1077,7 @@ operations:
       card_expense:
         type: object
         additionalProperties: false
-        required: [id, date, amount, currency, direction, label, card, matched_supplier_invoices]
+        required: [id, date, amount, currency, direction, label, card, categories, matched_supplier_invoices, receipt]
         properties:
           id:
             type: string
@@ -1097,6 +1097,22 @@ operations:
           card:
             type: string
             description: The card as Pennylane masks it, its last four digits only.
+          categories:
+            type: array
+            items:
+              type: string
+            description: The labels of the categories Pennylane holds on the movement, in its order; empty when it has
+              none.
+          supplier:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            description: The supplier Pennylane attached to the movement, when it has one.
+            properties:
+              id:
+                type: string
+              name:
+                type: string
           employee:
             type: object
             additionalProperties: false
@@ -1113,6 +1129,9 @@ operations:
             type: integer
             minimum: 0
             description: How many supplier invoices Pennylane matched to the payment; `invoice` only when it is one.
+          receipt:
+            type: boolean
+            description: True when a supplier invoice Pennylane matched to the payment has a file attached.
           invoice:
             type: object
             additionalProperties: false

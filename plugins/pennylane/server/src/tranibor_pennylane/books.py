@@ -562,9 +562,14 @@ class Books:
         kept.sort(key=lambda r: (str(r.get("date")), _id_key(str(r["id"]))))
         page_rows, total, nxt = self._page("list_card_expenses", given, kept, limit)
         gate = asyncio.Semaphore(ALLOCATION_CONCURRENCY)
+        # The supplier's name, from the list of suppliers held an hour, read only when a row of the page names one.
+        names = await self._names("suppliers") if any(_ref_id(r.get("supplier")) for r in page_rows) else None
 
         async def expense(row: Row) -> Row:
             out = _card_expense(row)
+            supplier = await self._party("suppliers", row.get("supplier"), names)
+            if supplier is not None:
+                out["supplier"] = supplier
             async with gate:
                 matched = await self.pl.scan(f"/transactions/{row['id']}/matched_invoices")
             _add_invoice(out, [i for i in matched if "supplier" in i])
@@ -815,6 +820,7 @@ def _card_expense(row: Row) -> Row:
         "direction": movement["direction"],
         "label": movement["label"],
         "card": str(pro.get("card_masked_number") or ""),
+        "categories": _category_labels(row),
     }
     employee = pro.get("employee")
     if isinstance(employee, dict) and employee.get("id") is not None:
@@ -822,11 +828,23 @@ def _card_expense(row: Row) -> Row:
     return out
 
 
+def _category_labels(row: Row) -> list[str]:
+    """The labels of the categories Pennylane carries on the movement itself (`categories`, each `{id, label, weight,
+    category_group}`), in its order, each once; empty when the movement has none, as about half have."""
+    labels: list[str] = []
+    for category in row.get("categories") or []:
+        label = category.get("label") if isinstance(category, dict) else None
+        if isinstance(label, str) and label.strip() and label.strip() not in labels:
+            labels.append(label.strip())
+    return labels
+
+
 def _add_invoice(expense: Row, supplier_invoices: list[Row]) -> None:
     """The supplier invoice Pennylane matched to the payment, when it is ONE: its total, its VAT, whether a file is
     attached. Its VAT is the payment's (`vat_amount`) only when the invoice's total is the payment's amount; with
     several invoices the split is Pennylane's and is not served."""
     expense["matched_supplier_invoices"] = len(supplier_invoices)
+    expense["receipt"] = any(bool(i.get("public_file_url") or i.get("filename")) for i in supplier_invoices)
     if len(supplier_invoices) != 1:
         return
     row = supplier_invoices[0]

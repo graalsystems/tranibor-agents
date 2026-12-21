@@ -24,12 +24,13 @@ fields:
 
 ## Before you start
 
-This is the **BoondManager provider** of the `time-billing` plugin, of the `hr-admin` plugin, of the `crm` plugin and
-of the `expenses` plugin: its server implements `time-billing/time-billing@1`, the contract any time and billing server serves, `hr-admin/hr-admin@1`, the
-contract any HR administration server serves, `crm/crm@1`, the contract any CRM serves, and `expenses/expenses@1`, the
-contract a sync records expense lines through, so an agent or an automation that uses any of these profiles works the
-same with this server as with any other provider. Where your absences and pay variables live in BoondManager rather
-than in a separate HR product, it is your HR provider. Install the four plugins with it.
+This is the **BoondManager provider** of the `time-billing` plugin, of the `hr-admin` plugin, of the `crm` plugin, of
+the `expenses` plugin and of the `purchases` plugin: its server implements `time-billing/time-billing@1`, the contract any time and billing server serves, `hr-admin/hr-admin@1`, the
+contract any HR administration server serves, `crm/crm@1`, the contract any CRM serves, `expenses/expenses@1`, the
+contract a sync records expense lines through, and `purchases/purchases@1`, the contract a sync records the months of a
+business card through, so an agent or an automation that uses any of these profiles works the same with this server as
+with any other provider. Where your absences and pay variables live in BoondManager rather than in a separate HR
+product, it is your HR provider. Install the five plugins with it.
 
 - **The server reaches BoondManager's REST API** with the organisation's API access (`clientToken`, `clientKey`) **and the
   API user token (`userToken`) of the member the call is made for**, and signs each call as BoondManager asks (the
@@ -48,7 +49,7 @@ than in a separate HR product, it is your HR provider. Install the four plugins 
 - **States and currencies are dictionaries of your BoondManager.** The server maps the usual codes; a code it does
   not know answers `not_supported`, naming it, rather than a guess. `inactive_resource_states` lists the state
   codes of people who no longer work for you (the default `0,5` is BoondManager's usual "off" and "leaving").
-- The `boondmanager`, `time-billing`, `hr-admin`, `crm` and `expenses` plugins installed in your organisation (Catalogue, **Plugins**). The
+- The `boondmanager`, `time-billing`, `hr-admin`, `crm`, `expenses` and `purchases` plugins installed in your organisation (Catalogue, **Plugins**). The
   server runs in the platform; there is nothing to host. A plugin that brings a server needs a second person's
   approval.
 - **The HR profile is read only**: `list_absences`, `list_movements` (arrivals and departures from the contracts' dates) and
@@ -78,6 +79,23 @@ than in a separate HR product, it is your HR provider. Install the four plugins 
   re-reads after: a line or a receipt that did not survive is a `backend_error`, never a silent success), the length a
   title may have, that `tax` is the VAT amount (not a rate), and receipts, which are not sent (attach them in
   BoondManager). Try it on a test person first (below).
+- **A business card's months** (`purchases/purchases@1`, since 0.9.0), the ADV team's convention: each card has ONE
+  purchase a year (`CB <entity> <initials> <year>`, a monthly subscription BoondManager generates twelve payments
+  for), and each month's payment is filled in with the month's total, a "paid" state, `NA` as its number, the day it
+  is done and one PDF. `get_purchase_settings` reads your codes (`/application/dictionary`, `/agencies`);
+  `list_card_purchases` the card purchases of a year (`GET /purchases?keywords=`, `GET /purchases/{id}/information`,
+  `GET /purchases/{id}/payments`, and `GET /payments/{id}` for the payments of the month asked for);
+  `open_card_purchase` copies last year's purchase into a new one (`POST /purchases`), unless one with the exact
+  title exists; `record_card_month` writes the month on its payment (`PUT /payments/{id}`, or `POST /payments` when the
+  month has none): both amounts the total including tax at a zero tax rate (or the two totals), state 2 "paid,
+  complete file" when every line has a receipt, else 5 "paid, invoice to retrieve", number `NA`, the day as the
+  performed date, method 3 (card), and in the comments a table of the month's card payments followed by
+  `[tranibor-action:<digest>]`, then attaches ONE recap PDF (`POST /documents`, multipart, `parentType=payment`).
+  A month whose payment holds that marker is `already_there`; a month a person filled in by hand (a number or a
+  document, no marker) is `refused` unless the call says `replace_manual`. **None of these four writes has run
+  against a real BoondManager**: their bodies are JSON:API as this server's other writes and a third-party client
+  send them, replayed by the simulator only. The first real write must be made with your own token on a test
+  purchase (below).
 - **No bank detail** is ever read or written, and nothing here pays, transfers, issues or sends an invoice: a
   draft invoice is a draft. The API user needs, and should be given, no right on bank details or payments.
 - The fake is not a setting. An administrator cannot switch to it by typing a field: the platform runs it only for
@@ -90,7 +108,8 @@ than in a separate HR product, it is your HR provider. Install the four plugins 
    rejecting or reopening an expense answers `not_supported`.
 2. **The least rights that serve the profiles**: read on resources, projects, orders, invoices, activity reports,
    absences and expenses reports, **for the expenses profile, read on the agency's activity and expenses settings and
-   create and update on expenses reports**, **and, for the HR profile, on a resource's administrative tab (its contracts) and
+   create and update on expenses reports**, **for the purchases profile, read, create and update on purchases and
+   their payments and create on documents**, **and, for the HR profile, on a resource's administrative tab (its contracts) and
    its paid advantages** (a missing right on those answers `backend_error … 403`, never an empty month); create and delete on **draft invoices**; the right to validate, reject and
    reopen **expenses reports** (and be a validator allowed on them). No administration right, no access to
    banking or payment data.
@@ -106,15 +125,17 @@ than in a separate HR product, it is your HR provider. Install the four plugins 
 
 ## Permissions
 
-Every read of the profiles is allowed by default. Their eight writes (`create_invoice_draft`,
+Every read of the profiles is allowed by default. Their ten writes (`create_invoice_draft`,
 `discard_invoice_draft`, `validate_expense_line`, `reject_expense_line`, `reopen_expense_line`, `log_activity`,
-`delete_activity`, `record_card_expenses`) always wait for a person: the descriptor's `human_approval` is a floor an
+`delete_activity`, `record_card_expenses`, `open_card_purchase`, `record_card_month`) always wait for a person: the descriptor's `human_approval` is a floor an
 organisation can raise and never lower. Each write carries the platform's `action_key`, so the same governed action
 replayed writes once, also after a restart (a draft invoice carries the key in its information, an action at the end of
 its text, where a replay finds it). A draft created by mistake is undone by discarding it, a validation or a rejection
 by reopening the line, a logged action by deleting it; an action a person wrote in BoondManager is never deleted.
 `record_card_expenses` has no compensation: a line added by mistake is removed by the person in BoondManager, before
-they submit the report.
+they submit the report. Neither have `open_card_purchase` (a purchase opened by mistake is deleted in BoondManager)
+and `record_card_month` (a month recorded by mistake is corrected on its payment, and its marker removed from the
+comments if it must be recorded again).
 
 ## In Tranibor
 
@@ -147,7 +168,14 @@ then `delete_activity` for it, prove the action rights. For the expenses profile
 month has no report or a draft with lines typed by hand: `list_expense_types` with their `person_id`, then, approved,
 `record_card_expenses` with one line, then the same line again under another approval. The first answers `added`, the
 second `already_there`; open the report in BoondManager and check that every line typed by hand is still there with
-its receipt, and how the title and the VAT read. That is the proof this server's tests cannot give.
+its receipt, and how the title and the VAT read. That is the proof this server's tests cannot give. For the purchases
+profile, the first write is made **with your own BoondManager token, on a test purchase** (a copy of a card's purchase,
+titled so that nobody mistakes it): `get_purchase_settings`, then `list_card_purchases` for the year with
+`title_prefix` set to the test title, then, approved, `record_card_month` for one month with two lines, one without a
+receipt. Open the payment in BoondManager: the amounts, the state "paid, invoice to retrieve", `NA`, today's date, the
+table and the marker in the comments, and ONE PDF attached that opens. Then the same month again under another
+approval answers `already_there`. Then `open_card_purchase` with a test title and the test purchase as the model:
+twelve payments, the same type, agency, supplier and manager. Delete both test purchases afterwards.
 
 ## When it fails
 
@@ -166,6 +194,10 @@ its receipt, and how the title and the VAT read. That is the proof this server's
 - `backend_error: the expenses report … no longer holds, unchanged, the line(s) …`: BoondManager's `PUT` did not keep a
   line or a receipt the report had. Check the report in BoondManager and restore what is missing; tell the plugin's
   maintainers, since it means the PUT does not behave as its public OpenAPI reads.
+- `backend_error: the payment … read after the write does not hold this action's marker`: BoondManager did not keep
+  the comments the server wrote (or shortened them). Look at the payment; tell the plugin's maintainers.
+- `backend_error: the payment … is recorded, but the recap PDF could not be attached`: the month is written, its
+  document is not; attach it by hand. Proposing the month again answers `already_there`.
 - `conflict: draft_exists …`: the order already has a draft for that period; use or discard it.
   `conflict: order_closed`, `not_a_draft`, `not_submitted`: the record is not in a state that allows the write.
 - `refused: …`: the call broke a rule of the profile (a bank detail, a malformed date, a missing `action_key`).

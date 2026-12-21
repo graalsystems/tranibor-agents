@@ -44,19 +44,21 @@ async def test_every_served_tool_is_declared_and_is_the_profiles(world: World) -
     served = await world.mcp.tools()
     every_tool = set(served_tools())
     assert set(served) == set(operations()) == set(OPERATIONS) == every_tool
-    # time-billing 19, hr-admin 5 (two shared with time-billing), crm 11 and expenses 3 (`get_provider` shared)
-    assert len(served) == 34 == 19 + 5 - len(SHARED) + 11 - 1 + 3 - 1
+    # time-billing 19, hr-admin 5 (two shared with time-billing), crm 11, expenses 3 and purchases 5 (`get_provider`
+    # shared)
+    assert len(served) == 38 == 19 + 5 - len(SHARED) + 11 - 1 + 3 - 1 + 5 - 1
     for name, op in operations().items():
         for owner in declared_by(name):
             assert op["access"] == tool(name, owner)["access"] == ("read" if name in READS else "write"), name
 
 
-def test_the_descriptor_implements_exactly_the_four_profiles_and_carries_their_schemas() -> None:
+def test_the_descriptor_implements_exactly_the_five_profiles_and_carries_their_schemas() -> None:
     assert descriptor()["implements"] == [
         "time-billing/time-billing@1",
         "hr-admin/hr-admin@1",
         "crm/crm@1",
         "expenses/expenses@1",
+        "purchases/purchases@1",
     ]
     for owner in PROFILES:
         assert profile(owner)["name"] == owner and profile(owner)["version"] == 1

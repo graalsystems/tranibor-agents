@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-# The BoondManager MCP server, as the platform runs and governs it (ADR 0096, ADR 0224). It implements FOUR profiles:
-# `time-billing/time-billing@1` (nineteen operations), `hr-admin/hr-admin@1` (five), `crm/crm@1` (eleven) and
-# `expenses/expenses@1` (three). The first two share `get_provider` and `list_absences`, and the CRM and expenses
-# profiles share `get_provider`, so the operations below are thirty-four. Each is the profile's own, with the same access,
+# The BoondManager MCP server, as the platform runs and governs it (ADR 0096, ADR 0224). It implements FIVE profiles:
+# `time-billing/time-billing@1` (nineteen operations), `hr-admin/hr-admin@1` (five), `crm/crm@1` (eleven),
+# `expenses/expenses@1` (three) and `purchases/purchases@1` (five). The first two share `get_provider` and
+# `list_absences`, and the CRM, expenses and purchases profiles share `get_provider`, so the operations below are
+# thirty-eight. Each is the profile's own, with the same access,
 # `human_approval` and `platform_arguments`, and its schema is the profile's (generated, never typed:
 # `server/scripts/render_descriptor.py`; `server/tests/test_descriptor.py` fails on any difference). The two shared
 # tools are served once, with the schema that keeps both profiles: `list_absences` takes the HR profile's wider input
@@ -19,7 +20,7 @@ port: 8080
 protocol: mcp-http
 # MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
 paths: {mcp: /mcp, health: /healthz}
-implements: [time-billing/time-billing@1, hr-admin/hr-admin@1, crm/crm@1, expenses/expenses@1]
+implements: [time-billing/time-billing@1, hr-admin/hr-admin@1, crm/crm@1, expenses/expenses@1, purchases/purchases@1]
 
 # What an administrator types when installing the plugin. Each property reaches the server as the environment
 # variable named in `x-env`; `secret_fields` are sealed and never shown again. The fake is not a value of any
@@ -3603,7 +3604,528 @@ operations:
         type: string
         pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
         description: YYYY-MM.
-
+- name: get_purchase_settings
+  access: read
+  description: The system's own codes a caller may need, each `{id, label}` as the system words them, in the system's
+    order. A recipe offers them to the person (`options_from`) rather than guessing a code.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - payment_states
+    - purchase_states
+    - purchase_types
+    - payment_methods
+    - agencies
+    properties:
+      payment_states:
+        type: array
+        items:
+          $ref: '#/$defs/coded'
+        description: The states a payment may be in (scheduled, paid with a complete file...).
+      purchase_states:
+        type: array
+        items:
+          $ref: '#/$defs/coded'
+      purchase_types:
+        type: array
+        items:
+          $ref: '#/$defs/coded'
+      payment_methods:
+        type: array
+        items:
+          $ref: '#/$defs/coded'
+      agencies:
+        type: array
+        items:
+          $ref: '#/$defs/coded'
+        description: The agencies (or entities) a purchase may belong to.
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - label
+        properties:
+          id:
+            type: string
+          label:
+            type: string
+        description: A code of the system and its label, as the system words it.
+- name: list_card_purchases
+  access: read
+  description: The purchases of one year whose title starts with `title_prefix` (by title then id), each with its
+    payments by month. `month` keeps only that month's payments, which costs the system fewer calls.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - year
+    properties:
+      year:
+        type: integer
+        minimum: 2000
+        maximum: 2100
+        description: The year the purchases cover.
+      title_prefix:
+        type: string
+        description: What the titles start with, case-insensitive, 1 to 50 characters; `CB ` when absent.
+      agency_id:
+        type: string
+        description: Only the purchases of this agency (an id `get_purchase_settings` gives).
+      month:
+        $ref: '#/$defs/month'
+        description: Only this month's payments (a month of `year`).
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: 'Opaque: the previous page''s `next_cursor`, handed back as it came; absent for the first page.'
+    $defs:
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - purchases
+    - total
+    - next_cursor
+    properties:
+      purchases:
+        type: array
+        items:
+          $ref: '#/$defs/purchase'
+      total:
+        type: integer
+        minimum: 0
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      agency:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - label
+        properties:
+          id:
+            type: string
+          label:
+            type: string
+        description: A code of the system and its label, as the system words it.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
+      payment:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - month
+        - state
+        - amount_excl_tax
+        - amount_incl_tax
+        - files
+        - recorded_by_tranibor
+        properties:
+          id:
+            type: string
+          month:
+            $ref: '#/$defs/month'
+            description: The month the payment covers.
+          date:
+            $ref: '#/$defs/date'
+          state:
+            $ref: '#/$defs/coded'
+          amount_excl_tax:
+            $ref: '#/$defs/signed_amount'
+          amount_incl_tax:
+            $ref: '#/$defs/signed_amount'
+          number:
+            type:
+            - string
+            - 'null'
+            description: The payment's number (a reference a person types); null when empty.
+          files:
+            type: integer
+            minimum: 0
+            description: How many documents are attached to the payment.
+          recorded_by_tranibor:
+            type: boolean
+            description: True when `record_card_month` recorded this payment (the system holds its marker).
+        description: One payment of a purchase. No bank detail.
+      purchase:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - title
+        - year
+        - payments
+        properties:
+          id:
+            type: string
+          title:
+            type: string
+          reference:
+            type: string
+          year:
+            type: integer
+            description: The year the purchase covers.
+          agency:
+            $ref: '#/$defs/agency'
+          type:
+            $ref: '#/$defs/coded'
+          state:
+            $ref: '#/$defs/coded'
+          forecast_excl_tax:
+            $ref: '#/$defs/signed_amount'
+            description: The forecast amount of one period, excluding tax.
+          start_date:
+            $ref: '#/$defs/date'
+          end_date:
+            $ref: '#/$defs/date'
+          payments:
+            type: array
+            items:
+              $ref: '#/$defs/payment'
+            description: By month then id.
+        description: A purchase and its payments.
+      signed_amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal number written as text with a point, negative for a refund; never a float.
+- name: open_card_purchase
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: Opens the purchase of a card for a year (January 1 to December 31, twelve monthly payments), copying
+    its type, agency, supplier, manager, tax rate, frequency, payment method and forecast from a model purchase
+    (the card's purchase of last year). A purchase with exactly this title already there is answered `already_there`
+    and nothing is written. Nothing is paid.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - year
+    - model_purchase_id
+    properties:
+      title:
+        type: string
+        description: The new purchase's title, 1 to 200 characters, e.g. `CB <entity> <initials> <year>`.
+      year:
+        type: integer
+        minimum: 2000
+        maximum: 2100
+      model_purchase_id:
+        type: string
+        description: The purchase whose settings are copied.
+      forecast_excl_tax:
+        $ref: '#/$defs/amount'
+        description: The monthly forecast, excluding tax; the model's when absent.
+    $defs:
+      amount:
+        type: string
+        pattern: ^[0-9]+(\.[0-9]+)?$
+        description: A positive decimal number written as text with a point, never a float.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - purchase_id
+    - title
+    - outcome
+    - payments
+    properties:
+      purchase_id:
+        type: string
+      title:
+        type: string
+      outcome:
+        type: string
+        enum:
+        - created
+        - already_there
+      payments:
+        type: array
+        items:
+          $ref: '#/$defs/payment'
+        description: The purchase's payments as read after the call, by month.
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - label
+        properties:
+          id:
+            type: string
+          label:
+            type: string
+        description: A code of the system and its label, as the system words it.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
+      payment:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - month
+        - state
+        - amount_excl_tax
+        - amount_incl_tax
+        - files
+        - recorded_by_tranibor
+        properties:
+          id:
+            type: string
+          month:
+            $ref: '#/$defs/month'
+            description: The month the payment covers.
+          date:
+            $ref: '#/$defs/date'
+          state:
+            $ref: '#/$defs/coded'
+          amount_excl_tax:
+            $ref: '#/$defs/signed_amount'
+          amount_incl_tax:
+            $ref: '#/$defs/signed_amount'
+          number:
+            type:
+            - string
+            - 'null'
+            description: The payment's number (a reference a person types); null when empty.
+          files:
+            type: integer
+            minimum: 0
+            description: How many documents are attached to the payment.
+          recorded_by_tranibor:
+            type: boolean
+            description: True when `record_card_month` recorded this payment (the system holds its marker).
+        description: One payment of a purchase. No bank detail.
+      signed_amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal number written as text with a point, negative for a refund; never a float.
+- name: record_card_month
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: Records one month of card payments on that month's payment of a purchase (created when the month
+    has none) - its amounts, its state (complete when every line has a receipt), a recap table in its comments and
+    one recap PDF - at most once. A month already recorded is `already_there`; one typed by hand is `refused` unless
+    `replace_manual`. Nothing is paid.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - purchase_id
+    - month
+    - lines
+    properties:
+      purchase_id:
+        type: string
+      month:
+        $ref: '#/$defs/month'
+      lines:
+        type: array
+        items:
+          $ref: '#/$defs/card_line'
+        description: The month's card payments, 1 to 200, each `source_id` once, each dated in `month`; otherwise
+          `refused` and nothing is written.
+      amounts:
+        type: string
+        enum:
+        - incl_tax_only
+        - excl_and_incl
+        description: '`incl_tax_only` (when absent): both amounts are the total including tax, at a zero tax rate.
+          `excl_and_incl`: the total excluding tax and the total including tax.'
+      state_complete:
+        type: string
+        description: The payment state when every line has a receipt (an id of `payment_states`); the provider's
+          "paid, complete file" when absent.
+      state_incomplete:
+        type: string
+        description: The payment state when a receipt is missing; the provider's "paid, invoice to retrieve" when
+          absent.
+      number:
+        type: string
+        description: The payment's number, at most 50 characters; `NA` when absent.
+      document_title:
+        type: string
+        description: The recap document's name without `.pdf`, 1 to 120 characters; when absent, the purchase's
+          title without its year, then `--YYYY.MM-<total incl. tax> Eur`.
+      attach_recap:
+        type: boolean
+        description: Attach the recap PDF to the payment; true when absent.
+      replace_manual:
+        type: boolean
+        description: Overwrite a month's payment a person already filled in by hand; false when absent.
+    $defs:
+      card_line:
+        type: object
+        additionalProperties: false
+        required:
+        - source_id
+        - date
+        - label
+        - category
+        - amount_excl_tax
+        - vat_amount
+        - amount_incl_tax
+        - receipt
+        properties:
+          source_id:
+            type: string
+            pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$
+            description: The card payment's id in the system it was read from.
+          date:
+            $ref: '#/$defs/date'
+          label:
+            type: string
+            description: 1 to 200 characters, what the bank statement says.
+          supplier:
+            type: string
+            description: The supplier's name, at most 200 characters, when known.
+          category:
+            type: string
+            description: The category of the expense, at most 200 characters; empty when it has none.
+          amount_excl_tax:
+            $ref: '#/$defs/signed_amount'
+          vat_amount:
+            $ref: '#/$defs/signed_amount'
+          amount_incl_tax:
+            $ref: '#/$defs/signed_amount'
+            description: The amount paid; `amount_excl_tax` plus `vat_amount`, exactly.
+          receipt:
+            type: boolean
+            description: Whether the payment's receipt is in the system it was read from.
+      date:
+        type: string
+        format: date
+        description: YYYY-MM-DD.
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
+      signed_amount:
+        type: string
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+        description: A decimal number written as text with a point, negative for a refund; never a float.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - purchase_id
+    - payment_id
+    - month
+    - payment_created
+    - amount_excl_tax
+    - amount_incl_tax
+    - lines
+    - document_id
+    - outcome
+    properties:
+      purchase_id:
+        type: string
+      payment_id:
+        type:
+        - string
+        - 'null'
+        description: The month's payment; null only when the call is `refused` and the month has none.
+      month:
+        $ref: '#/$defs/month'
+      payment_created:
+        type: boolean
+        description: True when this call created the month's payment.
+      state:
+        $ref: '#/$defs/coded'
+        description: The payment's state after the call; absent only when the call is `refused` and the month has
+          no payment.
+      amount_excl_tax:
+        type:
+        - string
+        - 'null'
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+      amount_incl_tax:
+        type:
+        - string
+        - 'null'
+        pattern: ^-?[0-9]+(\.[0-9]+)?$
+      lines:
+        type: integer
+        minimum: 0
+        description: How many card payments the recap holds.
+      document_id:
+        type:
+        - string
+        - 'null'
+        description: The recap document attached by this call; null when none was attached.
+      outcome:
+        type: string
+        enum:
+        - recorded
+        - already_there
+        - refused
+      reason:
+        type: string
+        description: 'Why the month is `already_there` or `refused`, `<code>: <sentence>`; absent when recorded.'
+    $defs:
+      coded:
+        type: object
+        additionalProperties: false
+        required:
+        - id
+        - label
+        properties:
+          id:
+            type: string
+          label:
+            type: string
+        description: A code of the system and its label, as the system words it.
+      month:
+        type: string
+        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        description: YYYY-MM.
 # How the platform runs this server on its fake: what switches it to the seeded instance, and the scenes that
 # instance serves (`BOOND_FAKE_SCENE`, set by the platform's eval instance). An administrator cannot reach it: no
 # configuration field is one of these variables. Scene names carry no underscore (the descriptor's schema).

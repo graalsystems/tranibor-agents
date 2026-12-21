@@ -8,6 +8,16 @@ from typing import Any
 from .conftest import Mcp, World
 
 LINE = {"description": "Consulting", "quantity": "2", "unit": "day", "unit_price": "650.00"}
+CARD_LINE = {
+    "source_id": "tx-601",
+    "date": "2026-12-04",
+    "label": "CB MOTORWAY TOLL",
+    "category": "Travel",
+    "amount_excl_tax": "15.33",
+    "vat_amount": "3.07",
+    "amount_incl_tax": "18.40",
+    "receipt": True,
+}
 
 
 async def test_a_write_without_a_key_is_refused_and_writes_nothing(mcp: Mcp, world: World) -> None:
@@ -17,9 +27,12 @@ async def test_a_write_without_a_key_is_refused_and_writes_nothing(mcp: Mcp, wor
         ("validate_expense_line", {"expense_line_id": "ER-1:1"}),
         ("reject_expense_line", {"expense_line_id": "ER-1:1", "comment": "no"}),
         ("reopen_expense_line", {"expense_line_id": "ER-3:1"}),
+        ("open_card_purchase", {"title": "CB BOR AM 2027", "year": 2027, "model_purchase_id": "401"}),
+        ("record_card_month", {"purchase_id": "401", "month": "2026-12", "lines": [CARD_LINE]}),
     ):
         assert (await mcp.error(tool, **arguments)).startswith("refused: "), tool
     assert world.fake.writes == []
+    assert world.runtime.fake_purchases is not None and world.runtime.fake_purchases.writes == []
 
 
 async def test_the_same_key_and_call_returns_the_first_result_with_created_false(mcp: Mcp, world: World) -> None:
@@ -59,3 +72,18 @@ async def test_a_replay_after_a_restart_finds_the_draft_the_first_attempt_wrote(
     replay = await restarted.create_invoice_draft(**arguments)
     assert replay["invoice_id"] == first["invoice_id"] and replay["created"] is False
     assert len(world.fake.writes) == 1
+
+
+async def test_a_month_recorded_before_a_restart_is_already_there_after_it(world: World) -> None:
+    """The month's payment holds the action's marker: a new process finds it there (`PaymentRecord.marker`)."""
+    from tranibor_boondmanager.tools import TimeBillingTools
+
+    purchases = world.runtime.fake_purchases
+    assert purchases is not None
+    arguments: dict[str, Any] = {"purchase_id": "401", "month": "2026-12", "lines": [CARD_LINE], "action_key": "r"}
+    first = await world.mcp.call("record_card_month", **arguments)
+    restarted = TimeBillingTools(world.fake, None, purchases)
+    replay = await restarted.record_card_month(**arguments)
+    assert first["outcome"] == "recorded" and replay["outcome"] == "already_there"
+    assert replay["payment_id"] == first["payment_id"]
+    assert len(purchases.writes) == 2  # the payment and its document, once

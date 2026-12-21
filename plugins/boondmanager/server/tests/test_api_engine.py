@@ -1027,3 +1027,105 @@ async def test_a_submitted_report_is_not_written_and_a_second_creation_finds_the
         await world.writer.append_expense_lines(str(waiting["id"]), [])
     created = await world.writer.create_expense_report("7", "2026-10")
     assert (await world.writer.create_expense_report("7", "2026-10"))["id"] == created["id"]  # 3804, then found
+
+
+# ─────────────────────────────── purchases/purchases@1 on the simulator ───────────────────────────────
+
+
+def _simulator_has_payments() -> bool:
+    try:
+        import boondmanager_mock as mock
+    except ImportError:
+        return True  # the `world` fixture skips
+    major, minor = (int(part) for part in str(mock.__version__).split(".")[:2])
+    return (major, minor) >= (0, 15)
+
+
+needs_payments = pytest.mark.skipif(
+    not _simulator_has_payments(), reason="boondmanager-mock before 0.15.0 has no writable purchase payments"
+)
+
+
+async def _card_purchase(world: World) -> str:
+    """The card's purchase of 2026 as a person creates it in BoondManager (the simulator generates its payments)."""
+    body = {
+        "data": {
+            "type": "purchase",
+            "attributes": {
+                "title": "CB BOREAL XY 2026", "typeOf": 41, "state": 1, "subscription": 1, "date": "2026-01-01",
+                "startDate": "2026-01-01", "endDate": "2026-12-31", "quantity": 12, "amountExcludingTax": 2000,
+                "taxRate": 20, "paymentMethod": 3,
+            },
+            "relationships": {
+                "company": {"data": {"id": "11", "type": "company"}},
+                "mainManager": {"data": {"id": "2", "type": "resource"}},
+                "agency": {"data": {"id": "1", "type": "agency"}},
+            },
+        }
+    }  # fmt: skip
+    return str((await world.client.request("POST", "/purchases", json_body=body))["data"]["id"])
+
+
+@needs_payments
+async def test_a_card_month_is_recorded_once_with_its_pdf_and_next_year_opened(world: World) -> None:
+    from tranibor_boondmanager.engines.base import Composite
+    from tranibor_boondmanager.engines.purchases_api import ApiPurchases
+    from tranibor_boondmanager.pdf import text_of
+    from tranibor_boondmanager.tools import TimeBillingTools
+
+    composite = Composite(reader=world.reader, writer=world.writer, provider={"provider": "BoondManager"})
+    tools = TimeBillingTools(composite, None, ApiPurchases(world.client))  # type: ignore[arg-type]
+    tools.today = lambda: date(2026, 10, 6)  # type: ignore[method-assign]
+    purchase_id = await _card_purchase(world)
+
+    settings = await tools.get_purchase_settings()
+    _check("get_purchase_settings", settings)
+    assert {"id": "5", "label": "Paid - invoice to retrieve"} in settings["payment_states"]
+    assert {"id": "3", "label": "Card"} in settings["payment_methods"]
+
+    listing = await tools.list_card_purchases(2026, month="2026-09")
+    _check("list_card_purchases", listing)
+    (card,) = listing["purchases"]
+    assert card["id"] == purchase_id and card["type"]["id"] == "41"
+    (september,) = card["payments"]
+    assert september["state"]["id"] == "3" and september["amount_incl_tax"] == "2400.00"
+
+    lines = [
+        {"source_id": "tx-1", "date": "2026-09-03", "label": "CB TOLL", "category": "Travel",
+         "amount_excl_tax": "15.33", "vat_amount": "3.07", "amount_incl_tax": "18.40", "receipt": True},
+        {"source_id": "tx-2", "date": "2026-09-12", "label": "CB HOTEL", "supplier": "Hotel du Port", "category": "",
+         "amount_excl_tax": "100.00", "vat_amount": "10.00", "amount_incl_tax": "110.00", "receipt": False},
+    ]  # fmt: skip
+    first = await tools.record_card_month(purchase_id, "2026-09", lines, action_key="k1")
+    _check("record_card_month", first)
+    assert (first["outcome"], first["payment_id"], first["payment_created"]) == ("recorded", september["id"], False)
+    assert first["state"]["id"] == "5" and first["amount_incl_tax"] == "128.40"
+    payment = (await world.client.request("GET", f"/payments/{september['id']}"))["data"]
+    attributes = payment["attributes"]
+    assert (attributes["state"], attributes["number"], attributes["performedDate"]) == (5, "NA", "2026-10-06")
+    assert (attributes["amountExcludingTax"], attributes["amountIncludingTax"], attributes["taxRates"]) == (
+        128.4,
+        128.4,
+        [0.0],
+    )
+    assert "CB HOTEL" in attributes["informationComments"] and "[tranibor-action:" in attributes["informationComments"]
+    (document,) = payment["relationships"]["files"]["data"]
+    assert document["id"] == first["document_id"]
+    stored = world.mock.state.documents[document["id"]]
+    assert stored["attributes"]["name"] == "CB BOREAL XY--2026.09-128.40 Eur.pdf"
+    assert stored["attributes"]["contentType"] == "application/pdf"
+    assert text_of(stored["content"])[0] == "Relevé carte 09/2026 - CB BOREAL XY 2026"
+
+    again = await tools.record_card_month(purchase_id, "2026-09", lines, action_key="k2")
+    assert again["outcome"] == "already_there" and again["payment_id"] == september["id"]
+
+    opened = await tools.open_card_purchase("CB BOREAL XY 2027", 2027, purchase_id, action_key="k3")
+    _check("open_card_purchase", opened)
+    assert opened["outcome"] == "created" and len(opened["payments"]) == 12
+    assert opened["payments"][0]["month"] == "2027-01" and opened["payments"][0]["amount_excl_tax"] == "2000.00"
+    assert [w["action"] for w in world.journal()] == [
+        "create_purchase",
+        "update_payment",
+        "create_document",
+        "create_purchase",
+    ]

@@ -58,7 +58,8 @@ async def test_no_answer_of_the_fake_holds_a_bank_detail(mcp: Mcp) -> None:
     for tool, arguments in (
         ("list_people", {}), ("list_projects", {}), ("list_orders", {}), ("list_timesheets", {"month": "2026-11"}),
         ("list_deliveries", {}), ("list_invoices", {}), ("get_invoice", {"invoice_id": "INV-2026-0101"}),
-        ("list_absences", {}), ("list_expense_lines", {}),
+        ("list_absences", {}), ("list_expense_lines", {}), ("get_purchase_settings", {}),
+        ("list_card_purchases", {"year": 2026}),
     ):  # fmt: skip
         text += json.dumps(await mcp.call(tool, **arguments))
     for word in ("iban", "bic", "swift", "bank", "account_number", "routing"):

@@ -54,6 +54,9 @@ READS = (
     "list_activity_types",
     # The read of `expenses/expenses@1` (its `get_provider` is the same tool).
     "list_expense_types",
+    # The reads of `purchases/purchases@1` (its `get_provider` is the same tool).
+    "get_purchase_settings",
+    "list_card_purchases",
 )
 WRITES = (
     "create_invoice_draft",
@@ -65,6 +68,9 @@ WRITES = (
     "delete_activity",
     # The write of `expenses/expenses@1`.
     "record_card_expenses",
+    # The writes of `purchases/purchases@1`.
+    "open_card_purchase",
+    "record_card_month",
 )
 OPERATIONS = (*READS, *WRITES)
 

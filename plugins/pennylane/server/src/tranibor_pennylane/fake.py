@@ -129,6 +129,11 @@ def _tx(ident: int, day: str, amount: str, label: str, outstanding: str | None, 
     }  # fmt: skip
 
 
+def _category(ident: int, label: str) -> dict[str, Any]:
+    """A category as API v2 puts it inline on a movement."""
+    return {"id": ident, "label": label, "weight": "1.0", "category_group": {"id": 7}, "analytical_code": None}
+
+
 def _card(last_four: str, employee: int, first_name: str, last_name: str) -> dict[str, Any]:
     """What API v2 puts on a movement paid with one of Pennylane's own cards."""
     return {
@@ -175,9 +180,12 @@ def seed() -> dict[str, list[dict[str, Any]]]:
         _tx(7, "2026-06-25", "-360.00", "VIR SEPA BUREAU & CIE BC-77", None, supplier=_ref("suppliers", 2)),
         _tx(8, "2026-07-03", "480.00", "VIR SEPA CAMILLE ROUX", "0.00", customer=_ref("customers", 5)),
         # Payments with the cards of the business account ("Compte Pro"): only they carry `pro_account_expense`.
-        _tx(9, "2026-07-15", "-18.40", "CB PEAGE A10", None, pro_account_expense=_card("4242", 31, "Alex", "Moreau")),
+        # Pennylane carries a movement's categories on it; about half of the card payments have none.
+        _tx(9, "2026-07-15", "-18.40", "CB PEAGE A10", None, pro_account_expense=_card("4242", 31, "Alex", "Moreau"),
+            categories=[_category(71, "Déplacements")]),
         _tx(10, "2026-07-16", "-1200.00", "CB CLOUDORA SUBSCRIPTION", None, supplier=_ref("suppliers", 3),
-            pro_account_expense=_card("4242", 31, "Alex", "Moreau")),
+            pro_account_expense=_card("4242", 31, "Alex", "Moreau"),
+            categories=[_category(72, "Logiciels"), _category(73, "Abonnements"), _category(72, "Logiciels")]),
         _tx(11, "2026-07-16", "-54.00", "CB HOTEL DU PORT", None, pro_account_expense=_card("1881", 32, "Sam", "Leroy")),
         _tx(12, "2026-07-18", "-9.99", "CB PARKING GARE", None, bank_account=_ref("bank_accounts", 2),
             pro_account_expense=_card("4242", 31, "Alex", "Moreau")),

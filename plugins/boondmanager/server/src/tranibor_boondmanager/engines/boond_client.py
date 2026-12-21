@@ -6,7 +6,6 @@ organisation-level one) and counted by `CallCounter.reserve()` BEFORE it is sent
 `RateLimited` and nothing leaves. There is no retry of any kind (a retry is a second call against the daily
 budget, and a write must never be replayed blindly): a failure is the answer. Redirects are not followed.
 A token is never written in a message.
-A token is never written in a message.
 """
 
 from __future__ import annotations
@@ -85,8 +84,11 @@ class BoondClient:
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         missing_is: str | None = None,
+        form: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
     ) -> dict[str, Any]:
-        """One counted call. `missing_is` names what a 404 means for the caller (`NotFound`), else it is an error."""
+        """One counted call. `missing_is` names what a 404 means for the caller (`NotFound`), else it is an error.
+        `form` and `files` send a multipart/form-data body instead of JSON (a document upload)."""
         # The member's own token signs the call (core ADR 0278): none, and nothing is counted or sent.
         jwt = build_client_jwt(current_token(), self._client_token, self._client_key)
         self.counter.reserve()
@@ -96,6 +98,8 @@ class BoondClient:
                 path,
                 params=params,
                 json=json_body,
+                data=form,
+                files=files,
                 headers={JWT_HEADER_NAME: jwt, "Accept": "application/json"},
                 follow_redirects=False,
             )

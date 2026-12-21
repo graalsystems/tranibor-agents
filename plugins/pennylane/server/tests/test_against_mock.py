@@ -149,3 +149,24 @@ async def test_the_card_payments_of_the_business_account_with_their_vat_and_rece
     assert not [e.message for e in validator("get_card_expense_receipt").iter_errors(receipt)]
     (document,) = receipt["documents"]
     assert document["url"].startswith("https://") and document["number"].startswith("SOF-2026-03")
+
+
+def _mock_has_card_categories() -> bool:
+    major, minor = (int(part) for part in str(getattr(mock, "__version__", "0.0")).split(".")[:2])
+    return (major, minor) >= (0, 5)
+
+
+@pytest.mark.skipif(not _mock_has_card_categories(), reason="pennylane-mock before 0.5.0 has no card category gap")
+async def test_a_card_payments_categories_supplier_and_receipt_as_the_mock_serves_them(books: Books) -> None:
+    everything = await books.list_card_expenses(limit=100)
+    assert not [e.message for e in validator("list_card_expenses").iter_errors(everything)]
+    by_card: dict[str, list[dict[str, Any]]] = {}
+    for expense in everything["expenses"]:
+        by_card.setdefault(expense["card"][-4:], []).append(expense)
+    # One card's payments are categorised, the other's are not (as about half of the real ones).
+    assert all(len(e["categories"]) == 1 for e in by_card["4242"])
+    assert all(e["categories"] == [] for e in by_card["1881"])
+    # Every payment but one names its supplier; one paid invoice has no file.
+    assert len([e for e in everything["expenses"] if "supplier" not in e]) == 1
+    assert all(e["supplier"]["name"] for e in everything["expenses"] if "supplier" in e)
+    assert len([e for e in everything["expenses"] if not e["receipt"]]) == 1

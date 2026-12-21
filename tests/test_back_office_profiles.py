@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The back-office profiles `time-billing`, `accounting` and `hr-admin` (lot C0), and `crm` and `expenses`, version 1.
+"""The back-office profiles `time-billing`, `accounting` and `hr-admin` (lot C0), and `crm`, `expenses` and `purchases`,
+version 1.
 
 What the profile file cannot say alone is held here, so that removing a guard turns the suite red:
 
@@ -8,7 +9,7 @@ What the profile file cannot say alone is held here, so that removing a guard tu
 - every write is under `human_approval` and takes the platform's `action_key`, which no `input` mentions;
   `accounting` and `hr-admin` have no write at all;
 - no tool is a payment, and no schema, anywhere, has a property named like a bank detail (or a salary);
-- the shapes of `accounting`, `hr-admin` and `expenses` are closed, so the core's comparison keeps a bank detail out of a
+- the shapes of `accounting`, `hr-admin`, `expenses` and `purchases` are closed, so the core's comparison keeps a bank detail out of a
   server's results;
 - every write has its compensation (or says there is none) and its typed errors on its `PROFILE.md` row, and
   every tool of the file is documented there, and nothing else is.
@@ -27,7 +28,7 @@ import yaml
 from tranibor_core.plugins.profiles import profile_problems
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
-PROFILES = ("time-billing", "accounting", "hr-admin", "crm", "expenses")
+PROFILES = ("time-billing", "accounting", "hr-admin", "crm", "expenses", "purchases")
 
 REQUIRED_TOOLS = {
     "time-billing": {
@@ -48,6 +49,10 @@ REQUIRED_TOOLS = {
     },
     # core ADR 0334: what a person's automation needs to record card payments as expense lines
     "expenses": {"get_provider", "list_expense_types", "record_card_expenses"},
+    # core ADR 0334: what a person's automation needs to record each month of a business card on a yearly purchase
+    "purchases": {
+        "get_provider", "get_purchase_settings", "list_card_purchases", "open_card_purchase", "record_card_month",
+    },
 }  # fmt: skip
 WRITES = {
     "time-billing": {
@@ -58,6 +63,7 @@ WRITES = {
     "hr-admin": set(),
     "crm": {"log_activity", "delete_activity"},
     "expenses": {"record_card_expenses"},
+    "purchases": {"open_card_purchase", "record_card_month"},
 }  # fmt: skip
 #: The compensation each write documents; `None` is "none", and the row must say so.
 COMPENSATION = {
@@ -69,6 +75,8 @@ COMPENSATION = {
     "log_activity": "delete_activity",
     "delete_activity": None,
     "record_card_expenses": None,
+    "open_card_purchase": None,
+    "record_card_month": None,
 }
 BANK_DETAIL = re.compile(
     r"iban|bic$|^bic|swift|bank|account_number|routing|sort_code|bsb|payment_details|salary|rib$", re.I
@@ -170,7 +178,7 @@ def test_no_tool_pays_and_no_schema_has_a_bank_detail(name: str) -> None:
     assert named == [], f"{name}: properties named like a bank detail or a salary: {named}"
 
 
-@pytest.mark.parametrize("name", ["accounting", "hr-admin", "crm", "expenses"])
+@pytest.mark.parametrize("name", ["accounting", "hr-admin", "crm", "expenses", "purchases"])
 def test_the_shapes_of_the_sensitive_profiles_are_closed(name: str) -> None:
     for schema in objects(load(name)):
         assert schema.get("additionalProperties") is False, f"{name}: an open object with {list(schema['properties'])}"
@@ -196,13 +204,16 @@ def test_profile_page_documents_every_tool_and_only_them(name: str) -> None:
     assert documented == set(declared)
     for n, line in rows(name, "Reads").items():
         assert declared[n]["access"] == "read", f"{name}.{n} is documented as a read"
-        assert "`not_found`" in line or not n.startswith("get_") or n == "get_provider", f"{name}.{n}: no `not_found`"
+        # A get that looks a record up by an argument says what happens when there is none; one without an argument
+        # (`get_provider`, a settings read) looks nothing up.
+        looks_up = n.startswith("get_") and bool(declared[n]["input"].get("required"))
+        assert "`not_found`" in line or not looks_up, f"{name}.{n}: no `not_found`"
     for n in rows(name, "Reads"):
         if n.startswith("list_"):
             assert "`refused`" in rows(name, "Reads")[n], f"{name}.{n}: no `refused`"
 
 
-@pytest.mark.parametrize("name", ["time-billing", "crm", "expenses"])
+@pytest.mark.parametrize("name", ["time-billing", "crm", "expenses", "purchases"])
 def test_every_write_row_has_its_compensation_idempotence_and_errors(name: str) -> None:
     for n, line in rows(name, "Writes").items():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]

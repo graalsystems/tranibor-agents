@@ -33,9 +33,26 @@ def test_only_the_payments_of_pennylane_cards_by_date_then_id(mcp: Mcp) -> None:
         "direction": "debit",
         "label": "CB PEAGE A10",
         "card": "**** **** **** 4242",
+        "categories": ["Déplacements"],
         "employee": {"id": "31", "name": "Alex Moreau"},
         "matched_supplier_invoices": 0,
+        "receipt": False,
     }
+
+
+def test_the_categories_the_supplier_and_whether_a_receipt_is_there(mcp: Mcp) -> None:
+    by_id = {e["id"]: e for e in mcp.call("list_card_expenses")["expenses"]}
+    assert by_id["10"]["categories"] == ["Logiciels", "Abonnements"]  # in Pennylane's order, each once
+    assert by_id["10"]["supplier"] == {"id": "3", "name": "Cloudora"} and by_id["10"]["receipt"] is True
+    assert by_id["11"]["categories"] == [] and "supplier" not in by_id["11"] and by_id["11"]["receipt"] is True
+    assert "supplier" not in by_id["9"] and by_id["9"]["receipt"] is False
+
+
+def test_the_suppliers_are_read_only_when_a_row_of_the_page_names_one(mcp: Mcp) -> None:
+    mcp.call("list_card_expenses", cards=["1881"])
+    assert not [r for r in mcp.fake.requests if r.url.path.endswith("/suppliers")]
+    mcp.call("list_card_expenses")
+    assert len([r for r in mcp.fake.requests if r.url.path.endswith("/suppliers")]) == 1
 
 
 def test_the_vat_is_the_matched_invoices_when_its_total_is_the_payment(mcp: Mcp) -> None:

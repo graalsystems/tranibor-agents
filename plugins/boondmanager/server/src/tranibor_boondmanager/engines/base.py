@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any, Literal, Protocol
 
 from ..profile import Page
+from ..purchases import NewPurchase, PaymentRecord, PaymentWrite, PurchaseRecord, Words
 
 
 @dataclass(frozen=True)
@@ -299,6 +300,53 @@ class ExpenseWriter(Protocol):
     async def append_expense_lines(self, report_id: str, lines: list[NewExpenseLine]) -> dict[str, Any]:
         """Re-read the report, add the lines whose marker it does not hold yet, keep every line it had, and return the
         report as read AFTER the write. `Conflict` when the report is no longer editable."""
+        ...
+
+
+class PurchasesBackend(Protocol):
+    """`purchases/purchases@1`: a company's purchases ("achats"), their payments, and a document on a payment.
+
+    A separate engine (`engines/purchases_api.py`, `engines/purchases_fake.py`), as the CRM's is. It reads and writes
+    records (`purchases.PurchaseRecord`, `purchases.PaymentRecord`); which payment a month goes to, and what is
+    written on it, is decided by the tools (`purchase_tools.py`), the same whatever the engine."""
+
+    async def words(self) -> Words:
+        """The tenant's payment states, purchase states and types, payment methods."""
+        ...
+
+    async def agencies(self) -> list[tuple[str, str]]:
+        """The agencies, `(id, name)`, in the system's order."""
+        ...
+
+    async def search_purchases(self, text: str) -> list[PurchaseRecord]:
+        """The purchases the system finds for `text` (its own keyword search); the caller filters them again."""
+        ...
+
+    async def purchase(self, purchase_id: str) -> PurchaseRecord:
+        """One purchase, complete. `NotFound`."""
+        ...
+
+    async def payments(self, purchase_id: str, *, details_for: str | None) -> list[PaymentRecord]:
+        """The purchase's payments. Those of the month `details_for` (`*`: every month) are read whole, comments
+        included; the others may come without their comments (`None`). `NotFound` (purchase)."""
+        ...
+
+    async def payment(self, payment_id: str) -> PaymentRecord:
+        """One payment, whole. `NotFound`."""
+        ...
+
+    async def create_purchase(self, new: NewPurchase) -> str:
+        """Create the purchase; its id."""
+        ...
+
+    async def create_payment(self, purchase_id: str, write: PaymentWrite) -> str:
+        """Create a payment of the purchase; its id."""
+        ...
+
+    async def update_payment(self, payment_id: str, write: PaymentWrite) -> None: ...
+
+    async def attach_document(self, payment_id: str, filename: str, content: bytes) -> str | None:
+        """Attach a PDF to the payment; the document's id when the system names it."""
         ...
 
 

@@ -7,7 +7,7 @@ API's shape, not a dependency: its operations do not follow the profile, and the
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.2.0; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.3.0; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
 | Server descriptor | [`servers/pennylane.yaml`](servers/pennylane.yaml) | the image, `implements: [accounting/accounting@1]`, the nine reads with the profile's own schemas, the two card reads with their own closed schemas, egress `app.pennylane.com`, the fake |
 | Server | [`server/`](server) | Python 3.12, `mcp`, `httpx`; built, signed (cosign, keyless) and published by CI |
 | Procedure | [`procedures/connector.mcp.pennylane.md`](procedures/connector.mcp.pennylane.md) | the five read scopes of the token and no other, the mapping, the limits, the errors |
@@ -20,7 +20,8 @@ API's shape, not a dependency: its operations do not follow the profile, and the
 - **Since 0.2.0, two reads of its own** (in no profile; their contract is the descriptor's closed shapes), for a
   person's automation that records company card payments as expense lines (core ADR 0334):
   `list_card_expenses` (the payments made with the cards of Pennylane's business account, filtered by card, cardholder,
-  dates and bank account, each with the VAT of the ONE supplier invoice Pennylane matched to it) and
+  dates and bank account, each with the VAT of the ONE supplier invoice Pennylane matched to it, and since 0.3.0 its
+  categories, its supplier and whether a receipt is attached) and
   `get_card_expense_receipt` (that invoice's file, as a link Pennylane signs for about 30 minutes). No new scope:
   `transactions:readonly` and `supplier_invoices:readonly` are enough.
 - **One credential**: a company API token with five read scopes (`customer_invoices`, `supplier_invoices`, `customers`,
@@ -48,6 +49,12 @@ Boréal Conseil's 60 customer and 34 supplier invoices) and is skipped where the
 
 ## Versions
 
+- **0.3.0** - each row of `list_card_expenses` gains `categories` (the labels of the categories Pennylane carries on
+  the movement itself, in its order, empty when it has none: about half of the measured ones), `supplier` (`{id, name}`,
+  only when Pennylane attached one; the names come from the list of suppliers, read once an hour and only when a row of
+  the page names one) and `receipt` (true when a matched supplier invoice has a file). What the `purchases` profile's
+  sync needs to write a month's recap. Proved on the fake and on `pennylane-mock` 0.5.0 (one card categorised, the
+  other not, a payment with no supplier, a matched invoice with no file).
 - **0.2.0** - `list_card_expenses` and `get_card_expense_receipt`. From what API v2 is measured to give: no card object
   and no card filter, so the movements of the range are read whole (date and bank account filtered by Pennylane) and the
   card ones kept here; a movement has no VAT, so it is the matched supplier invoice's, given only when that invoice's

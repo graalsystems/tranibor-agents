@@ -75,6 +75,26 @@ CALLS: dict[str, dict[str, Any]] = {
         ],
         **KEY,
     },
+    "get_purchase_settings": {},
+    "list_card_purchases": {"year": 2026, "month": "2026-12"},
+    "open_card_purchase": {"title": "CB BOR AM 2027", "year": 2027, "model_purchase_id": "401", **KEY},
+    "record_card_month": {
+        "purchase_id": "401",
+        "month": "2026-12",
+        "lines": [
+            {
+                "source_id": "tx-601",
+                "date": "2026-12-04",
+                "label": "CB MOTORWAY TOLL",
+                "category": "Travel",
+                "amount_excl_tax": "15.33",
+                "vat_amount": "3.07",
+                "amount_incl_tax": "18.40",
+                "receipt": True,
+            }
+        ],
+        **KEY,
+    },
 }
 
 

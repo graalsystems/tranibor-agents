@@ -5,8 +5,9 @@
 # variables live in BoondManager rather than in a directory-only HR account (a Lucca account without the Absences
 # module, whose key is refused on the variable items), since 0.6.0 of the `crm/crm@1` profile (plugin `crm`), and,
 # since 0.7.0, of the `expenses/expenses@1` profile (plugin `expenses`): a person's automation (core ADR 0334) records
-# card payments as lines of their monthly expense report. It brings one MCP server, `boondmanager`, that serves the
-# thirty-four operations of the four profiles (they share `get_provider`, the first two `list_absences`), and the
+# card payments as lines of their monthly expense report, and, since 0.9.0, of the `purchases/purchases@1` profile
+# (plugin `purchases`): the months of a business card recorded on its yearly purchase, as the ADV team does by hand.
+# It brings one MCP server, `boondmanager`, that serves the thirty-eight operations of the five profiles (they share `get_provider`, the first two `list_absences`), and the
 # procedure that connects it. It brings no agent and no template: the agents that use a profile name the profile, never
 # this product, so another provider replaces it without changing a workflow.
 #
@@ -16,14 +17,14 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.8.0
+  version: 0.9.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
     BoondManager as a time and billing system (projects, orders, activity reports, invoices, expenses; governed draft
-    invoices and expense decisions), as a read-only HR administration (absences, movements, pay variables), as a CRM
-    (companies, contacts, opportunities, actions; a governed action logged) and as the expense reports a sync records
-    card payments into (each line once, under approval). Implements time-billing@1, hr-admin@1, crm@1 and expenses@1.
+    invoices and expense decisions), a read-only HR administration, a CRM (a governed action logged), the expense
+    reports a sync records card payments into, and the yearly purchases a business card's months are recorded on
+    (each month once, with its recap PDF). Implements time-billing@1, hr-admin@1, crm@1, expenses@1 and purchases@1.
     No salary, no bank detail.
   homepage: https://github.com/graalsystems/tranibor-agents
   core: ">=0.33.6,<1.0.0"
@@ -33,6 +34,7 @@ requires:
     - {name: hr-admin, version: ">=0.1.0,<1.0.0"}
     - {name: crm, version: ">=0.1.0,<1.0.0"}
     - {name: expenses, version: ">=0.1.0,<1.0.0"}
+    - {name: purchases, version: ">=0.1.0,<1.0.0"}
   connectors: {}
 contents:
   procedures: ["procedures/*.md"]

@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The operations of the time-billing, hr-admin, crm and expenses profiles, independent of MCP and of the engine.
+"""The operations of the time-billing, hr-admin, crm, expenses and purchases profiles, independent of MCP and of the
+engine.
 
-Thirty-four tools: the nineteen of `time-billing/time-billing@1`, the three more of `hr-admin/hr-admin@1`
+Thirty-eight tools: the nineteen of `time-billing/time-billing@1`, the three more of `hr-admin/hr-admin@1`
 (`list_leave_balances`, `list_movements`, `list_pay_variables`; its `get_provider` and `list_absences` are the same
 tools), the ten more of `crm/crm@1` (its `get_provider` is the same tool), served by their own engine
-(`CrmBackend`), and the two more of `expenses/expenses@1` (`list_expense_types`, `record_card_expenses`; its
-`get_provider` is the same tool).
+(`CrmBackend`), the two more of `expenses/expenses@1` (`list_expense_types`, `record_card_expenses`; its
+`get_provider` is the same tool), and the four more of `purchases/purchases@1` (`get_purchase_settings`,
+`list_card_purchases`, `open_card_purchase`, `record_card_month`), served by their own engine (`PurchasesBackend`) and
+written in `purchase_tools.py`.
 
 Each method validates its arguments (typed filters, bounded pages, dates, months, decimal amounts written as
 text), calls the backend (`engines/base.py`) and returns a plain dict. The rules that hold whatever the engine is
@@ -38,7 +41,7 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from . import crm
-from .engines.base import Backend, CrmBackend, InvoiceLine, NewExpenseLine, NewInvoice
+from .engines.base import Backend, CrmBackend, InvoiceLine, NewExpenseLine, NewInvoice, PurchasesBackend
 from .errors import BackendError, Conflict, NotSupported, Refused
 from .hr import BALANCE_KINDS, MOVEMENT_KINDS, PAY_KINDS, PAY_STATES
 from .mapping import CURRENCY
@@ -56,6 +59,7 @@ from .profile import (
     parse_date,
     parse_month,
 )
+from .purchase_tools import PurchaseTools
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _KEY = re.compile(r"^[\x21-\x7e]{1,200}$")
@@ -150,10 +154,16 @@ class _Done:
     result: dict[str, Any]
 
 
-class TimeBillingTools:
-    def __init__(self, backend: Backend, crm_backend: CrmBackend | None = None) -> None:
+class TimeBillingTools(PurchaseTools):
+    def __init__(
+        self,
+        backend: Backend,
+        crm_backend: CrmBackend | None = None,
+        purchases_backend: PurchasesBackend | None = None,
+    ) -> None:
         self.backend = backend
         self._crm = crm_backend
+        self._purchases = purchases_backend
         self._done: dict[str, _Done] = {}
         self._lock = asyncio.Lock()
 

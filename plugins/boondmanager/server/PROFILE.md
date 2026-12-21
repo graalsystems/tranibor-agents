@@ -1,11 +1,12 @@
 # The BoondManager server: what it serves, and what it assumes
 
-The server implements four profiles as they are: `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`,
+The server implements five profiles as they are: `time-billing/time-billing@1` (`plugins/time-billing/profiles/PROFILE.md`,
 nineteen operations: the same names, arguments, errors and idempotence), since 0.2.0 `hr-admin/hr-admin@1`
 (`plugins/hr-admin/profiles/PROFILE.md`, five read operations), since 0.6.0 `crm/crm@1`
 (`plugins/crm/profiles/PROFILE.md`, nine reads and two writes), and since 0.7.0 `expenses/expenses@1`
-(`plugins/expenses/profiles/PROFILE.md`, two reads and one write). `get_provider` is in the four, `list_absences` in
-the first two: thirty-four tools. This page holds only what those profiles cannot say about BoondManager: the call
+(`plugins/expenses/profiles/PROFILE.md`, two reads and one write), and since 0.9.0 `purchases/purchases@1`
+(`plugins/purchases/profiles/PROFILE.md`, three reads and two writes). `get_provider` is in the five, `list_absences`
+in the first two: thirty-eight tools. This page holds only what those profiles cannot say about BoondManager: the call
 ceiling, and every place the mapping is an assumption. **Where this page and the code differ, the code wins and this
 page is a bug.**
 
@@ -193,6 +194,59 @@ BoondManager.**
 - **Identity.** Like every call of this server, these are signed with the token of the person the call is made for. A
   scheduled run with no person (core ADR 0334 §3) cannot read the expense types; the write is played as the person
   who confirmed it.
+
+## The purchases profile (`purchases/purchases@1`)
+
+Why: the ADV team records the monthly card payments of each business card in a PURCHASE ("achat"), not in an
+expense report. Each card has ONE purchase a year, `CB <entity> <initials> <year>`: type 41 ("management: expenses"),
+`subscription` 1 (monthly), state 1 (validated), an agency, a supplier company and contact (an internal company), a
+main manager, a monthly forecast excluding tax (e.g. 2000), a tax rate of 20, January 1 to December 31, a quantity of
+12. BoondManager generated one payment per month when the purchase was created, each scheduled (`state` 3) at the
+forecast, no number, no file. When a month is done, its payment gets: both amounts the month's total including tax
+(`taxRates` [0]), `number` `NA`, `state` 2 ("paid, complete file") or 5 ("paid, invoice to retrieve") when a receipt is
+missing, `performedDate` the day it is done, and ONE PDF named like `CB <entity> <initials>--YYYY.MM-<total> Eur.pdf`.
+Some months have a second payment a person added. **What is above was READ on a production tenant (2026-12-21, read
+only). The writes below were not run against it.**
+
+| Tool | BoondManager calls | Notes |
+|:--|:--|:--|
+| `get_purchase_settings` | `GET /application/dictionary` (cached an hour), `GET /agencies` | `setting.state.payment`, `setting.state.purchase`, `setting.typeOf.purchase`, `setting.paymentMethod`, each `{id, value}` |
+| `list_card_purchases` | the dictionary, `GET /purchases?keywords=<prefix>`, `GET /purchases/{id}/information` for each title of the year, `GET /purchases/{id}/payments` for each purchase of the page, `GET /payments/{id}` for each payment of `month` (of every month without it) whose row has no comments | the year is the title's trailing year, else `startDate`, else `date`; with `month`, about 4 calls a card |
+| `open_card_purchase` | the dictionary, `GET /purchases?keywords=<title>`, `GET /purchases/{id}/information` (the model), `POST /purchases`, `GET /purchases/{id}/payments` | 5 calls; 3 when the title is there |
+| `record_card_month` | the dictionary, `GET /purchases/{id}/information`, `GET /purchases/{id}/payments`, `GET /payments/{id}` for the month's payments, `PUT /payments/{id}` (or `POST /payments`), `GET /payments/{id}`, `POST /documents`, `GET /payments/{id}` | about 8 calls; 4 when the month is already there |
+
+- **Which payment.** The payments of the month are those whose `startDate` (else `date`) falls in it. One with the
+  marker `[tranibor-action:<digest>]` in its `informationComments` means the month is recorded: `already_there`,
+  nothing written, whoever's key it was. Otherwise the server takes one a person has not filled in (no `number`, no
+  file), a scheduled (3) or forecast (0) one first, then by date and id. When every payment of the month was filled
+  in by hand, the answer is `refused` (`manual_entry`, a sentence in French for the ADV team) unless `replace_manual`.
+  When the month has no payment, one is created on the purchase, its `date`, `startDate`, `expectedDate` the first day
+  of the month and its `endDate` the last.
+- **What is written**, in ONE `PUT /payments/{id}` (`{data: {id, type: payment, attributes}}`): `state`,
+  `paymentMethod` 3, `amountExcludingTax` and `amountIncludingTax` (with `amounts: incl_tax_only`, both the total
+  including tax and `taxRates: [0]`; with `excl_and_incl`, the two totals and `taxRates` untouched), `number`,
+  `performedDate` (today in Paris) and `informationComments`: a plain-text table (date, label, supplier, category,
+  excl. tax, VAT, incl. tax, receipt yes/no, then the totals) and the marker. The payment is read back: no marker, a
+  `backend_error`, and nothing is attached.
+- **The document.** One PDF, written by the server itself (`pdf.py`: Courier, landscape A4, the same table, no
+  dependency), sent as `POST /documents` multipart/form-data: `parentType=payment`, `parentId`, the file in the part
+  `file` (the part names a third-party BoondManager client sends; not checked against a tenant). The payment
+  is read back and must show one more file. A failed upload after the payment was written is a `backend_error` that
+  says the month is recorded and the document must be attached by hand.
+- **Opening a year** copies from the model: `typeOf`, `state`, `subscription`, `paymentMethod`, `taxRate`,
+  `amountExcludingTax` (or `forecast_excl_tax`), and the relationships `agency`, `company`, `contact`,
+  `mainManager`; it sets `title`, `date` and `startDate` January 1, `endDate` December 31, `quantity` 12 and the
+  marker in `informationComments`. BoondManager is expected to generate the twelve payments, as it did for the
+  purchases read; the answer lists what is there after the call.
+- **Not proven, to check on a test purchase before use**: every body of `POST /purchases`, `POST /payments`, `PUT
+  /payments/{id}` and `POST /documents` (the vendor's documentation lists these routes without their bodies); that a
+  `PUT` with some attributes leaves the others as they were; that `informationComments` keeps a table of up to 200
+  lines and its line breaks; that `taxRates: [0]` with both amounts equal is what BoondManager keeps; that the payments
+  tab's rows carry no comments (the server reads the month's payments in detail either way); that a `POST /purchases`
+  of a monthly subscription generates its payments; that `GET /purchases?keywords=` finds a purchase by its title;
+  and the id `POST /documents` answers (the read-back counts the files whatever it is).
+- **Identity.** Like every call of this server, these are signed with the token of the person the call is made for:
+  the first real write must be made with the ADV team member's own token, on a test purchase.
 
 ## What BoondManager cannot serve
 

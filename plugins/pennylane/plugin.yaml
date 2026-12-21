@@ -6,14 +6,14 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: pennylane
-  version: 0.2.0
+  version: 0.3.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
     Pennylane as the books of a company, read only: customer invoices, money received, unreconciled bank movements,
     supplier invoices and suppliers, through a company API token with read scopes. Implements accounting/accounting@1,
-    and lists the payments made with the company's Pennylane cards with the VAT of their matched invoice and the link
-    to its file. No payment, no write, and no IBAN or BIC in anything it returns.
+    and lists the payments made with the company's Pennylane cards with their categories, supplier, the VAT of their
+    matched invoice, whether a receipt is attached, and the link to its file. No payment, no write, and no IBAN or BIC in anything it returns.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.30.0: `apiVersion: tranibor/v1`, and the profile mechanism (ADR 0224) the server's `implements` rests on.
   core: ">=0.30.0,<1.0.0"

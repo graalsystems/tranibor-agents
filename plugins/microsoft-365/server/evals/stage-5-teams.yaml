@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# Stage 5 evals, played on the server's fake tenant by tests/test_evals.py (no model, no network), in the same form
+# as stage-4-writes.yaml. The story: a person of the sales administration (ADV) reviews a batch of reminders her
+# automation proposes, confirms it, and each confirmed Teams message is played as her, one by one.
+#
+# `expect.teams` counts the messages the person wrote in her one-to-one chat with each address at the end (the
+# seeded tenant already holds one of Camille's in her chat with Alex).
+defaults:
+  me: camille.martin@example.test
+  alex: alex.durand@example.test
+  sam: sam.petit@example.test
+  partner: lou.bernard@partner.example
+  client: accounts@boreal-conseil.example
+
+cases:
+  - name: a-confirmed-reminder-reaches-the-colleague-once
+    story: "The batch holds one reminder to Sam. The platform delivers it, then delivers it again after a doubt: Sam gets one message."
+    steps:
+      - {id: m1, tool: send_chat_message, arguments: {action_key: "reminder.number.1", to: "{sam}", text: "Hello Sam,\nyour November timesheet is missing.\nThanks!"}, ok: true}
+      - {id: m2, tool: send_chat_message, arguments: {action_key: "reminder.number.1", to: "{sam}", text: "Hello Sam,\nyour November timesheet is missing.\nThanks!"}, ok: true}
+    expect: {teams: {"{sam}": 1}}
+
+  - name: a-batch-sends-each-colleague-their-own-message
+    story: "Two reminders confirmed in one batch, one to Alex (an existing chat), one to Sam (a new one)."
+    steps:
+      - {tool: send_chat_message, arguments: {action_key: "reminder.number.2", to: "{alex}", text: "Alex, two days are missing on your timesheet."}, ok: true}
+      - {tool: send_chat_message, arguments: {action_key: "reminder.number.3", to: "{sam}", text: "Sam, three days are missing on your timesheet."}, ok: true}
+    expect: {teams: {"{alex}": 2, "{sam}": 1}}
+
+  - name: someone-outside-the-organisation-gets-nothing
+    story: "A client's address slipped into the batch. Microsoft 365 does not know them in the directory: refused, nothing sent."
+    steps:
+      - {tool: send_chat_message, arguments: {action_key: "reminder.number.4", to: "{client}", text: "Your invoice is overdue."}, error: refused}
+    expect: {teams: {"{client}": 0}}
+
+  - name: a-person-of-another-tenant-gets-nothing-even-when-graph-resolves-them
+    story: "A partner's consultant is a federated user Graph resolves. The server checks the chat's other member is of the person's own tenant: refused, nothing sent."
+    steps:
+      - {tool: send_chat_message, arguments: {action_key: "reminder.number.5", to: "{partner}", text: "Lou, your timesheet please."}, error: refused}
+    expect: {teams: {"{partner}": 0}}
+
+  - name: a-tenant-that-consented-to-stage-4-sends-no-teams-message
+    story: "The administrator has not consented to Chat.Create and ChatMessage.Send yet. Microsoft 365 refuses."
+    person: fake-stage-4
+    steps:
+      - {tool: send_chat_message, arguments: {action_key: "reminder.number.6", to: "{sam}", text: "Hello"}, error: forbidden}
+    expect: {teams: {"{sam}": 0}}

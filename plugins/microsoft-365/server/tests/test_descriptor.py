@@ -50,7 +50,7 @@ def errors(config: dict[str, Any]) -> list[str]:
 
 
 READS = {"list_events_with", "search_mail_with", "search_chats_with"}
-WRITES = {"create_draft", "send_draft", "create_event", "update_event", "save_attachment_to_site"}
+WRITES = {"create_draft", "send_draft", "create_event", "update_event", "save_attachment_to_site", "send_chat_message"}
 
 
 def test_every_served_tool_is_declared_and_the_reads_are_reads(mcp: Mcp) -> None:
@@ -102,6 +102,9 @@ def test_the_consent_configuration_is_accepted_for_both_stages() -> None:
         descriptor()["config_schema"]["properties"]["user_consent"]["properties"]["scopes"]["items"]["enum"]
     )
     assert errors(stage_4) == []
+    stage_5 = copy.deepcopy(stage_4)
+    assert {"Chat.Create", "ChatMessage.Send"} <= set(stage_5["user_consent"]["scopes"])
+    assert errors(stage_5) == []
     assert errors({}) == []  # a connector nobody configured yet: the server still deploys, and serves no one
 
 
@@ -114,6 +117,9 @@ def test_the_consent_configuration_is_accepted_for_both_stages() -> None:
         (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Sites.ReadWrite.All"]),
         (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Files.ReadWrite.All"]),
         (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Mail.Send.All"]),
+        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Chat.ReadWrite"]),
+        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "Chat.ReadWrite.All"]),
+        (("user_consent", "scopes"), ["offline_access", "Calendars.Read", "ChannelMessage.Send"]),
         (("delegations",), ["a-list"]),
         (("delegations",), {"camille.martin@example.test": "desk@example.test"}),
         (("delegations",), {"camille.martin@example.test": ["not an address"]}),

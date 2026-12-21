@@ -168,6 +168,14 @@ def snippet(text: Any, *, markup: bool = False) -> str:
     return plain if len(plain) <= SNIPPET_CHARS else plain[: SNIPPET_CHARS - 1].rstrip() + "…"
 
 
+def visible_text(text: Any) -> str:
+    """The text of a chat message's HTML, whole and plain: tags as spaces, entities read, blanks collapsed.
+    Teams may store a message's HTML otherwise than it was sent; this compares what a reader sees."""
+    if not isinstance(text, str):
+        return ""
+    return _BLANK.sub(" ", html.unescape(_TAG.sub(" ", text))).strip()
+
+
 def _person(recipient: Any) -> Person | None:
     email = recipient.get("emailAddress") if isinstance(recipient, dict) else None
     if not isinstance(email, dict):

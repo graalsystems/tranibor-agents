@@ -27,7 +27,7 @@ def scopes(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return accesses
 
 
-@pytest.mark.parametrize("stage", [2, 3, 4])
+@pytest.mark.parametrize("stage", [2, 3, 4, 5])
 def test_the_shipped_applications_are_exactly_their_stage(stage: int) -> None:
     assert problems(app(stage), stage) == []
 
@@ -45,24 +45,41 @@ WRITE_SCOPES = {
     "Calendars.ReadWrite",
     "Calendars.ReadWrite.Shared",
     "Sites.Selected",
+    # Not a write itself: the writes read GET /me, which Graph grants with User.Read.
+    "User.Read",
 }
 
 
 def test_stage_4_is_stage_3_and_exactly_the_writes() -> None:
     """The list the application is created from: nothing but the reads of stage 3 and the seven write
-    permissions, delegated, never a `.All`, never an application permission."""
+    permissions and User.Read, delegated, never a `.All`, never an application permission."""
     assert STAGES[4] == STAGES[3] | WRITE_SCOPES
     named = {name for name, scope_id in SCOPES.items() if scope_id in {a["id"] for a in scopes(app(4))}}
     assert named == STAGES[4]
     assert {a["type"] for a in scopes(app(4))} == {"Scope"}
     assert not [name for name in STAGES[4] if name.endswith(".All")]
-    assert len(scopes(app(4))) == len(STAGES[4]) == 11
+    assert len(scopes(app(4))) == len(STAGES[4]) == 12
 
 
 def test_stage_4_is_too_wide_for_stage_3_and_stage_3_too_narrow_for_4() -> None:
     wide = problems(app(4), 3)
     assert wide == [f"{name}: not a permission of stage 3" for name in sorted(WRITE_SCOPES)]
     assert problems(app(3), 4) == [f"{name}: missing for stage 4" for name in sorted(WRITE_SCOPES)]
+
+
+CHAT_SCOPES = {"Chat.Create", "ChatMessage.Send"}
+
+
+def test_stage_5_is_stage_4_and_exactly_the_teams_message() -> None:
+    """Two delegated permissions, the least privileged of Graph's "Create chat" and "Send message in a chat":
+    never `Chat.ReadWrite`, never a `.All`, never an application permission."""
+    assert STAGES[5] == STAGES[4] | CHAT_SCOPES
+    named = {name for name, scope_id in SCOPES.items() if scope_id in {a["id"] for a in scopes(app(5))}}
+    assert named == STAGES[5]
+    assert {a["type"] for a in scopes(app(5))} == {"Scope"}
+    assert len(scopes(app(5))) == len(STAGES[5]) == 14
+    assert problems(app(5), 4) == [f"{name}: not a permission of stage 4" for name in sorted(CHAT_SCOPES)]
+    assert problems(app(4), 5) == [f"{name}: missing for stage 5" for name in sorted(CHAT_SCOPES)]
 
 
 def test_a_broad_write_permission_is_refused_at_stage_4() -> None:
@@ -80,7 +97,7 @@ def test_an_application_permission_is_refused() -> None:
 def test_entra_s_default_user_read_is_refused() -> None:
     manifest = app(2)
     scopes(manifest).append({"id": "e1fe6dd8-ba31-4d61-89e7-88639da4683d", "type": "Scope"})
-    assert problems(manifest, 2) == ["e1fe6dd8-ba31-4d61-89e7-88639da4683d: not a permission of stage 2"]
+    assert problems(manifest, 2) == ["User.Read: not a permission of stage 2"]
 
 
 def test_another_api_is_refused() -> None:
@@ -115,7 +132,7 @@ def test_the_application_s_other_rules(change: Any, says: str) -> None:
 
 
 def test_the_shipped_files_name_graph_s_delegated_ids() -> None:
-    for stage in (2, 3, 4):
+    for stage in (2, 3, 4, 5):
         (resource,) = app(stage)["requiredResourceAccess"]
         assert resource["resourceAppId"] == GRAPH_APP_ID
         assert {a["id"] for a in resource["resourceAccess"]} <= set(SCOPES.values())
@@ -130,3 +147,5 @@ def test_the_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert capsys.readouterr().out == "ok\n"
     assert main(["--stage", "3", str(ENTRA / "stage-4.json")]) == 1
     assert "Sites.Selected: not a permission of stage 3" in capsys.readouterr().out
+    assert main(["--stage", "5", str(ENTRA / "stage-5.json")]) == 0
+    assert capsys.readouterr().out == "ok\n"

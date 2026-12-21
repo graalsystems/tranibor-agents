@@ -10,6 +10,8 @@
   does not name for this person (refused before any call that could send).
 - `conflict`: the target already holds something else (a file with other content at the same path), or
   Graph refused for a version conflict.
+- `refused`: a Teams message to someone who is not a colleague of the person's own tenant (unknown to its
+  directory, or of another tenant): nothing was sent.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ Code = Literal[
     "upstream_error",
     "delegation_required",
     "conflict",
+    "refused",
 ]
 
 

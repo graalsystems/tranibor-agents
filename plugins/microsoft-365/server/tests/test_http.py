@@ -52,6 +52,7 @@ def test_the_tools_are_listed_without_a_person(mcp: Mcp) -> None:
         "create_event",
         "update_event",
         "save_attachment_to_site",
+        "send_chat_message",
     }
     for tool in tools:
         assert tool["outputSchema"]["properties"]["source"]

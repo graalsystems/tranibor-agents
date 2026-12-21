@@ -21,9 +21,15 @@ Stage 4 adds the writes (drafts, sending, events, a file saved to a site) on the
   written with `conflictBehavior=fail`: a name already there is a 409.
 - The seeded mail `m-invoice` of Camille carries one file attachment, `att-invoice`.
 
+Stage 5 adds the Teams message (`POST /chats`, `GET /chats/{id}/members`, `GET` and `POST
+/chats/{id}/messages`): Camille's one-to-one chat with Alex exists already (Graph returns it), one with Sam is
+created on the first message; `PARTNER` is a person of another tenant that the directory still resolves (a
+federated user), whom the server must refuse; any other address is unknown to the directory (404).
+
 Tokens it treats specially: `fake-expired` is refused (401), `fake-calendar-only` reads the calendar
 but is refused mail and chats (403, a tenant that consented to `Calendars.Read` only), `fake-stage-3` reads
-all three but is refused every write (403, a tenant that consented to stage 3 only); `fake:<address>`
+all three but is refused every write (403, a tenant that consented to stage 3 only), `fake-stage-4` makes
+the stage 4 writes but is refused a Teams chat or message (403); `fake:<address>`
 reads the mailbox of `<address>`, empty for anyone but Camille. Like Graph, its `$search` is fuzzy: it
 also matches an address written in a message's text, which the server must not return.
 """
@@ -50,6 +56,7 @@ ROOM = f"room-river@{DOMAIN}"
 EXPIRED = "fake-expired"
 CALENDAR_ONLY = "fake-calendar-only"
 STAGE_3 = "fake-stage-3"
+STAGE_4 = "fake-stage-4"
 DESK = f"desk@{DOMAIN}"
 EXECUTIVE = f"jordan.leroy@{DOMAIN}"
 VENDOR = "accounts@boreal-conseil.example"
@@ -67,7 +74,14 @@ NAMES = {
 }
 #: The mailboxes each person may reach in Exchange (full access and send as); anyone else's is refused.
 RIGHTS = {CAMILLE: {CAMILLE, DESK, EXECUTIVE}}
-IDS = {CAMILLE: "u-camille", ALEX: "u-alex", SAM: "u-sam"}
+PARTNER = "lou.bernard@partner.example"
+TENANT = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9"
+OTHER_TENANT = "7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918"
+NAMES[PARTNER] = "Lou Bernard"
+IDS = {CAMILLE: "u-camille", ALEX: "u-alex", SAM: "u-sam", PARTNER: "u-lou"}
+#: The tenant of each person the directory resolves; everyone but `PARTNER` is of Camille's.
+TENANTS = {CAMILLE: TENANT, ALEX: TENANT, SAM: TENANT, PARTNER: OTHER_TENANT}
+_BIND = re.compile(r"^https://graph\.microsoft\.com/v1\.0/users\('((?:[^']|'')+)'\)$")
 _SEARCH = re.compile(r'^"participants:([^"]+)"$')
 
 
@@ -264,7 +278,8 @@ class FakeGraph:
     """Callable as an `httpx.MockTransport` handler. `requests` keeps what was asked, for the tests."""
 
     def __init__(self, now: datetime | None = None) -> None:
-        self.mailboxes = seed(now or datetime.now(UTC))
+        self.now = now or datetime.now(UTC)
+        self.mailboxes = seed(self.now)
         self.requests: list[httpx.Request] = []
         #: The site files: site id -> path -> {id, size, webUrl, content}.
         self.sites: dict[str, dict[str, dict[str, Any]]] = {SITE: {}, OTHER_SITE: {}}
@@ -287,6 +302,8 @@ class FakeGraph:
         query = dict(request.url.params)
         if path != "/me/calendarView" and token == CALENDAR_ONLY:
             return _error(403, "ErrorAccessDenied")
+        if path == "/chats" or path.startswith("/chats/"):
+            return self._teams(request, token, CAMILLE if token in (STAGE_3, STAGE_4) else owner.lower(), path)
         stage_4_read = "$filter" in query or path.startswith(("/me/messages/", "/me/mailFolders/", "/me/events/"))
         if request.method != "GET" or stage_4_read or path == "/me" or path.startswith(("/users/", "/sites/")):
             return self._stage_4(request, token, CAMILLE if token == STAGE_3 else owner.lower(), path, query)
@@ -312,7 +329,7 @@ class FakeGraph:
     ) -> httpx.Response:
         method = request.method
         if path == "/me" and method == "GET":
-            return _json(200, {"userPrincipalName": owner, "mail": owner})
+            return _json(200, {"id": IDS.get(owner), "userPrincipalName": owner, "mail": owner})
         if path.startswith("/sites/"):
             return self._site(request, token, path, query)
         if path.startswith("/users/"):
@@ -399,6 +416,88 @@ class FakeGraph:
             current.update(body)
             return _json(200, current)
         return _error(404, "UnknownPath")
+
+    # ─────────────────────────── stage 5 ───────────────────────────
+
+    def _teams(self, request: httpx.Request, token: str, owner: str, path: str) -> httpx.Response:
+        method = request.method
+        box = self.mailboxes.setdefault(owner, Mailbox())
+        if method != "GET" and token in (STAGE_3, STAGE_4):
+            return _error(403, "Forbidden")  # Chat.Create and ChatMessage.Send are not consented
+        if path == "/chats" and method == "POST":
+            body = json.loads(request.content or b"{}")
+            people: list[str] = []
+            for member in body.get("members", []):
+                match = _BIND.match(str(member.get("user@odata.bind", "")))
+                key = match.group(1).replace("''", "'").lower() if match else ""
+                address = next((a for a, i in IDS.items() if key in (i, a)), None)
+                if address is None:
+                    return _error(404, "NotFound")  # not a user of this directory
+                people.append(address)
+            if body.get("chatType") != "oneOnOne" or len(set(people)) != 2:
+                return _error(400, "BadRequest")
+            if owner not in people:
+                return _error(403, "Forbidden")  # the person creating the chat is one of its members
+            pair = set(people)
+            existing = next(
+                (c for c in box.chats if c["chatType"] == "oneOnOne" and {m["email"] for m in c["members"]} == pair),
+                None,
+            )
+            if existing is None:
+                existing = _chat(f"19:{self.next_id('chat')}@unq.gbl.spaces", "oneOnOne", sorted(people), self.now)
+                box.chats.append(existing)
+                box.chat_messages[existing["id"]] = []
+            return _json(201, {k: v for k, v in existing.items() if k != "members"})
+        chat_id, _, rest = path.removeprefix("/chats/").partition("/")
+        chat = next((c for c in box.chats if c["id"] == chat_id), None)
+        if chat is None:
+            return _error(404, "NotFound")
+        if rest == "members" and method == "GET":
+            members = [
+                {
+                    "@odata.type": "#microsoft.graph.aadUserConversationMember",
+                    "id": f"m-{m['userId']}",
+                    "roles": ["owner"],
+                    "displayName": m["displayName"],
+                    "userId": m["userId"],
+                    "email": m["email"],
+                    "tenantId": TENANTS.get(m["email"], TENANT),
+                }
+                for m in chat["members"]
+            ]
+            return _json(200, {"value": members})
+        if rest == "messages" and method == "GET":
+            messages = sorted(box.chat_messages[chat_id], key=lambda m: str(m["createdDateTime"]), reverse=True)
+            return self._page(request, dict(request.url.params), messages)
+        if rest == "messages" and method == "POST":
+            body = json.loads(request.content or b"{}")
+            self.counter += 1
+            message = _chat_message(self.now + timedelta(seconds=self.counter), owner, "")
+            message.update(
+                id=self.next_id("cm"),
+                body=body.get("body", {}),
+                attachments=[],
+                mentions=body.get("mentions", []),
+                chatId=chat_id,
+            )
+            box.chat_messages[chat_id].append(message)
+            return _json(201, message)
+        return _error(404, "UnknownPath")
+
+    def chat_messages_to(self, address: str, sender: str = CAMILLE) -> list[dict[str, Any]]:
+        """The messages `sender` wrote in their one-to-one chat with `address`, for the tests and the evals."""
+        box = self.mailboxes[sender]
+        chat = next(
+            (c for c in box.chats if c["chatType"] == "oneOnOne" and address in {m["email"] for m in c["members"]}),
+            None,
+        )
+        if chat is None:
+            return []
+        return [
+            m
+            for m in box.chat_messages.get(chat["id"], [])
+            if m.get("messageType") == "message" and (m.get("from") or {}).get("user", {}).get("id") == IDS[sender]
+        ]
 
     @staticmethod
     def _by_key(messages: list[dict[str, Any]], filter_: str) -> list[dict[str, Any]]:

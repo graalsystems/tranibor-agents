@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The five writes of stage 4, over Graph with the person's token.
+"""The five writes of stage 4 and the Teams message of stage 5, over Graph with the person's token.
 
 Every write is declared `human_approval: true` with the platform's `action_key` in `servers/microsoft-365.yaml`:
 the platform proposes it, a person approves it, and only then does the call reach this server. The rules
@@ -19,6 +19,11 @@ below hold even so, because the server is the last door before Microsoft 365:
   Graph's `transactionId`; a file saved to a site is recognised by its path and size. The server stores
   nothing itself.
 - Bodies are plain text; a draft has no attachment; a file saved is at most `MAX_FILE_BYTES`.
+- **A Teams message goes to one colleague, from the person, in their one-to-one chat** (stage 5,
+  `send_chat_message`): never to a group, a channel or a meeting chat, never with a mention nor an
+  attachment, never to someone outside the person's own tenant (`refused`, nothing sent). Graph keeps no
+  idempotency key on a chat message: a replay is recognised by the same text from the person in that chat
+  within `CHAT_REPLAY_WINDOW`, and sends nothing.
 
 Every result carries `source` and `as_of`. Subjects, names and file names come from third parties: they are
 data, and a file name is sanitised before it becomes a path.
@@ -28,6 +33,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import html
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -38,7 +44,7 @@ from pydantic import BaseModel
 
 from .errors import Failure, invalid
 from .graph import Graph
-from .tools import SOURCE, address_of, graph_moment, iso, parse_moment
+from .tools import SOURCE, address_of, graph_moment, iso, parse_moment, visible_text
 
 #: Graph's named extended property that carries the idempotency key on a message: a fixed namespace GUID of
 #: this plugin, the name, the value. Found again with `$filter=singleValueExtendedProperties/any(...)`.
@@ -54,9 +60,17 @@ MAX_EVENT = timedelta(days=7)
 #: Graph's simple upload takes up to 250 MB; the server stays far below it, in memory, for a mail attachment.
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_FOLDER_DEPTH = 8
+#: A Teams message's text: plain, newlines kept, at most this many characters.
+MAX_CHAT_TEXT = 4000
+#: How far back a replay of a Teams message is looked for (the same text from the person in the same chat).
+CHAT_REPLAY_WINDOW = timedelta(hours=12)
+CHAT_PAGE = 50
+GRAPH_USERS = "https://graph.microsoft.com/v1.0/users"
 
 _KEY = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 _OPAQUE = re.compile(r"^[A-Za-z0-9_=+.-]{1,512}$")
+#: A Teams chat id as Graph writes it, e.g. `19:…@unq.gbl.spaces` or `19:…@thread.v2`.
+_OPAQUE_CHAT = re.compile(r"^[A-Za-z0-9_:@.=+-]{1,512}$")
 _SITE = re.compile(r"^[A-Za-z0-9.-]{1,253},[0-9a-fA-F-]{36},[0-9a-fA-F-]{36}$")
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 _SEGMENT = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f~#%&{}]{1,100}$")
@@ -117,6 +131,21 @@ class FileSaved(BaseModel):
     item_id: str | None
     web_url: str | None
     size: int
+    idempotency_key: str
+
+
+class ChatMessageSent(BaseModel):
+    source: str = SOURCE
+    as_of: str
+    #: The one-to-one chat of the person and `to` (Graph returns the existing one when there is one).
+    chat_id: str
+    message_id: str
+    #: The colleague it went to, as asked.
+    to: str
+    #: When Teams recorded the message.
+    sent_at: str | None
+    #: True when this message had already been sent (a replay): nothing was sent again.
+    already_sent: bool
     idempotency_key: str
 
 
@@ -185,6 +214,22 @@ def safe_folder(value: str) -> list[str]:
         if part in (".", "..") or not _SEGMENT.match(part) or part.endswith("."):
             raise invalid("`folder_path` is folder names separated by `/`, without `..`, `\\` nor reserved characters")
     return parts
+
+
+def chat_html(text: str) -> str:
+    """Plain text as the minimal HTML Teams shows as written: escaped, each line break a `<br>`."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "<br>".join(html.escape(line, quote=False) for line in lines)
+
+
+def _bound(user: str) -> dict[str, Any]:
+    """A member of a one-to-one chat, bound by directory id or user principal name (an OData key: `'` doubled)."""
+    key = user.replace("'", "''")
+    return {
+        "@odata.type": "#microsoft.graph.aadUserConversationMember",
+        "roles": ["owner"],
+        "user@odata.bind": f"{GRAPH_USERS}('{key}')",
+    }
 
 
 class Writes:
@@ -475,6 +520,114 @@ class Writes:
             headers={"Prefer": 'outlook.timezone="UTC"'},
         )
         return self._event_result(done, label, key, people)
+
+    # ─────────────────────────── Teams ───────────────────────────
+
+    async def _me(self, token: str) -> tuple[str, set[str]]:
+        """The person's directory id and own addresses."""
+        me = await self.graph.get(token, "/me", {"$select": "id,userPrincipalName,mail"})
+        user_id = me.get("id")
+        found = {v.lower() for k in ("userPrincipalName", "mail") if isinstance(v := me.get(k), str) and v}
+        if not isinstance(user_id, str) or not _OPAQUE.match(user_id) or not found:
+            raise Failure("identity_unavailable", "Microsoft Graph did not say who the person is")
+        return user_id, found
+
+    @staticmethod
+    def _require_colleague(members: list[dict[str, Any]], me: str, to: str) -> None:
+        """The chat is the person and one other member of the person's own tenant, else nothing is sent."""
+        mine = next((m for m in members if m.get("userId") == me), None)
+        others = [m for m in members if m.get("userId") != me]
+        tenant = mine.get("tenantId") if mine else None
+        if mine is None or len(others) != 1 or not isinstance(tenant, str) or not tenant:
+            raise Failure("refused", f"the chat with {to} is not a one-to-one chat of the person: nothing was sent")
+        other = others[0]
+        if other.get("@odata.type") not in (None, "#microsoft.graph.aadUserConversationMember"):
+            raise Failure("refused", f"{to} is not a person of the organisation's directory: nothing was sent")
+        if other.get("tenantId") != tenant:
+            raise Failure(
+                "refused", f"{to} belongs to another organisation than the person's: nothing was sent to them"
+            )
+
+    async def send_chat_message(self, token: str, action_key: str, to: str, text: str) -> ChatMessageSent:
+        key = key_of(action_key)
+        recipient = address_of(to, "to")
+        text = _text(text, "text", MAX_CHAT_TEXT)
+        content = chat_html(text)
+        me, own = await self._me(token)
+        if recipient in own:
+            raise invalid("`to` is the person themself: a Teams message goes to a colleague")
+        now = self.clock()
+
+        # Graph's one-to-one chat of the two: the existing one when there is one, never a group. The person is
+        # bound by their own id, so the chat is theirs and the message is sent as them, never as someone else.
+        try:
+            chat = await self.graph.write(
+                "POST",
+                token,
+                "/chats",
+                json={"chatType": "oneOnOne", "members": [_bound(me), _bound(recipient)]},
+            )
+        except Failure as failure:
+            if failure.code not in ("not_found", "invalid_arguments"):
+                raise
+            raise Failure(
+                "refused",
+                f"{recipient} is not a colleague Microsoft 365 knows in the person's organisation: nothing was sent",
+            ) from None
+        chat_id = chat.get("id")
+        if not isinstance(chat_id, str) or not _OPAQUE_CHAT.match(chat_id):
+            raise Failure("upstream_error", "Microsoft Graph answered a chat without a usable id")
+        if chat.get("chatType") != "oneOnOne":
+            raise Failure("refused", f"Microsoft Graph answered a {chat.get('chatType')} chat: nothing was sent")
+        path = f"/chats/{quote(chat_id, safe='')}"
+        members = await self.graph.get(token, f"{path}/members")
+        value = members.get("value")
+        listed = [m for m in value if isinstance(m, dict)] if isinstance(value, list) else []
+        self._require_colleague(listed, me, recipient)
+
+        def done(message: dict[str, Any], *, already: bool) -> ChatMessageSent:
+            message_id = message.get("id")
+            if not isinstance(message_id, str) or not message_id:
+                raise Failure("upstream_error", "Microsoft Graph answered a message without an id")
+            created = graph_moment(message.get("createdDateTime"))
+            return ChatMessageSent(
+                as_of=iso(now),
+                chat_id=chat_id,
+                message_id=message_id,
+                to=recipient,
+                sent_at=iso(created) if created else None,
+                already_sent=already,
+                idempotency_key=key,
+            )
+
+        # A replay: the same text from the person in this chat, lately. Graph keeps no key on a chat message.
+        recent = await self.graph.get(
+            token, f"{path}/messages", {"$top": str(CHAT_PAGE), "$orderby": "createdDateTime desc"}
+        )
+        wanted = visible_text(content)
+        for message in recent.get("value") or []:
+            if not isinstance(message, dict) or message.get("messageType") != "message":
+                continue
+            if message.get("deletedDateTime"):
+                continue
+            sender = message.get("from")
+            user = sender.get("user") if isinstance(sender, dict) else None
+            created = graph_moment(message.get("createdDateTime"))
+            body = message.get("body")
+            if (
+                isinstance(user, dict)
+                and user.get("id") == me
+                and created is not None
+                and created >= now - CHAT_REPLAY_WINDOW
+                and isinstance(body, dict)
+                and visible_text(body.get("content")) == wanted
+            ):
+                return done(message, already=True)
+
+        sent = await self.graph.write(
+            "POST", token, f"{path}/messages", json={"body": {"contentType": "html", "content": content}}
+        )
+        return done(sent, already=False)
 
     # ─────────────────────────── SharePoint ───────────────────────────
 

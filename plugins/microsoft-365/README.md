@@ -5,10 +5,10 @@ call is made for**, with their delegated permissions only. It is generic: any as
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.2.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
-| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | three reads and (stage 4) five writes over Graph, and its `fake` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.3.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
+| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | three reads, (stage 4) five writes and (stage 5) a Teams message over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.microsoft-365.md`](procedures/connector.mcp.microsoft-365.md) | the Entra application, its consent, the connector's `user_consent` settings |
-| Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage (2, 3, 4), and the check that an application asks exactly its stage's permissions |
+| Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage (2, 3, 4, 5), and the check that an application asks exactly its stage's permissions |
 
 ```sh
 tranibor plugin validate plugins/microsoft-365
@@ -79,6 +79,17 @@ rights, which still apply (`forbidden` otherwise), and it is empty by default. A
 delegated mailbox does not need it, since a draft sends nothing. A draft written as another mailbox than the one
 it is sent from is refused too.
 
+## The Teams message (stage 5)
+
+| Operation | Graph permission | What it does | Idempotency |
+|:--|:--|:--|:--|
+| `send_chat_message(action_key, to, text)` | `Chat.Create`, `ChatMessage.Send` (and stage 3's `Chat.Read`) | one Teams message from the person to one colleague of the same tenant (`to`, an address), in their one-to-one chat (`POST /chats` returns the existing one); plain `text`, at most 4000 characters, line breaks kept (sent as escaped HTML with `<br>`); answers `chat_id`, `message_id`, `to`, `sent_at` | Teams keeps no key on a message: the same visible text from the person in that chat within 12 hours is `already_sent`, and nothing is sent |
+
+Never to a group, a channel or a meeting chat; never a mention nor an attachment; never as someone else (the
+person is bound to the chat by their own directory id). Someone unknown to the tenant's directory, or whose chat
+member is of another tenant (a federated or external user Graph resolves), is **`refused`** and nothing is sent.
+`human_approval: true` and `action_key`, like every write.
+
 **More typed errors**: `delegation_required`, `conflict` (a different file at the path, a version conflict)
 and `invalid_arguments` for a missing or malformed `action_key`. Nothing is written on the fake or on Graph
 before the arguments, the delegation and the key are checked.
@@ -93,8 +104,9 @@ write to; until then the answer is `forbidden`.
 | 2 | `Calendars.Read`, `offline_access` | `list_events_with` (the others answer `forbidden`) |
 | 3 | stage 2, `Mail.Read`, `Chat.Read` | all three |
 | 4 | stage 3, `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`, `Mail.Send.Shared`, `Calendars.ReadWrite`, `Calendars.ReadWrite.Shared`, `Sites.Selected` | the three reads and the five writes |
+| 5 | stage 4, `Chat.Create`, `ChatMessage.Send` | everything, and `send_chat_message` |
 
-Never an application permission. `python -m tranibor_microsoft_365.entra --stage <2|3|4> app.json` checks the
+Never an application permission. `python -m tranibor_microsoft_365.entra --stage <2|3|4|5> app.json` checks the
 application as Entra holds it (`az ad app show`) against its stage: exactly these permissions, single
 tenant, the platform's callback as its only redirect URI, no implicit grant, no public client.
 
@@ -105,8 +117,11 @@ Camille's calendar, mail and chats, with Alex (two one-to-one meetings, a meetin
 one-to-one and a group chat) and Sam (a one-to-one, a mail that names Alex but that Alex never received, a
 chat without Alex), and, for the writes, the shared mailbox `desk@example.test`, the delegated one of
 `jordan.leroy@example.test` (Exchange rights Camille has), a mail with one invoice attachment, and one
-granted SharePoint site. `fake-stage-3` is refused every write. The stories in
-[`server/evals/stage-4-writes.yaml`](server/evals/stage-4-writes.yaml) are played on it by `tests/test_evals.py`.
+granted SharePoint site; for the Teams message, Camille's existing one-to-one chat with Alex, none yet with Sam,
+and `lou.bernard@partner.example`, a person of another tenant the directory still resolves. `fake-stage-3` is
+refused every write, `fake-stage-4` every Teams write. The stories in
+[`server/evals/stage-4-writes.yaml`](server/evals/stage-4-writes.yaml) and
+[`server/evals/stage-5-teams.yaml`](server/evals/stage-5-teams.yaml) are played on it by `tests/test_evals.py`.
 Any token reads Camille's data; `fake-expired` is refused (401), `fake-calendar-only`
 is a stage-2 tenant (mail and chats answer `forbidden`). The server still refuses a call without a
 person's token on the fake.

@@ -9,14 +9,16 @@ application permission, `Role`), and asks exactly the stage's set:
 - stage 4 (the writes): stage 3 plus `Mail.ReadWrite`, `Mail.Send` (the person's own mailbox),
   `Mail.ReadWrite.Shared`, `Mail.Send.Shared` (a shared or delegated one), `Calendars.ReadWrite`,
   `Calendars.ReadWrite.Shared` and `Sites.Selected` (SharePoint, only the sites the administrator grants
-  the application).
+  the application), and `User.Read` (the writes read `GET /me`, the person's own address and id);
+- stage 5 (a Teams message): stage 4 plus `Chat.Create` (find or create the one-to-one chat with a
+  colleague) and `ChatMessage.Send` (send a message in it).
 
 Its redirect URIs are https and end with the platform's consent callback; implicit grant is off.
 
 Usage, on the application as Entra holds it (`az ad app show --id <client id> > app.json`, or the manifest
 downloaded from the portal, which has the same `requiredResourceAccess`)::
 
-    python -m tranibor_microsoft_365.entra --stage 4 app.json
+    python -m tranibor_microsoft_365.entra --stage 5 app.json
 
 It prints each problem and exits 1, or prints `ok` and exits 0.
 """
@@ -45,6 +47,9 @@ SCOPES = {
     "Calendars.ReadWrite": "1ec239c2-d7c9-4623-a91a-a9775856bb36",
     "Calendars.ReadWrite.Shared": "12466101-c9b8-439a-8589-dd09ee67e8e9",
     "Sites.Selected": "f89c84ef-20d0-4b54-87e9-02e856d66d53",
+    "Chat.Create": "38826093-1258-4dea-98f0-00003be2b8d0",
+    "ChatMessage.Send": "116b7235-7cc6-461e-b163-8e55691d839e",
+    "User.Read": "e1fe6dd8-ba31-4d61-89e7-88639da4683d",
 }
 STAGES: dict[int, frozenset[str]] = {
     2: frozenset({"Calendars.Read", "offline_access"}),
@@ -62,9 +67,12 @@ STAGES: dict[int, frozenset[str]] = {
             "Calendars.ReadWrite",
             "Calendars.ReadWrite.Shared",
             "Sites.Selected",
+            # The writes read GET /me (the person's own address and id), which Graph grants with User.Read.
+            "User.Read",
         }
     ),
 }
+STAGES[5] = STAGES[4] | {"Chat.Create", "ChatMessage.Send"}
 CALLBACK_PATH = "/api/v1/me/connected-accounts/callback"
 _NAMES = {v: k for k, v in SCOPES.items()}
 

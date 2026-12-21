@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The five writes of stage 4 on the fake tenant, called over HTTP as the platform calls them (after an
-approval it handles itself): identity, delegation, idempotency, typed errors, and what reached Graph."""
+"""The five writes of stage 4 (and, for the gates they share, stage 5's Teams message) on the fake tenant,
+called over HTTP as the platform calls them (after an approval it handles itself): identity, delegation,
+idempotency, typed errors, and what reached Graph."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from tranibor_microsoft_365.fake import (
     EXECUTIVE,
     INVOICE_BYTES,
     OTHER_SITE,
+    SAM,
     SITE,
     STAGE_3,
 )
@@ -74,6 +76,7 @@ WRITE_CALLS: dict[str, dict[str, Any]] = {
         "site_id": SITE,
         "folder_path": "Invoices",
     },
+    "send_chat_message": {"action_key": KEY, "to": SAM, "text": "Hello Sam."},
 }
 
 
@@ -95,6 +98,8 @@ def test_a_tenant_that_consented_to_stage_3_only_is_refused_every_write(mcp: Mcp
     assert error.startswith(("forbidden: ", "not_found: "))
     assert [r for r in mcp.fake.requests if r.method != "GET" and r.url.path.endswith(("/send", "/content"))] == []
     assert mcp.fake.mailboxes[CAMILLE].sent == []
+    assert [r for r in posts(mcp, "/messages") if "/chats/" in r.url.path] == []
+    assert mcp.fake.chat_messages_to(SAM) == []
 
 
 def test_a_write_sends_the_persons_token_to_graph_and_nothing_else(mcp: Mcp) -> None:

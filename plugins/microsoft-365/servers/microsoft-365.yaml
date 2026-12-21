@@ -57,7 +57,9 @@ config_schema:
           description: >-
             The delegated permissions asked; offline_access and Calendars.Read always, Mail.Read and Chat.Read for the
             mail and chat reads (stage 3), and for the writes (stage 4) Mail.ReadWrite and Mail.Send, their .Shared
-            twins for another person's mailbox, Calendars.ReadWrite and Calendars.ReadWrite.Shared, and Sites.Selected.
+            twins for another person's mailbox, Calendars.ReadWrite and Calendars.ReadWrite.Shared, Sites.Selected, and
+            User.Read (the writes read the person's own address and id, GET /me);
+            for the Teams message (stage 5) Chat.Create and ChatMessage.Send.
           uniqueItems: true
           items:
             enum:
@@ -72,6 +74,9 @@ config_schema:
               - Calendars.ReadWrite
               - Calendars.ReadWrite.Shared
               - Sites.Selected
+              - Chat.Create
+              - ChatMessage.Send
+              - User.Read
           allOf:
             - contains: {const: offline_access}
             - contains: {const: Calendars.Read}
@@ -94,10 +99,11 @@ config_schema:
 egress:
   hosts: [graph.microsoft.com]
 
-# Three reads, then (stage 4) five writes. Graph decides what the person may read and write; the server
+# Three reads, then (stage 4) five writes and (stage 5) a Teams message. Graph decides what the person may read and write; the server
 # minimises what it reads. Every write is `human_approval: true`, a floor no organisation lowers, and takes the
 # platform's `action_key` as its idempotency key (filled by the platform, never by the agent). `send_draft` is the
-# only door to a send, and refuses another person's mailbox unless `delegations` names it.
+# only door to a mail send, and refuses another person's mailbox unless `delegations` names it. `send_chat_message`
+# sends one Teams message from the person to one colleague of their own tenant, one-to-one only.
 operations:
   - name: list_events_with
     access: read
@@ -133,6 +139,11 @@ operations:
     human_approval: true
     platform_arguments: [action_key]
     description: Saves one file attachment of a mail into a folder of a SharePoint site granted to the application; never replaces a file (Sites.Selected).
+  - name: send_chat_message
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: Sends one plain-text Teams message from the person to one colleague of the same tenant, in their one-to-one chat; never a group, a channel, a mention nor an attachment, never someone outside the tenant (Chat.Create, ChatMessage.Send).
 
 # How the platform runs this server on its fake for the eval matrix (core #1372): the variable that
 # switches it to its seeded in-memory tenant (server/src/tranibor_microsoft_365/fake.py), which no

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""`evals/stage-4-writes.yaml`: stories of the writes played on the fake tenant, as the platform plays them.
+"""`evals/*.yaml`: stories of the writes played on the fake tenant, as the platform plays them.
 
 No model and no network: each case is a sequence of tool calls (what the platform delivers once a person
 approved them) and what the tenant must hold afterwards. A case that passes without the rule it names (the
-delegation gate, the idempotency key, the granted-site check) is not an eval: `test_the_evals_fail_without_the_gate`
-removes the delegation gate and shows the stories go red.
+delegation gate, the idempotency key, the granted-site check, the colleague check) is not an eval:
+`test_the_evals_fail_without_the_gate` removes the delegation gate, then the colleague check, and shows the stories
+go red.
 """
 
 from __future__ import annotations
@@ -24,8 +25,13 @@ from tranibor_microsoft_365.writes import Writes
 
 from .conftest import BASE, PERSON, TOKEN, Mcp, clock
 
-SUITE = yaml.safe_load((Path(__file__).resolve().parents[1] / "evals" / "stage-4-writes.yaml").read_text())
-NAMES: dict[str, str] = SUITE["defaults"]
+EVALS = Path(__file__).resolve().parents[1] / "evals"
+SUITES = {path.name: yaml.safe_load(path.read_text()) for path in sorted(EVALS.glob("*.yaml"))}
+#: Every case, with the names of its suite (`{me}`, `{client}`…).
+CASES: list[dict[str, Any]] = [
+    {**case, "names": suite["defaults"]} for suite in SUITES.values() for case in suite["cases"]
+]
+NAMES: dict[str, str] = {}
 
 
 def fill(value: Any, results: dict[str, dict[str, Any]]) -> Any:
@@ -44,6 +50,8 @@ def fill(value: Any, results: dict[str, dict[str, Any]]) -> Any:
 
 
 def boot(case: dict[str, Any]) -> Iterator[Mcp]:
+    NAMES.clear()
+    NAMES.update(case["names"])
     delegations = fill(case.get("delegations", {}), {})
     env = {
         "M365_FAKE": "1",
@@ -72,6 +80,7 @@ def play(case: dict[str, Any], mcp: Mcp) -> None:
         "sent": lambda box: len(mcp.fake.mailboxes[box].sent),
         "drafts": lambda box: len([m for m in mcp.fake.mailboxes[box].messages if m.get("isDraft")]),
         "events": lambda box: len(mcp.fake.mailboxes[box].events),
+        "teams": lambda address: len(mcp.fake.chat_messages_to(address)),
     }
     for kind, wanted in case.get("expect", {}).items():
         if kind == "files":
@@ -81,28 +90,52 @@ def play(case: dict[str, Any], mcp: Mcp) -> None:
             assert held[kind](box) == count, (case["name"], kind, box)
 
 
-@pytest.mark.parametrize("case", SUITE["cases"], ids=lambda c: str(c["name"]))
+def test_the_suites_are_the_stages() -> None:
+    assert set(SUITES) == {"stage-4-writes.yaml", "stage-5-teams.yaml"}
+    names = [case["name"] for case in CASES]
+    assert len(names) == len(set(names))
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: str(c["name"]))
 def test_the_story_holds(case: dict[str, Any]) -> None:
     for mcp in boot(case):
         play(case, mcp)
 
 
 def test_the_suite_covers_every_write_and_every_gate() -> None:
-    tools = {step["tool"] for case in SUITE["cases"] for step in case["steps"]}
-    assert tools == {"create_draft", "send_draft", "create_event", "update_event", "save_attachment_to_site"}
-    errors = {step["error"] for case in SUITE["cases"] for step in case["steps"] if "error" in step}
-    assert {"delegation_required", "forbidden"} <= errors
+    tools = {step["tool"] for case in CASES for step in case["steps"]}
+    assert tools == {
+        "create_draft",
+        "send_draft",
+        "create_event",
+        "update_event",
+        "save_attachment_to_site",
+        "send_chat_message",
+    }
+    errors = {step["error"] for case in CASES for step in case["steps"] if "error" in step}
+    assert {"delegation_required", "forbidden", "refused"} <= errors
 
 
 def test_the_evals_fail_without_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     """Take the delegation gate out: the stories that name it go red. An eval that cannot fail is not one."""
     monkeypatch.setattr(Writes, "_require_delegation", lambda *_a, **_k: None)
+    red = reds()
+    assert "nobody-sends-as-the-executive-without-an-explicit-delegation" in red
+    assert "a-delegation-names-one-mailbox-not-all-of-them" in red
+
+
+def test_the_evals_fail_without_the_colleague_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take out the check that the chat's other member is of the person's tenant: a partner gets the message."""
+    monkeypatch.setattr(Writes, "_require_colleague", staticmethod(lambda *_a, **_k: None))
+    assert reds() == ["a-person-of-another-tenant-gets-nothing-even-when-graph-resolves-them"]
+
+
+def reds() -> list[str]:
     red = []
-    for case in SUITE["cases"]:
+    for case in CASES:
         try:
             for mcp in boot(case):
                 play(case, mcp)
         except AssertionError:
             red.append(case["name"])
-    assert "nobody-sends-as-the-executive-without-an-explicit-delegation" in red
-    assert "a-delegation-names-one-mailbox-not-all-of-them" in red
+    return red

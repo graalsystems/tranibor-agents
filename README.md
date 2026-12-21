@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-56-2563eb?style=flat-square" alt="56 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-57-2563eb?style=flat-square" alt="57 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -136,6 +136,7 @@ flowchart LR
 | [`hr-admin`](plugins/hr-admin): absences, arrivals and departures, pay variables, read only; no salary, no bank or medical detail | [`lucca`](plugins/lucca), [`boondmanager`](plugins/boondmanager) |
 | [`time-billing`](plugins/time-billing): people, projects, orders, activity reports, invoices, expenses; draft invoices and expense decisions as governed writes | [`boondmanager`](plugins/boondmanager) 🧪 |
 | [`expenses`](plugins/expenses): the expense types a person may use, and expense lines recorded into a person's monthly report under approval, each line once by its source id | [`boondmanager`](plugins/boondmanager) 🧪 |
+| [`purchases`](plugins/purchases): the yearly purchase of each business card and its monthly payments; a year's purchase opened from last year's, and a month's card payments recorded on its payment (amounts, state, a recap document) under approval, each once | [`boondmanager`](plugins/boondmanager) 🧪 |
 
 | Plugin | What it does |
 | :-- | :-- |

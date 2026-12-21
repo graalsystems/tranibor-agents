@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `purchases` plugin (ADR 0224; the operations ADR 0334 of the core asks of a back-office system for a person's
+# automation): the `purchases/purchases@1` profile, the contract a server serves so that the monthly card payments of
+# a company's business cards are recorded as the PAYMENT of the month of a yearly purchase ("achat"), whatever the
+# product behind it. It brings no server, agent or template: a provider plugin brings a server that
+# `implements: [purchases/purchases@1]`. A purchase is not an expense report (`expenses/expenses@1`): it is the
+# company's own commitment to a supplier, settled month by month.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: purchases
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The profile of a purchase system that a sync writes the monthly card payments of a business card into: the
+    system's settings, the yearly card purchases with their monthly payments, and two governed writes, opening the
+    purchase of a year from a model and recording one month (its amounts, its state and a recap document) on the
+    month's payment, each at most once. It brings no server: a provider plugin does.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/purchases.yaml]

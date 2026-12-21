@@ -43,7 +43,7 @@ over HTTPS, the feed (`vulnerability-feed/1`). The agents and the `vuln-manageme
 2. List in `checks` every finding id the observation measured, with `ok`, `finding` or `unreachable`. That list
    is what lets `verify_finding` prove a fix: a finding that is not in it is answered `not_measured`.
 3. Protect it with a bearer token issued for this connector alone, read-only on the feed, and give it to the
-   administrator who configures the connector. A feed on a private CA: export the CA's certificate (PEM).
+   administrator who configures the connector; the detector keeps only its SHA-256. A feed on a private CA: export the CA's certificate (PEM).
 
 ## Permissions
 

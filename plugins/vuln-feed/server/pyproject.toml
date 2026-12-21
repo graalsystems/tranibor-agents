@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-vuln-feed"
-version = "0.1.0"
+version = "0.1.1"
 description = "The `vulnerability/inventory@1` and `vulnerability/exposure@1` profiles served from one JSON feed a detector publishes (`vulnerability-feed/1`), governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

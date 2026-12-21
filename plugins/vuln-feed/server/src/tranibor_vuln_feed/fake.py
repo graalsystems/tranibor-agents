@@ -9,7 +9,8 @@ The seeded detector, `example-detector`, observed one hour before `now()`:
               `cluster:prod` and `cluster:dev`, the node `node:dev-1`, the image `image:shop/api`, the repository
               `repository:shop/api` and the firewall `appliance:fw-1`;
   drift       `node:dev-9`, a node the cluster knows and the inventory does not;
-  findings    `image:shop/api` (critical, fixable), `os:db-1` (high, fixable), `config:fw-1-admin-ui` (medium,
+  findings    `image:shop/api` (critical, fixable), `os:db-1` and `package:web-1-openssh` (high, fixable, both
+              carrying CVE-2024-6387 on two hosts: an agent must ask which one), `config:fw-1-admin-ui` (medium,
               no fix, excepted by `EXC-1`, valid), `dependency:shop/api` (medium, no fix; `EXC-0` covered it and
               has expired), `eol:cluster-prod` (low, no fix) and `inventory:node-dev-9` (unknown, no asset);
   checks      every open finding `finding`; `os:web-1` measured `ok` (gone); `image:shop/worker` `unreachable`;
@@ -205,6 +206,29 @@ def seeded_feed(now: datetime) -> dict[str, Any]:
                 "remediation_hint": "apt upgrade openssh-server",
             },
             {
+                "id": "package:web-1-openssh",
+                "class": "package",
+                "title": "openssh-server outdated on web-1",
+                "severity": "high",
+                "asset_ids": ["host:web-1"],
+                "fixable": True,
+                "excepted": False,
+                "first_seen": first_seen,
+                "last_seen": observed,
+                "vulnerabilities": [
+                    {
+                        "id": "CVE-2024-6387",
+                        "aliases": ["USN-6859-1"],
+                        "package": "openssh-server",
+                        "installed_version": "1:9.6p1-3ubuntu13",
+                        "fixed_version": "1:9.6p1-3ubuntu13.3",
+                        "severity": "high",
+                    }
+                ],
+                "evidence": ["openssh-server 1:9.6p1-3ubuntu13 installed, 1:9.6p1-3ubuntu13.3 published"],
+                "remediation_hint": "apt upgrade openssh-server",
+            },
+            {
                 "id": "config:fw-1-admin-ui",
                 "class": "config",
                 "title": "Firewall admin interface reachable",
@@ -250,6 +274,7 @@ def seeded_feed(now: datetime) -> dict[str, Any]:
         "checks": [
             {"id": "image:shop/api", "status": "finding"},
             {"id": "os:db-1", "status": "finding"},
+            {"id": "package:web-1-openssh", "status": "finding"},
             {"id": "config:fw-1-admin-ui", "status": "finding"},
             {"id": "dependency:shop/api", "status": "finding"},
             {"id": "eol:cluster-prod", "status": "finding"},

@@ -4,7 +4,7 @@
 # feed.schema.json), whatever the detector is. The agents, skills, templates and evals live in the
 # `vulnerability` plugin, which this one requires.
 # History. 0.1.0: the feed provider. 0.1.1: the fake feed carries all seven finding classes and two findings that
-# share one CVE on two hosts, so a public stand-in for a detector covers every case the agents meet.
+# share one CVE (an image and a host), so a public stand-in for a detector covers every case the agents meet.
 apiVersion: tranibor/v1
 kind: Plugin
 metadata:

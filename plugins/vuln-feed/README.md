@@ -85,8 +85,8 @@ detector and no network.
 `VULN_FEED_FAKE=1` serves a seeded feed through an `httpx.MockTransport` on the configured URL (or
 `https://feed.example.com/feed/vulnerability`), so the real fetch, validation, cache and tools run. It needs none
 of the configuration. Its detector, `example-detector`, observed one hour before now: eight assets of six kinds, a
-drift, seven findings covering all seven classes (fixable and not; two hosts' findings, `os:db-1` and
-`package:web-1-openssh`, share CVE-2024-6387, so an agent must ask which one; one excepted by a valid exception,
+drift, seven findings covering all seven classes (fixable and not; `image:shop/api` and
+`package:web-1-crypto` share CVE-2024-45337, so an agent must ask which one; one excepted by a valid exception,
 one whose exception expired), components on two hosts and an image, a source it could not read, `os:web-1`
 measured gone (check `ok`, the finding `verify_finding` proves fixed) and `image:shop/worker` unreachable;
 `os:legacy-1` was never measured. Every tool of both profiles is served.

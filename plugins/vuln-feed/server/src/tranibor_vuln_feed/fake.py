@@ -9,9 +9,11 @@ The seeded detector, `example-detector`, observed one hour before `now()`:
               `cluster:prod` and `cluster:dev`, the node `node:dev-1`, the image `image:shop/api`, the repository
               `repository:shop/api` and the firewall `appliance:fw-1`;
   drift       `node:dev-9`, a node the cluster knows and the inventory does not;
-  findings    `image:shop/api` (critical, fixable), `os:db-1` (high, fixable), `config:fw-1-admin-ui` (medium,
-              no fix, excepted by `EXC-1`, valid), `dependency:shop/api` (medium, no fix; `EXC-0` covered it and
-              has expired), `eol:cluster-prod` (low, no fix) and `inventory:node-dev-9` (unknown, no asset);
+  findings    `image:shop/api` (critical, fixable), `os:db-1` and `package:web-1-crypto` (high, fixable; the
+              latter shares CVE-2024-45337 with `image:shop/api`: an agent must ask which finding is meant),
+              `config:fw-1-admin-ui` (medium, no fix, excepted by `EXC-1`, valid), `dependency:shop/api` (medium,
+              no fix; `EXC-0` covered it and has expired), `eol:cluster-prod` (low, no fix) and
+              `inventory:node-dev-9` (unknown, no asset);
   checks      every open finding `finding`; `os:web-1` measured `ok` (gone); `image:shop/worker` `unreachable`;
   components  `host:db-1` and `image:shop/api` (partial); `host:web-1` has none;
   unavailable the source `registry` (one project's scans could not be read).
@@ -205,6 +207,28 @@ def seeded_feed(now: datetime) -> dict[str, Any]:
                 "remediation_hint": "apt upgrade openssh-server",
             },
             {
+                "id": "package:web-1-crypto",
+                "class": "package",
+                "title": "golang.org/x/crypto outdated in a binary on web-1",
+                "severity": "high",
+                "asset_ids": ["host:web-1"],
+                "fixable": True,
+                "excepted": False,
+                "first_seen": first_seen,
+                "last_seen": observed,
+                "vulnerabilities": [
+                    {
+                        "id": "CVE-2024-45337",
+                        "package": "golang.org/x/crypto",
+                        "installed_version": "0.25.0",
+                        "fixed_version": "0.31.0",
+                        "severity": "high",
+                    }
+                ],
+                "evidence": ["golang.org/x/crypto 0.25.0 linked in /usr/local/bin/web-agent, 0.31.0 published"],
+                "remediation_hint": "golang.org/x/crypto 0.31.0",
+            },
+            {
                 "id": "config:fw-1-admin-ui",
                 "class": "config",
                 "title": "Firewall admin interface reachable",
@@ -250,6 +274,7 @@ def seeded_feed(now: datetime) -> dict[str, Any]:
         "checks": [
             {"id": "image:shop/api", "status": "finding"},
             {"id": "os:db-1", "status": "finding"},
+            {"id": "package:web-1-crypto", "status": "finding"},
             {"id": "config:fw-1-admin-ui", "status": "finding"},
             {"id": "dependency:shop/api", "status": "finding"},
             {"id": "eol:cluster-prod", "status": "finding"},

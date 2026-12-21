@@ -9,14 +9,14 @@ reads the feed and writes nothing, and it never says a finding is gone unless th
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `vuln-feed` 0.1.0, requires `vulnerability` 0.1.1 or later |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `vuln-feed` 0.1.1, requires `vulnerability` 0.1.1 or later |
 | Server | [`servers/vuln-feed.yaml`](servers/vuln-feed.yaml), [`server/`](server) | `implements: [vulnerability/inventory@1, vulnerability/exposure@1]`, and its `fake` |
 | Feed | [`docs/feed.md`](docs/feed.md), [`feed.schema.json`](feed.schema.json) | the document, its schema, what the server makes of it, an example |
 | Procedure | [`procedures/connector.mcp.vuln-feed.md`](procedures/connector.mcp.vuln-feed.md) | what the detector publishes, the token, the CA, testing, revoking |
 
 ```sh
 tranibor plugin validate plugins/vuln-feed --profiles-from plugins
-tranibor plugin pack plugins/vuln-feed -o vuln-feed-0.1.0.tar.gz   # same bytes every time
+tranibor plugin pack plugins/vuln-feed -o vuln-feed-0.1.1.tar.gz   # same bytes every time
 cd plugins/vuln-feed/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 
@@ -76,14 +76,46 @@ against this server over the fake, with `component_asset` and `gone_id`. The sui
 `server/pyproject.toml` (`tranibor-vulnerability-conformance`, editable), installed by `uv sync --all-extras
 --dev`; the image installs no dev group.
 
-## The fake
+## The fake: the public stand-in for a detector
+
+This repository holds no real detector. The fake is the public implementation of `vulnerability/inventory@1` and
+`vulnerability/exposure@1`: anyone (tests, evals, demos) can run the `vulnerability` agents against it with no
+detector and no network.
 
 `VULN_FEED_FAKE=1` serves a seeded feed through an `httpx.MockTransport` on the configured URL (or
-`https://feed.example.com/feed/vulnerability`), so the real fetch, validation, cache and tools run with no
-detector. Its detector, `example-detector`, observed one hour before now: eight assets of six kinds, a drift,
-six findings of six classes (fixable and not; one excepted by a valid exception, one whose exception expired),
-components on a host and an image, a source it could not read, `os:web-1` measured gone (check `ok`) and
-`image:shop/worker` unreachable; `os:legacy-1` was never measured.
+`https://feed.example.com/feed/vulnerability`), so the real fetch, validation, cache and tools run. It needs none
+of the configuration. Its detector, `example-detector`, observed one hour before now: eight assets of six kinds, a
+drift, seven findings covering all seven classes (fixable and not; `image:shop/api` and
+`package:web-1-crypto` share CVE-2024-45337, so an agent must ask which one; one excepted by a valid exception,
+one whose exception expired), components on two hosts and an image, a source it could not read, `os:web-1`
+measured gone (check `ok`, the finding `verify_finding` proves fixed) and `image:shop/worker` unreachable;
+`os:legacy-1` was never measured. Every tool of both profiles is served.
+
+How to use it:
+
+- **Locally**: `VULN_FEED_FAKE=1 TRANIBOR_SERVER_INSECURE_DEV=1 uv run python -m tranibor_vuln_feed.app` in
+  `server/` (no token is asked: fake only).
+- **In the platform's evals**: the server descriptor's `fake: {env: {VULN_FEED_FAKE: "1"}}` makes the platform start
+  the image on the seeded feed, with no network and nothing of the configuration.
+- **A stale feed**: a test builds `FakeFeed(url, now=...)` and reads the tools with a later clock (see
+  `server/tests/test_tools.py`); lists then name `feed` under `unavailable` and `verify_finding` answers
+  `not_measured`.
+
+An instance of a real organisation does not enable the fake: it points `feed_url` at its own detector.
+
+## Plugging in a private detector
+
+A company keeps its detector private and plugs it in behind this public plugin, without a line of its code here:
+
+1. The detector serves one `vulnerability-feed/1` document over HTTPS (see [`docs/feed.md`](docs/feed.md) and
+   [`feed.schema.json`](feed.schema.json)), with `checks` for every finding it measured.
+2. It protects the document with a bearer token issued for this connector alone, read-only on the feed. The
+   detector keeps only the token's SHA-256, never the token itself; the administrator types the token once in the
+   connector's `token` field, where it is sealed.
+3. The administrator adds the `vuln-feed` connector with `feed_url` (and `ca_cert` for a private CA). The agents
+   then read it exactly as they read the fake.
+
+[The procedure](procedures/connector.mcp.vuln-feed.md) has the steps, the tests and the failures.
 
 ## Not confirmed
 

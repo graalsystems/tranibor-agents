@@ -32,7 +32,7 @@ def test_the_descriptor_implements_both_profiles_and_the_plugin_requires_them() 
     assert descriptor()["implements"] == IMPLEMENTS
     plugin = yaml.safe_load((ROOT / "plugin.yaml").read_text())
     assert plugin["apiVersion"] == "tranibor/v1"
-    assert (plugin["metadata"]["name"], plugin["metadata"]["version"]) == ("vuln-feed", "0.1.0")
+    assert (plugin["metadata"]["name"], plugin["metadata"]["version"]) == ("vuln-feed", "0.1.1")
     assert plugin["metadata"]["core"] == ">=0.30.0,<1.0.0"
     assert plugin["requires"]["plugins"] == [{"name": "vulnerability", "version": ">=0.1.1,<1.0.0"}]
     assert plugin["contents"] == {"procedures": ["procedures/*.md"], "servers": ["servers/vuln-feed.yaml"]}

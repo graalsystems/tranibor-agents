@@ -165,6 +165,7 @@ async def test_findings_most_severe_first_and_the_filters(mcp: Mcp) -> None:
     assert ids == [
         "image:shop/api",
         "os:db-1",
+        "package:web-1-crypto",
         "config:fw-1-admin-ui",
         "dependency:shop/api",
         "eol:cluster-prod",
@@ -172,10 +173,17 @@ async def test_findings_most_severe_first_and_the_filters(mcp: Mcp) -> None:
     ]
     assert [f["id"] for f in (await mcp.call("list_findings", **{"class": "os"}))["findings"]] == ["os:db-1"]
     high = await mcp.call("list_findings", min_severity="high")
-    assert [f["id"] for f in high["findings"]] == ["image:shop/api", "os:db-1"]
+    assert [f["id"] for f in high["findings"]] == ["image:shop/api", "os:db-1", "package:web-1-crypto"]
     capped = await mcp.call("list_findings", limit=2)
-    assert (capped["total"], capped["truncated"], len(capped["findings"])) == (6, True, 2)
+    assert (capped["total"], capped["truncated"], len(capped["findings"])) == (7, True, 2)
     assert "validation error" in await mcp.error("list_findings", **{"class": "virus"})
+
+
+async def test_two_findings_share_one_cve_in_an_image_and_on_a_host(mcp: Mcp) -> None:
+    found = (await mcp.call("list_findings"))["findings"]
+    sharing = [f["id"] for f in found if "CVE-2024-45337" in {v["id"] for v in f.get("vulnerabilities", [])}]
+    assert sharing == ["image:shop/api", "package:web-1-crypto"]
+    assert {f["class"] for f in found} == {"package", "os", "image", "dependency", "config", "eol", "inventory"}
 
 
 async def test_assets_most_critical_first_then_by_name(mcp: Mcp) -> None:

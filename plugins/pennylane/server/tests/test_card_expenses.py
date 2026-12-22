@@ -147,3 +147,14 @@ def test_the_other_reads_do_not_change_with_the_card_payments(mcp: Mcp) -> None:
     """A card payment is reconciled and a debit: neither an unreconciled movement nor a receipt."""
     assert not {"9", "10", "11", "12"} & {t["id"] for t in mcp.call("list_unreconciled_transactions")["transactions"]}
     assert not {"9", "10", "11", "12"} & {r["id"] for r in mcp.call("list_receipts")["receipts"]}
+
+
+def test_a_matched_invoice_is_a_reference_read_at_its_own_path(mcp: Mcp) -> None:
+    """Pennylane's `matched_invoices` lists `{id, type, url}`, not the invoices (measured 2026-12-22: read as the
+    invoices, every matched card payment of a real account looked unmatched, with no receipt and no VAT)."""
+    by_id = {e["id"]: e for e in mcp.call("list_card_expenses")["expenses"]}
+    assert by_id["10"]["matched_supplier_invoices"] == 1 and by_id["10"]["receipt"] is True
+    assert by_id["10"]["invoice"]["id"] == "3"
+    read = [r.url.path for r in mcp.fake.requests]
+    assert any(p.endswith("/supplier_invoices/3") for p in read)
+    assert not any(p.endswith("/supplier_invoices/1") for p in read)  # only the invoices a page's row names

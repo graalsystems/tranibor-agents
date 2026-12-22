@@ -286,8 +286,13 @@ class FakePennylane:
             ids = MATCHED_TRANSACTIONS.get((parts[0], row["id"]), [])
             return self._page([t for t in self.data["transactions"] if t["id"] in ids], request)
         if sub == "matched_invoices":
+            # Pennylane lists references, not the invoices: `{id, type, url}`, `type` being `supplier` or `customer`.
             return self._page(
-                [i for kind, n in MATCHED_INVOICES.get(row["id"], []) for i in self.data[kind] if i["id"] == n], request
+                [
+                    {"id": n, "type": kind.removesuffix("_invoices"), "url": f"{BASE}/{kind}/{n}"}
+                    for kind, n in MATCHED_INVOICES.get(row["id"], [])
+                ],
+                request,
             )
         return self._json(404, {"error": "Not Found", "status": 404})
 

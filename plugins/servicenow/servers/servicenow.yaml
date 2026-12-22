@@ -30,11 +30,15 @@ config_schema:
       x-env: SERVICENOW_AUTH
     client_id:
       type: string
-      description: OAuth client id of the inbound integration (auth=oauth).
+      description: >-
+        OAuth client id of the inbound integration (auth=oauth).
+        https://www.servicenow.com/docs/r/platform-security/authentication/configure-an-oauth-client-credential-grant.html
       x-env: SERVICENOW_CLIENT_ID
     client_secret:
       type: string
-      description: OAuth client secret (auth=oauth).
+      description: >-
+        OAuth client secret (auth=oauth).
+        https://www.servicenow.com/docs/r/platform-security/authentication/configure-an-oauth-client-credential-grant.html
       x-env: SERVICENOW_CLIENT_SECRET
     username:
       type: string

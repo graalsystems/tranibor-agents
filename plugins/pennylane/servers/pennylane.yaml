@@ -23,8 +23,9 @@ config_schema:
       type: string
       minLength: 8
       description: >-
-        A company API token of Pennylane (API v2), generated in Pennylane with the read scopes of the procedure and no
-        other. It is the only credential the server holds.
+        A company API token of Pennylane (API v2), generated in Pennylane with the read scopes of the procedure and
+        no other. It is the only credential the server holds.
+        https://pennylane.readme.io/docs/generating-my-api-token
       x-env: PENNYLANE_API_TOKEN
     instance:
       type: string

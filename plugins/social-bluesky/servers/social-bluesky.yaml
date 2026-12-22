@@ -54,7 +54,7 @@ member_secret_fields:
     title: Bluesky app password
     description: >-
       An app password of that account (Bluesky, Settings, Privacy and security, App passwords), xxxx-xxxx-xxxx-xxxx.
-      Never the account's own password: the server refuses anything else.
+      Never the account's own password: the server refuses anything else. https://bsky.app/settings/app-passwords
     required: true
 
 # The only host the server may reach: the PDS of the configuration.

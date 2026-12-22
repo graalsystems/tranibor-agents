@@ -19,7 +19,9 @@ config_schema:
     api_key:
       type: string
       minLength: 8
-      description: The organisation's dev.to API key (dev.to, Settings, Extensions, DEV Community API Keys). A sealed secret, sent to dev.to only.
+      description: >-
+        The organisation's dev.to API key (dev.to, Settings, Extensions, DEV Community API Keys). A sealed secret,
+        sent to dev.to only. https://dev.to/settings/extensions
       x-env: DEVTO_API_KEY
     daily_write_limit:
       type: integer

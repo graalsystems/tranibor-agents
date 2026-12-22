@@ -26,17 +26,23 @@ config_schema:
     tenant_id:
       type: string
       pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-      description: The Directory (tenant) ID of the Microsoft Entra tenant.
+      description: >-
+        The Directory (tenant) ID of the Microsoft Entra tenant.
+        https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app
       x-env: M365_DESK_TENANT_ID
     client_id:
       type: string
       pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-      description: The Application (client) ID of the Entra application (the bot's Microsoft App ID too).
+      description: >-
+        The Application (client) ID of the Entra application (the bot's Microsoft App ID too).
+        https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app
       x-env: M365_DESK_CLIENT_ID
     client_secret:
       type: string
       minLength: 1
-      description: A client secret of the Entra application.
+      description: >-
+        A client secret of the Entra application.
+        https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials
       x-env: M365_DESK_CLIENT_SECRET
     mailbox:
       type: string

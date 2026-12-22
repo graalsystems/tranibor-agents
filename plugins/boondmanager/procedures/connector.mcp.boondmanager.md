@@ -113,10 +113,11 @@ product, it is your HR provider. Install the five plugins with it.
    its paid advantages** (a missing right on those answers `backend_error … 403`, never an empty month); create and delete on **draft invoices**; the right to validate, reject and
    reopen **expenses reports** (and be a validator allowed on them). No administration right, no access to
    banking or payment data.
-3. **An API access** (Settings, Security, API access, or your administrator's tool for it): it gives the
+3. **An API access** (Administrator, Developer space, API / Sandbox:
+   https://ui.boondmanager.com/administrator/developer/apisandbox): it gives the
    `clientToken` and the `clientKey`, which an administrator copies into the matching fields of Tranibor once; the
-   console never shows them again. **Each member** then types their own `userToken` once in Tranibor, My account >
-   linked accounts (it is sealed and never shown again), and BoondManager decides what that member may read. Revoke
+   console never shows them again. **Each member** then copies their own `userToken` (BoondManager, user menu > My
+   Boond account, API section: https://ui.boondmanager.com/boondmanager/my-account/settings) once into Tranibor, My account > Connector secrets (it is sealed and never shown again), and BoondManager decides what that member may read. Revoke
    a token at BoondManager if one leaks; an administrator can also delete a member's token in Tranibor.
 4. **Optional, `verify_member_identity`**: turn it on so that a member cannot sign with a colleague's token. Every
    call then checks with BoondManager that the token belongs to the person's own account (its login or first e-mail

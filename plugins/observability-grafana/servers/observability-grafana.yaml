@@ -34,7 +34,7 @@ config_schema:
       description: A service-account token. The Viewer role reads everything; add the Editor role only if silences and annotations are wanted.
       x-env: GRAFANA_TOKEN
       x-help: Administration, Users and access, Service accounts, Add token. Sealed once saved.
-      x-link: https://grafana.com/docs/grafana/latest/administration/service-accounts/
+      x-link: https://grafana.com/docs/grafana/latest/administration/service-accounts/#add-a-token-to-a-service-account-in-grafana
     org_id:
       type: integer
       minimum: 1

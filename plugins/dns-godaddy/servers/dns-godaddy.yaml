@@ -29,10 +29,12 @@ config_schema:
     token:
       type: string
       minLength: 1
-      description: A personal access token (PAT) of GoDaddy's developer dashboard, with the scopes domains.domain:read and domains.dns:update.
+      description: >-
+        A personal access token (PAT) of GoDaddy's developer dashboard, with the scopes domains.domain:read and
+        domains.dns:update. https://developer.godaddy.com/personal-access-token
       x-env: DNS_GODADDY_TOKEN
       x-help: Create it in the developer dashboard, tick only those two scopes; it is shown once and expires (7, 30, 60, 90 days or a year), so note the date.
-      x-link: https://developer.godaddy.com/keys
+      x-link: https://developer.godaddy.com/docs/api-users/auth/how-to
     zones:
       type: array
       minItems: 1

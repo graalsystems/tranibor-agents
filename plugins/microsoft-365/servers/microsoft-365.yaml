@@ -46,7 +46,9 @@ config_schema:
           pattern: "^https://login\\.microsoftonline\\.com/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/oauth2/v2\\.0/token$"
         client_id:
           type: string
-          description: The application (client) id of the Entra application.
+          description: >-
+            The application (client) id of the Entra application.
+            https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app
           pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         client_secret_ref:
           type: string

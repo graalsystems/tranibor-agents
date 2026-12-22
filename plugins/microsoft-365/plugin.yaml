@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365
-  version: 0.3.0
+  version: 0.3.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -29,6 +29,8 @@ metadata:
   # tenant, in their one-to-one chat, `human_approval: true` with the platform's `action_key` like the other
   # writes; `Chat.Create` and `ChatMessage.Send` join the scope enum (`server/entra/stage-5.json`). No new core
   # feature: the floor stays. A connector at stage 2, 3 or 4 keeps working unchanged.
+  # 0.3.1: the help of user_consent.client_id ends with the page where the value is found (Microsoft Learn); a console that links an https address
+  # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

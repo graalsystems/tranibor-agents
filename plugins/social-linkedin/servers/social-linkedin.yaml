@@ -50,7 +50,8 @@ config_schema:
           const: https://www.linkedin.com/oauth/v2/revoke
         client_id:
           type: string
-          description: The Client ID of the LinkedIn application (its Auth tab).
+          description: >-
+            The Client ID of the LinkedIn application (its Auth tab). https://www.linkedin.com/developers/apps
           pattern: "^[A-Za-z0-9]{8,32}$"
         client_secret_ref:
           type: string

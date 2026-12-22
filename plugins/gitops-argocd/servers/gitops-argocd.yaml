@@ -35,7 +35,7 @@ config_schema:
       description: The API token of a dedicated local account (accounts.<name> with the apiKey capability), never admin.
       x-env: GITOPS_ARGOCD_TOKEN
       x-help: Generate it with `argocd account generate-token --account <name>`; the account's RBAC is in the procedure.
-      x-link: https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/#local-usersaccounts
+      x-link: https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/#local-user-api-token
     projects:
       type: array
       title: AppProjects

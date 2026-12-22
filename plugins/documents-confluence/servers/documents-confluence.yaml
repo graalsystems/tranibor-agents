@@ -38,8 +38,9 @@ member_secret_fields:
   description: The email address of your Atlassian account, the one you sign in to Confluence with.
 - name: api_token
   title: Atlassian API token
-  description: An API token you create at id.atlassian.com (Security, API tokens). It reads Confluence as you, with your
-    own rights, and only while you use an agent.
+  description: >-
+    An API token you create at id.atlassian.com (Security, API tokens). It reads Confluence as you, with your own
+    rights, and only while you use an agent. https://id.atlassian.com/manage-profile/security/api-tokens
 egress:
   from_fields:
   - base_url

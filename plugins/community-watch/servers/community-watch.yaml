@@ -21,7 +21,8 @@ config_schema:
       pattern: "^[A-Za-z0-9][A-Za-z0-9-]{0,38}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}){0,9}$"
       description: >-
         The organisation's own GitHub organisations, comma separated (up to 10): a mention inside them is the team's,
-        not the public's, and `github_mentions` leaves it out.
+        not the public's, and `github_mentions` leaves it out. Name every one, a renamed organisation's former name
+        included: its repositories keep mentioning the product.
       x-env: COMMUNITY_WATCH_OWN_ORGANISATIONS
     github_token:
       type: string

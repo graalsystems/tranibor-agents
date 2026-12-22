@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-community-watch"
-version = "0.1.0"
+version = "0.1.1"
 description = "Read-only MCP server: what the public says about a project on Hacker News and GitHub, governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

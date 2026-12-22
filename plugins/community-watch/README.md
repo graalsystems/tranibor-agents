@@ -31,3 +31,11 @@ sources, and the agent's live case.
 ```sh
 cd server && uv sync --dev && uv run pytest -q
 ```
+
+## Against the real sources
+
+`server/tests/live/` calls the four tools on Hacker News (through Algolia) and GitHub and checks every answer
+against the descriptor's output schemas; no account is needed. Run it with `TRANIBOR_LIVE_COMMUNITY_WATCH=1`, and
+`TRANIBOR_LIVE_COMMUNITY_WATCH_GITHUB_TOKEN` to cover discussions. Its first run, on 2026-12-22, passed and found that
+Algolia's typo tolerance turned a watch on a name into a list of near words: the search now turns it off (0.1.1 of
+the server).

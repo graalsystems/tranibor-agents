@@ -96,6 +96,8 @@ class Watch:
                 "tags": kind,
                 "numericFilters": f"created_at_i>{int(start.timestamp())}",
                 "hitsPerPage": str(limit),
+                # Algolia tolerates typos by default: a watch on a name would report every near word.
+                "typoTolerance": "false",
             },
         )
         hits = []

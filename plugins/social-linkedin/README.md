@@ -18,3 +18,9 @@ LinkedIn itself, which needs an application with the Community Management API ap
 ```sh
 cd server && uv sync --dev && uv run pytest -q
 ```
+
+## Against the real service
+
+`server/tests/live/` reads the member and the pages they administer with `TRANIBOR_LIVE_SOCIAL_LINKEDIN_TOKEN`.
+It writes only when `TRANIBOR_LIVE_SOCIAL_LINKEDIN_WRITE_AUTHOR` names an author: one post, replayed (from a fresh
+process for a page), read back for a page, then deleted. See its docstring. It has not run against LinkedIn yet.

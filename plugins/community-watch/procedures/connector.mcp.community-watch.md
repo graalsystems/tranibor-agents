@@ -57,7 +57,7 @@ Only if you give a token; otherwise skip to Permissions.
    (Connectors, `community-watch`, or `PATCH {{api_url}}/api/v1/orgs/{{org}}/connectors/community-watch`):
 
    ```yaml
-   own_organisations: boreal-conseil      # your GitHub organisations, comma separated
+   own_organisations: boreal-conseil,boreal-labs   # EVERY organisation of yours, a former name too
    github_token: <the token>              # optional, sealed
    ```
 
@@ -68,7 +68,9 @@ Only if you give a token; otherwise skip to Permissions.
 
 1. Ask the agent for the last 7 days of mentions of your project's name: it calls `search_hacker_news` (stories,
    then comments) and `github_mentions`, and writes the report with its four sections.
-2. Check that a mention inside one of `own_organisations` is not listed.
+2. Check that a mention inside one of `own_organisations` is not listed. A mention from a repository of your own that
+   still shows means an organisation is missing from the list: a team's mocks, forks and older organisations name the
+   product too, and the first live run found exactly that.
 3. Ask for the figures of your repositories: `repository_signals` gives stars, forks, open issues and the latest
    release.
 4. Without a token, ask for discussions: the answer is `refused: not_supported`, and the report says the watch did not

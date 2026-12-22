@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: lucca
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -15,6 +15,8 @@ metadata:
     (Lucca's public API has no read of them). No write, no salary and no bank detail in anything it returns.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.30.0: `apiVersion: tranibor/v1`, and the profile mechanism (ADR 0224) the server's `implements` rests on.
+  # 0.1.1: the help of api_key ends with the page where the value is found (Lucca's developer documentation); a console that links an https address
+  # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins:

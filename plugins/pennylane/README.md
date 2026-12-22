@@ -49,6 +49,9 @@ Boréal Conseil's 60 customer and 34 supplier invoices) and is skipped where the
 
 ## Versions
 
+- **0.3.1** - the help of `api_token` ends with Pennylane's page on creating a company API token
+  (https://pennylane.readme.io/docs/generating-my-api-token); a console that links the `https:` address ending a
+  field's help (core S91-34) shows it as "Where to find it".
 - **0.3.0** - each row of `list_card_expenses` gains `categories` (the labels of the categories Pennylane carries on
   the movement itself, in its order, empty when it has none: about half of the measured ones), `supplier` (`{id, name}`,
   only when Pennylane attached one; the names come from the list of suppliers, read once an hour and only when a row of

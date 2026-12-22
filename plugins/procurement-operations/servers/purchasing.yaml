@@ -43,7 +43,9 @@ config_schema:
       x-env: PURCHASING_USERNAME
     api_key:
       type: string
-      description: The integration user's API key.
+      description: >-
+        The integration user's API key (Odoo, the user's Preferences, Account Security, New API Key).
+        https://www.odoo.com/documentation/19.0/developer/reference/external_api.html#manual-key-generation
       x-env: PURCHASING_API_KEY
 secret_fields: [api_key]
 

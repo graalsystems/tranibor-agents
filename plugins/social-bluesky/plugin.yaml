@@ -9,7 +9,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-bluesky
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -18,6 +18,8 @@ metadata:
     and deleting it. Implements social@1. No engagement, no message.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.33.4: `required` member secret fields (the core's ADR 0334 §10), and the floor of the `social` profile.
+  # 0.1.1: the help of the member's app_password ends with the page where the value is found (Bluesky); a console that links an https address
+  # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   core: ">=0.33.4,<1.0.0"
 requires:
   plugins:

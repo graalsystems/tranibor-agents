@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: servicenow
-  version: 0.2.24
+  version: 0.2.25
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -25,6 +25,8 @@ metadata:
   # and writes back through the core effect `tracker.update` (core ADR 0232, graalsystems/tranibor#2449),
   # which a core before 0.30.2 does not declare (its action would be refused as an unknown effect). The
   # template `itsm-incident-triage` says `apiVersion: tranibor/v1`, which that core's template conformance requires.
+  # 0.2.25: the help of client_id and client_secret ends with the page where the value is found (ServiceNow documentation); a console that links an https address
+  # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   core: ">=0.30.2,<1.0.0"
 requires:
   plugins: []

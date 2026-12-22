@@ -5,7 +5,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: documents-confluence
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -15,6 +15,8 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.31.7: the first core that sends a plugin's server a member's own secrets (`member_secret_fields`, ADR 0278),
   # which is how each person's email and API token reach this server; it also knows profiles (`implements`, ADR 0224).
+  # 0.1.2: the help of the member's api_token ends with the page where the value is found (Atlassian); a console that links an https address
+  # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   core: ">=0.31.7,<1.0.0"
 requires:
   plugins: [{name: documents, version: ">=0.1.0,<1.0.0"}]

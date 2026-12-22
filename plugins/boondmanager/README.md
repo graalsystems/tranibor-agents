@@ -45,6 +45,12 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.9.1** - the help of the member's `user_token` names the page where it is and links it: your user menu > My Boond
+  account, API section (https://ui.boondmanager.com/boondmanager/my-account/settings). The `client_token` and
+  `client_key` say where they are: Administrator, Developer space, API / Sandbox
+  (https://ui.boondmanager.com/administrator/developer/apisandbox), no longer "Settings, Security, API access". Both
+  routes read in BoondManager's own web app on 2026-12-22, not opened signed in. A console that links the `https:`
+  address ending a field's help (core S91-34) shows it as "Where to find it"; an older one shows the text.
 - **0.9.0** - the provider of `purchases/purchases@1` (new plugin `purchases`, required): `get_purchase_settings`,
   `list_card_purchases`, `open_card_purchase` and `record_card_month`, what an automation (core ADR 0334) needs to
   record the monthly card payments of a business card on its yearly BoondManager purchase, as the ADV team does by

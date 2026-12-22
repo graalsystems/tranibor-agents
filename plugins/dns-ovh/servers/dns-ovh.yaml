@@ -29,24 +29,28 @@ config_schema:
     application_key:
       type: string
       minLength: 1
-      description: The application key (AK) of the OVHcloud API application. An identifier, not a secret.
+      description: >-
+        The application key (AK) of the OVHcloud API application. An identifier, not a secret. The token page of the
+        account's endpoint creates it with the application secret and the consumer key: ovh-eu
+        https://auth.eu.ovhcloud.com/api/createToken, ovh-ca https://auth.ca.ovhcloud.com/api/createToken, ovh-us
+        https://auth.us.ovhcloud.com/api/createToken
       x-env: DNS_OVH_APPLICATION_KEY
       x-help: Create an application at the token-creation page of your region; its application key is shown there.
-      x-link: https://api.ovh.com/createApp/
+      x-link: https://docs.ovhcloud.com/en/guides/manage-and-operate/api/first-steps
     application_secret:
       type: string
       minLength: 1
       description: The application secret (AS) of the same application.
       x-env: DNS_OVH_APPLICATION_SECRET
       x-help: Shown once, with the application key, when the application is created.
-      x-link: https://api.ovh.com/createApp/
+      x-link: https://docs.ovhcloud.com/en/guides/manage-and-operate/api/first-steps
     consumer_key:
       type: string
       minLength: 1
       description: The consumer key (CK), created with access rules limited to the listed zones (see the procedure).
       x-env: DNS_OVH_CONSUMER_KEY
       x-help: Create it with rules limited to GET/POST/PUT/DELETE on /domain/zone/<your zone>/*, not on the whole API.
-      x-link: https://api.ovh.com/createToken/
+      x-link: https://docs.ovhcloud.com/en/guides/manage-and-operate/api/first-steps
     zones:
       type: array
       minItems: 1

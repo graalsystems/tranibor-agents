@@ -8,7 +8,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365-desk
-  version: 0.2.0
+  version: 0.2.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -31,6 +31,8 @@ metadata:
   # asks to change bank details (`fraud_risk`) and takes the start label off its work item. No new permission:
   # the Exchange RBAC roles stay `Application Mail.ReadWrite` and `Application Mail.Send` (`server/entra/desk.json`
   # and `python -m tranibor_m365_desk.entra check` pin them). The floor is unchanged.
+  # 0.2.1: the help of tenant_id, client_id and client_secret ends with the page where the value is found (Microsoft Learn); a console that links an https address
+  # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

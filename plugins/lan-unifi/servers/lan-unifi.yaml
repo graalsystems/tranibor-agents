@@ -60,7 +60,7 @@ config_schema:
       description: "Local connection: the Integration API key created in UniFi Network, Settings, Control Plane, Integrations (sent as X-API-KEY)."
       x-env: UNIFI_API_KEY
       x-help: Create it with a dedicated account whose role is read-only first; the key has the rights of that account. It is shown once.
-      x-link: https://developer.ui.com/network/
+      x-link: https://help.ui.com/hc/en-us/articles/30076656117655
     ca_certificate:
       type: string
       title: Console certificate (PEM)
@@ -83,10 +83,14 @@ config_schema:
       type: string
       title: Site Manager API key
       minLength: 16
-      description: A Site Manager API key (unifi.ui.com, API). Required by the cloud connection, where it is the only credential and reaches the console through the connector (an organization key reaches every console of the organization, a personal key only its owner's). Optional on a local connection, for the cloud firmware tool.
+      description: >-
+        A Site Manager API key (unifi.ui.com, Settings, API Keys). Required by the cloud connection, where it is the
+        only credential and reaches the console through the connector (an organization key reaches every console of
+        the organization, a personal key only its owner's). Optional on a local connection, for the cloud firmware
+        tool. https://unifi.ui.com/settings/api-keys
       x-env: UNIFI_SITE_MANAGER_API_KEY
       x-help: Cloud connection - required; prefer a key made for this connector alone. Local connection - optional; leave it out to keep every call local.
-      x-link: https://developer.ui.com/site-manager/
+      x-link: https://developer.ui.com/site-manager-api/gettingstarted
 secret_fields: [api_key, site_manager_api_key]
 
 # The only hosts the server may reach: the console (local), and the Site Manager when it is configured.

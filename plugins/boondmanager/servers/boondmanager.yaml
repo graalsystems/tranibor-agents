@@ -42,11 +42,16 @@ config_schema:
       x-env: BOOND_BASE_URL
     client_token:
       type: string
-      description: The organisation's clientToken (BoondManager, Settings, Security, API access). The user token is not here, each member gives their own (member_secret_fields).
+      description: >-
+        The organisation's clientToken (BoondManager, Administrator, Developer space, API / Sandbox). The user token
+        is not here, each member gives their own (member_secret_fields).
+        https://ui.boondmanager.com/administrator/developer/apisandbox
       x-env: BOOND_CLIENT_TOKEN
     client_key:
       type: string
-      description: The clientKey of the same API access (it signs the X-Jwt-Client-Boondmanager header).
+      description: >-
+        The clientKey of the same API access, on the same page (it signs the X-Jwt-Client-Boondmanager header).
+        https://ui.boondmanager.com/administrator/developer/apisandbox
       x-env: BOOND_CLIENT_KEY
     validator_resource_id:
       type: integer
@@ -126,7 +131,8 @@ secret_fields: [client_token, client_key]
 member_secret_fields:
   - name: user_token
     title: BoondManager API user token
-    description: In BoondManager, your profile > API / configuration (the userToken generated for your own user).
+    # A console that links https addresses in this help (core story S91-34) shows a link; an older one, the text.
+    description: "In BoondManager, your user menu > My Boond account, API section: the userToken shown for your workspace. https://ui.boondmanager.com/boondmanager/my-account/settings"
     required: true
 # The address of the person a call is made for, sent with their token (core ADR 0339): what the option
 # `verify_member_identity` compares with the owner BoondManager gives for the token. Not a secret.

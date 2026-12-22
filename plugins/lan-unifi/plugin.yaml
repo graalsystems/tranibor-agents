@@ -7,7 +7,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: lan-unifi
-  version: 0.1.2
+  version: 0.1.3
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -20,6 +20,9 @@ metadata:
   # 0.1.1: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.2: the procedure opens on what this plugin is, the provider of the `lan` profile, and what to install (`lan` first). The `base_url` hint writes its placeholder address as code.
+  # 0.1.3: the x-link of api_key is Ubiquiti's getting-started page of the official API; the help of site_manager_api_key
+  # names Settings, API Keys and ends with that page, and its x-link is the Site Manager API's getting-started page; a console that links an https address ending a field's help (core S91-34)
+  # shows it as "Where to find it".
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: [{name: lan, version: ">=0.1.0,<1.0.0"}]

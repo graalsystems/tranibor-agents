@@ -27,8 +27,8 @@ config_schema:
       type: string
       description: >-
         Optional. A GitHub token that reads public repositories and nothing else (a fine-grained token with "Public
-        repositories (read-only)"). Without it GitHub allows 60 calls an hour and no discussion search; with it, 5,000
-        an hour and `kind: discussion`.
+        repositories (read-only)"). Without it GitHub allows 60 calls an hour and no discussion search; with it,
+        5,000 an hour and `kind: discussion`. https://github.com/settings/personal-access-tokens/new
       x-env: COMMUNITY_WATCH_GITHUB_TOKEN
 secret_fields: [github_token]
 

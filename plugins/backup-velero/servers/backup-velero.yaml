@@ -39,7 +39,7 @@ config_schema:
       description: The service account's bearer token (see the procedure for its RBAC).
       x-env: VELERO_KUBE_TOKEN
       x-help: A token of the service account the procedure creates, not an administrator token.
-      x-link: https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/
+      x-link: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#manually-create-an-api-token-for-a-serviceaccount
     velero_namespace:
       type: string
       default: velero

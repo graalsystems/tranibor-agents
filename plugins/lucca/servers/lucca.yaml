@@ -31,7 +31,7 @@ config_schema:
       minLength: 8
       description: >-
         An API key of the Lucca account, generated in Lucca with the read rights of the procedure and no other. It is
-        the only credential the server holds.
+        the only credential the server holds. https://developers.lucca.fr/api-reference/legacy/authentication
       x-env: LUCCA_API_KEY
     instance:
       type: string

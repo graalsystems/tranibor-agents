@@ -55,7 +55,7 @@ config_schema:
       description: That client's secret (Credentials tab).
       x-env: KEYCLOAK_CLIENT_SECRET
       x-help: Clients, your client, Credentials tab, Client secret. Typed once; it is sealed afterwards.
-      x-link: https://www.keycloak.org/docs/latest/server_admin/#_service_accounts
+      x-link: https://www.keycloak.org/docs/latest/server_admin/#client-credentials
     token_realm:
       type: string
       pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"

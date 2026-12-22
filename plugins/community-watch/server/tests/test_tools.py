@@ -27,6 +27,15 @@ def test_stories_since_a_date_with_their_points_and_link(mcp: Mcp) -> None:
     assert request.url.params["numericFilters"] == f"created_at_i>{int(datetime(2026, 12, 17, tzinfo=UTC).timestamp())}"
 
 
+def test_a_name_is_not_matched_by_its_near_misses(mcp: Mcp) -> None:
+    """Algolia tolerates typos by default: a watch on a product's name would report every story with a near word."""
+    found = mcp.call("search_hacker_news", query="atlas")
+    assert [hit["id"] for hit in found["hits"]] == [STORY]
+    assert mcp.fake.requests[-1].url.params["typoTolerance"] == "false"
+    mcp.call("search_hacker_news", query="atlas", kind="comment")
+    assert mcp.fake.requests[-1].url.params["typoTolerance"] == "false"
+
+
 def test_comments_are_plain_text_with_their_story(mcp: Mcp) -> None:
     [comment] = mcp.call("search_hacker_news", query="atlas", kind="comment")["hits"]
     assert comment["text"] == "Has anyone run atlas on a single node?\nAsking for a friend."

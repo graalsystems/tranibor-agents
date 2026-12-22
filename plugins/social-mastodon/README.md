@@ -18,3 +18,10 @@ server's memory, the status's own text read back. What it does not prove yet: a 
 ```sh
 cd server && uv sync --dev && uv run pytest -q
 ```
+
+## Against the real service
+
+`server/tests/live/` publishes one post that says it is an automated check, replays it from a fresh process (the
+instance must honour `Idempotency-Key` and answer the first status), reads it and deletes every post it wrote.
+Skipped without `TRANIBOR_LIVE_SOCIAL_MASTODON_INSTANCE_URL` and `TRANIBOR_LIVE_SOCIAL_MASTODON_TOKEN`; see its
+docstring. It has not run against an instance yet: run it on each instance you use, compatible servers differ.

@@ -18,3 +18,9 @@ What it does not prove yet: a run against dev.to itself.
 ```sh
 cd server && uv sync --dev && uv run pytest -q
 ```
+
+## Against the real service
+
+`server/tests/live/` writes one unpublished draft with a fixed title and finds it again from a fresh process; it
+never publishes. dev.to cannot delete through its API: remove the draft by hand afterwards. Skipped without
+`TRANIBOR_LIVE_ARTICLES_DEVTO_API_KEY`; see its docstring. It has not run against dev.to yet.

@@ -43,7 +43,19 @@ class FakeSources:
                 "num_comments": 3,
                 "created_at": at(5 * 3600),
                 "created_at_i": now - 5 * 3600,
-            }
+            },
+            # A near miss: Algolia's typo tolerance matches it for "atlas" unless the search turns it off.
+            {
+                "objectID": "41000900",
+                "title": "Atlantic cable cut slows traffic to Europe",
+                "url": "https://news.example/cable",
+                "author": "wire_desk",
+                "points": 40,
+                "num_comments": 12,
+                "created_at": at(3 * 3600),
+                "created_at_i": now - 3 * 3600,
+                "near_miss": True,
+            },
         ]
         self.comments: list[dict[str, Any]] = [
             {
@@ -149,9 +161,16 @@ class FakeSources:
             pool = self.stories if query.get("tags") == "story" else self.comments
             after = int(query.get("numericFilters", "created_at_i>0").split(">", 1)[1])
             words = query.get("query", "").lower()
-            hits = [h for h in pool if h["created_at_i"] > after and words in json.dumps(h).lower()][
-                : int(query.get("hitsPerPage", "20"))
-            ]
+            exact = query.get("typoTolerance") == "false"
+            hits = [
+                {k: v for k, v in h.items() if k != "near_miss"}
+                for h in pool
+                if h["created_at_i"] > after
+                and (
+                    (words in json.dumps(h).lower() and not h.get("near_miss"))
+                    or (not exact and h.get("near_miss") and words[:4] in json.dumps(h).lower())
+                )
+            ][: int(query.get("hitsPerPage", "20"))]
             return httpx.Response(200, json={"hits": hits, "nbHits": len(hits)})
         if path == f"/api/v1/items/{STORY}":
             return httpx.Response(200, json=self.item)

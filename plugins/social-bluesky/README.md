@@ -19,3 +19,10 @@ run against Bluesky itself.
 ```sh
 cd server && uv sync --dev && uv run pytest -q
 ```
+
+## Against the real service
+
+`server/tests/live/` publishes one post that says it is an automated check, replays it from a fresh process (the
+record key derived from the action key must find it instead of writing a second post), reads it and deletes it.
+Skipped without `TRANIBOR_LIVE_SOCIAL_BLUESKY_HANDLE` and `TRANIBOR_LIVE_SOCIAL_BLUESKY_APP_PASSWORD`; see its
+docstring. It has not run against Bluesky yet: until it has, the replay is proved on the fake only.

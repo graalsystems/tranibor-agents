@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-linkedin
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -21,6 +21,8 @@ metadata:
   # 0.33.4: `user_consent` connected accounts with a revocation endpoint, and the floor of the `social` profile.
   # 0.1.1: the help of user_consent.client_id ends with the page where the value is found (LinkedIn developer portal); a console that links an https address
   # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
+  # 0.1.2: the README says how server/tests/live reads the member and their pages, and writes only on an explicit
+  # author.
   core: ">=0.33.4,<1.0.0"
 requires:
   plugins:

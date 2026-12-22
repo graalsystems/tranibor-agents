@@ -20,7 +20,7 @@ def settings(**env: str) -> Settings:
 
 def test_every_path_but_the_health_probe_needs_the_platforms_bearer_token() -> None:
     with TestClient(build_app(settings(TRANIBOR_SERVER_TOKEN=TOKEN))) as client:
-        assert client.get("/healthz").json() == {"status": "ok", "fake": True, "version": "0.3.0"}
+        assert client.get("/healthz").json() == {"status": "ok", "fake": True, "version": "0.3.2"}
         assert client.post("/mcp", json={}).status_code == 401
         assert client.post("/mcp", json={}, headers={"Authorization": "Bearer nope"}).status_code == 401
         assert client.post("/mcp", json={}, headers={"Authorization": f"Bearer {TOKEN}"}).status_code != 401

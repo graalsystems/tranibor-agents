@@ -446,6 +446,29 @@ class Books:
             if party is not None:
                 movement["counterparty_name"] = party["name"]
 
+    # ── matched invoices ──
+
+    async def _matched(self, transaction_id: Any, side: str) -> list[Row]:
+        """The invoices of one side ("supplier" or "customer") Pennylane matched to a movement, as references.
+
+        `/transactions/{id}/matched_invoices` lists `{id, type, url}`, `type` being `supplier` or `customer`: not
+        the invoices themselves (measured on a real account on 2026-12-22, where every card payment read as
+        unmatched while it was matched). A row carrying its side's key is an invoice already (an older shape,
+        still served by some mocks) and is kept as it is."""
+        rows = await self.pl.scan(f"/transactions/{transaction_id}/matched_invoices")
+        return [r for r in rows if r.get("id") is not None and (r.get("type") == side or side in r)]
+
+    async def _invoice(self, side: str, reference: Row) -> Row | None:
+        """The invoice a reference of `_matched` names, read at its own path; `None` when it is gone."""
+        if side in reference:
+            return reference
+        try:
+            return await self.pl.get(f"/{side}_invoices/{_numeric_id(str(reference['id']))}")
+        except Failure as failure:
+            if failure.code == "not_found":
+                return None
+            raise
+
     # ── receipts ──
 
     async def list_receipts(self, **args: Any) -> Row:
@@ -505,11 +528,12 @@ class Books:
         """The customer invoices a movement settles. Pennylane lists them without the amount each took: with one
         invoice the amount is the smaller of the movement and the invoice, with several the split is not served
         (`None`: the receipt says it is reconciled and lists no allocation)."""
-        matched = await self.pl.scan(f"/transactions/{transaction['id']}/matched_invoices")
-        customer_invoices = [i for i in matched if "customer" in i]
-        if len(customer_invoices) != 1:
-            return [] if not customer_invoices else None
-        invoice = customer_invoices[0]
+        references = await self._matched(transaction["id"], "customer")
+        if len(references) != 1:
+            return [] if not references else None
+        invoice = await self._invoice("customer", references[0])
+        if invoice is None:
+            return None
         invoice_total = _amount(invoice, "currency_amount")
         movement = _amount(transaction, "currency_amount")
         if invoice_total is None or movement is None:
@@ -571,8 +595,9 @@ class Books:
             if supplier is not None:
                 out["supplier"] = supplier
             async with gate:
-                matched = await self.pl.scan(f"/transactions/{row['id']}/matched_invoices")
-            _add_invoice(out, [i for i in matched if "supplier" in i])
+                references = await self._matched(row["id"], "supplier")
+                invoices = [i for i in [await self._invoice("supplier", r) for r in references] if i is not None]
+            _add_invoice(out, invoices)
             return out
 
         expenses = list(await asyncio.gather(*(expense(r) for r in page_rows)))
@@ -589,8 +614,9 @@ class Books:
                 "not_found", f"the bank movement {ident} is not a card payment of Pennylane's business account"
             )
         documents: list[Row] = []
-        for invoice in await self.pl.scan(f"/transactions/{ident}/matched_invoices"):
-            if "supplier" not in invoice or invoice.get("id") is None:
+        for reference in await self._matched(ident, "supplier"):
+            invoice = await self._invoice("supplier", reference)
+            if invoice is None or invoice.get("id") is None:
                 continue
             document: Row = scrub({"invoice_id": str(invoice["id"])})
             for source, target in (("invoice_number", "number"), ("filename", "filename")):

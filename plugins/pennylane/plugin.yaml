@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: pennylane
-  version: 0.3.1
+  version: 0.3.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-

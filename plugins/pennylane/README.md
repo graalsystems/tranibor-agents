@@ -7,7 +7,7 @@ API's shape, not a dependency: its operations do not follow the profile, and the
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.3.0; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.3.2; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
 | Server descriptor | [`servers/pennylane.yaml`](servers/pennylane.yaml) | the image, `implements: [accounting/accounting@1]`, the nine reads with the profile's own schemas, the two card reads with their own closed schemas, egress `app.pennylane.com`, the fake |
 | Server | [`server/`](server) | Python 3.12, `mcp`, `httpx`; built, signed (cosign, keyless) and published by CI |
 | Procedure | [`procedures/connector.mcp.pennylane.md`](procedures/connector.mcp.pennylane.md) | the five read scopes of the token and no other, the mapping, the limits, the errors |
@@ -49,6 +49,13 @@ Boréal Conseil's 60 customer and 34 supplier invoices) and is skipped where the
 
 ## Versions
 
+- **0.3.2** - a matched invoice is read where it lives. Pennylane's `/transactions/{id}/matched_invoices` lists
+  references (`{id, type, url}`, `type` being `supplier` or `customer`), not the invoices: read as invoices, every
+  matched movement looked unmatched. On a real account (213 card payments, October to December 2026) every row of
+  `list_card_expenses` said `receipt: false` with no VAT, where 152 have a receipt and 108 a VAT once each reference
+  is read at `/supplier_invoices/{id}`; `get_card_expense_receipt` returned no document and the `allocations` of
+  `list_receipts` were empty for the same reason. One more call per matched invoice of the page's rows. The fake
+  now answers references, as Pennylane does.
 - **0.3.1** - the help of `api_token` ends with Pennylane's page on creating a company API token
   (https://pennylane.readme.io/docs/generating-my-api-token); a console that links the `https:` address ending a
   field's help (core S91-34) shows it as "Where to find it".

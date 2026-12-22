@@ -5,6 +5,9 @@
 # Two reads are only partly served and say so with `not_supported`: `list_leave_balances` (Lucca's public API has no
 # read of a leave counter) and the `state` filter of `list_pay_variables`; see the procedure.
 name: lucca
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: secret
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/lucca-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080

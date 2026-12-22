@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: gitops-argocd
-  version: 0.1.3
+  version: 0.1.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -20,7 +20,9 @@ metadata:
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.2: the procedure opens on what this plugin is, the provider of the `gitops` profile, and what to install (`gitops` first).
   # 0.1.3: the x-link of token is the section on a local user's API token.
-  core: ">=0.30.0,<1.0.0"
+  # 0.1.4: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: [{name: gitops, version: ">=0.1.0,<1.0.0"}]
   connectors: {}

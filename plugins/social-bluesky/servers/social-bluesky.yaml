@@ -8,6 +8,9 @@
 # authorization request, neither of which the platform's consent flow does. An app password is Bluesky's own answer for
 # an application acting for an account: revocable on its own, and unable to change the account's password or e-mail.
 name: social-bluesky
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/social-bluesky-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080

@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-linkedin
-  version: 0.1.2
+  version: 0.1.3
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -23,7 +23,9 @@ metadata:
   # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   # 0.1.2: the README says how server/tests/live reads the member and their pages, and writes only on an explicit
   # author.
-  core: ">=0.33.4,<1.0.0"
+  # 0.1.3: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins:
     - {name: social, version: ">=0.1.0,<1.0.0"}

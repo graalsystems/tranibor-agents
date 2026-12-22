@@ -7,7 +7,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: vuln-advisories
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -18,7 +18,9 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # Profiles (`implements`) and named instances: the core 0.30.x (ADR 0224, stories S86-01 to S86-06). The
   # `vulnerability` plugin says the same.
-  core: ">=0.30.0,<1.0.0"
+  # 0.1.1: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: [{name: vulnerability, version: ">=0.1.0,<1.0.0"}]
   connectors: {}

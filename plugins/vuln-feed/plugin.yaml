@@ -9,7 +9,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: vuln-feed
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,7 +19,9 @@ metadata:
     it reads the feed and nothing else, and never says a finding is gone unless the detector measured it.
   homepage: https://github.com/graalsystems/tranibor-agents
   # Profiles (`implements`) and named instances: the core 0.30.x (ADR 0224, stories S86-01 to S86-06).
-  core: ">=0.30.0,<1.0.0"
+  # 0.1.2: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   # 0.1.1: the profiles' plugin as the core 0.30.2 validates it (its template says `apiVersion: tranibor/v1`).
   plugins: [{name: vulnerability, version: ">=0.1.1,<1.0.0"}]

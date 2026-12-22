@@ -19,7 +19,7 @@ forwarded nor filed by the platform.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.2.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365-desk` 0.2.2, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the manifest's `apiVersion: tranibor/v1`; core 0.28.0 was the first with `webhook.forward_authorization`, ADR 0198) |
 | Server | [`servers/desk.yaml`](servers/desk.yaml), [`server/`](server) | the MCP server `desk`: a plugin tracker (`implements: [tracker]`), its `reply`, a finance mailbox's `classify_attachments`, `forward` and `flag_fraud_risk`, and its `fake` |
 | Tracker profile | [`server/TRACKER_PROFILE.md`](server/TRACKER_PROFILE.md) | keys, every tool's mapping, idempotence |
 | Entra application | [`server/entra/desk.json`](server/entra/desk.json), [`server/src/tranibor_m365_desk/entra.py`](server/src/tranibor_m365_desk/entra.py) | the application as it must be (single tenant, **no** permission: the mail rights are Exchange roles), its automated check, and the Exchange PowerShell for the two roles on one scope per mailbox |

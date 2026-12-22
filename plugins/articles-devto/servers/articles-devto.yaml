@@ -3,6 +3,9 @@
 # 0096). Source: ../server. It publishes as ONE dev.to account, the organisation's, with its API key (a sealed secret of
 # the connector), and reaches dev.to only. It stores nothing.
 name: articles-devto
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/articles-devto-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080
@@ -81,6 +84,7 @@ operations:
             description: The organisation this instance publishes for.
 - name: list_articles
   access: read
+  data_class: internal
   description: The account's own articles, drafts and published alike, most recent first. `status` keeps the drafts or the
     published ones.
   input_schema:
@@ -161,6 +165,7 @@ operations:
         description: RFC 3339, UTC.
 - name: get_article
   access: read
+  data_class: internal
   description: One of the account's articles, with its body.
   input_schema:
     type: object
@@ -271,6 +276,7 @@ operations:
         description: RFC 3339, UTC.
 - name: create_draft
   access: write
+  data_class: internal
   human_approval: true
   platform_arguments:
   - action_key

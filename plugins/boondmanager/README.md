@@ -45,6 +45,7 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.9.2** - the server declares `data_class: secret` (core ADR 0351): what it can return is human-resources, payroll, accounting and purchasing data. No tool changes. Requires core 0.34.3 or later, the first release whose plugin-server schema accepts `data_class`.
 - **0.9.1** - the help of the member's `user_token` names the page where it is and links it: your user menu > My Boond
   account, API section (https://ui.boondmanager.com/boondmanager/my-account/settings). The `client_token` and
   `client_key` say where they are: Administrator, Developer space, API / Sandbox

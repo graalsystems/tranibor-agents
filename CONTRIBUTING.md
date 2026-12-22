@@ -25,6 +25,14 @@ plugins/<name>/
 - **A server never asks for more than it needs.** Every tool it serves is declared in `operations`,
   with its access (`read` or `write`); a tool that is not declared is refused by the platform. A write
   a customer or the public can see carries `human_approval: true`.
+- **A server declares the data class of what it reaches.** Every `servers/*.yaml` carries `data_class: public`,
+  `internal` or `secret` (core ADR 0351), the class of the **most sensitive data the server can return**, judged by the
+  nature of the system: human resources, payroll, recruiting, accounting, finance and purchasing are `secret`; tickets,
+  repositories, deployment and infrastructure state, identity, monitoring, internal documents and team messaging are
+  `internal`; publishing to public networks and reading public sources are `public`. An operation that reaches a
+  higher class than its server carries its own `data_class`. It is a declaration, not a verdict: the organisation's
+  administrator has the last word and can override it, in either direction. Adding or changing it is a descriptor
+  change, so the plugin's version is bumped.
 - **Fakes are mandatory.** A server runs without the real system (a fake mode) so its tests and the
   platform's demo need no account; a server that a matrix case connects to declares that mode in its
   `fake` ([below](#matrix-cases-and-a-servers-fake)).

@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-lucca"
-version = "0.1.0"
+version = "0.1.1"
 description = "MCP server for Lucca (public API, read only), the provider of the hr-admin profile, governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

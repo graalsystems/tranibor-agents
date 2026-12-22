@@ -3,6 +3,9 @@
 # Source: ../server. It speaks the official UniFi Network Integration API of a console, and the cloud Site
 # Manager API when its key is configured. A tool not listed in `operations` is refused by the platform.
 name: lan-unifi
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: internal
 # The profile this server serves (declared by the `lan` plugin, which this plugin requires). The tools below
 # are the profile's, with at least its governance; the profile's conformance suite runs in ../server/tests.
 implements: [lan/lan@1]

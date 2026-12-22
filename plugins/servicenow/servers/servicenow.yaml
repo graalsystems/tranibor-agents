@@ -2,6 +2,9 @@
 # The ServiceNow MCP server, as the platform runs and governs it (ADR 0094, plan S43 Decision 2).
 # Source: ../server. A tool not listed in `operations` is refused by the platform.
 name: servicenow
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: internal
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/servicenow-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080

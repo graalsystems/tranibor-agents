@@ -4,6 +4,9 @@
 # `user_consent` connected account, the core's ADR 0135, sent in X-Tranibor-User-Token), and refuses a call without
 # one: it holds no credential and no identity of its own, and stores nothing.
 name: social-linkedin
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/social-linkedin-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080

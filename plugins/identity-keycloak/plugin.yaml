@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: identity-keycloak
-  version: 0.1.3
+  version: 0.1.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -22,7 +22,9 @@ metadata:
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.2: the procedure opens on what this plugin is, the provider of the `identity` profile, and what to install (`identity` first). The `base_url` hint writes its placeholder address as code.
   # 0.1.3: the x-link of client_secret is the section on a confidential client's credentials.
-  core: ">=0.30.0,<1.0.0"
+  # 0.1.4: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: [{name: identity, version: ">=0.1.0,<1.0.0"}]
   connectors: {}

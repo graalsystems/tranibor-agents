@@ -2,6 +2,9 @@
 # The OVHcloud server of the `dns` profile, as the platform runs and governs it (ADR 0094, ADR 0224).
 # Source: ../server. A tool not listed in `operations` is refused by the platform.
 name: dns-ovh
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
 # The profile this server serves (declared by the `dns` plugin, which this plugin requires). The tools below
 # are the profile's, with at least its governance; the profile's conformance suite runs in ../server/tests.
 implements: [dns/dns@1]

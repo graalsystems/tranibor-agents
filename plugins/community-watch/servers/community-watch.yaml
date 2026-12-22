@@ -5,6 +5,9 @@
 # identity of its own but an optional GitHub token that raises GitHub's limit, and stores nothing. Reddit is
 # deliberately not a source: its API needs a registered application and Reddit's agreement for a commercial use.
 name: community-watch
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/community-watch-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080

@@ -7,13 +7,13 @@ names the profile.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-sharepoint` 0.2.1, requires `documents`; core `>=0.30.1,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-sharepoint` 0.2.3, requires `documents`; core `>=0.34.3,<1.0.0` |
 | Server | [`servers/documents-sharepoint.yaml`](servers/documents-sharepoint.yaml), [`server/`](server) | `implements: [documents/documents@1]`, four reads over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.documents-sharepoint.md`](procedures/connector.mcp.documents-sharepoint.md) | the Entra application, its consent, the connector's `user_consent` settings, the two-people test |
 
 ```sh
 tranibor plugin validate plugins/documents-sharepoint --profiles-from plugins
-tranibor plugin pack plugins/documents-sharepoint -o documents-sharepoint-0.2.1.tar.gz   # same bytes every time
+tranibor plugin pack plugins/documents-sharepoint -o documents-sharepoint-0.2.3.tar.gz   # same bytes every time
 cd plugins/documents-sharepoint/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 

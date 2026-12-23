@@ -8,6 +8,9 @@
 # change bank details is never replied to, forwarded nor filed). A tool not listed in `operations` is
 # refused by the platform.
 name: desk
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: secret
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 image: ghcr.io/graalsystems/tranibor-agents/microsoft-365-desk-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080

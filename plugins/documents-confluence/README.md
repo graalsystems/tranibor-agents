@@ -7,13 +7,13 @@ names the profile.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-confluence` 0.1.1, requires `documents`; core `>=0.31.7,<1.0.0` (the first core with per-member secrets) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `documents-confluence` 0.1.3, requires `documents`; core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the first core with per-member secrets) |
 | Server | [`servers/documents-confluence.yaml`](servers/documents-confluence.yaml), [`server/`](server) | `implements: [documents/documents@1]`, four reads over Confluence, and its `fake` |
 | Procedure | [`procedures/connector.mcp.documents-confluence.md`](procedures/connector.mcp.documents-confluence.md) | the connector's `base_url`, each person's email and API token, the two-people test |
 
 ```sh
 tranibor plugin validate plugins/documents-confluence --profiles-from plugins
-tranibor plugin pack plugins/documents-confluence -o documents-confluence-0.1.1.tar.gz   # same bytes every time
+tranibor plugin pack plugins/documents-confluence -o documents-confluence-0.1.3.tar.gz   # same bytes every time
 cd plugins/documents-confluence/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 

@@ -6,7 +6,7 @@ deletion under a person's approval. It likes, comments, follows and sends nothin
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `social-linkedin` 0.1.0, requires `social`; core `>=0.33.4,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `social-linkedin` 0.1.3, requires `social`; core `>=0.34.3,<1.0.0` |
 | Server | [`servers/social-linkedin.yaml`](servers/social-linkedin.yaml) | `implements: [social/social@1]`, `user_consent` only, egress to `api.linkedin.com` only |
 | Source | [`server/`](server) | the server, its fake LinkedIn (`LINKEDIN_FAKE=1`) and its tests |
 | Procedure | [`procedures/connector.mcp.social-linkedin.md`](procedures/connector.mcp.social-linkedin.md) | the LinkedIn application, the Community Management API product, the connector |

@@ -3,6 +3,9 @@
 # (ADR 0094, ADR 0224). READ-ONLY: it searches a public log's index for the domains an administrator listed and
 # writes nothing anywhere. Source: ../server. A tool not listed in `operations` is refused by the platform.
 name: certificates-ct
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
 # The profile this server serves (declared by the `certificates` plugin, which this plugin requires). The tools
 # below are the profile's, with its governance; the profile's conformance suite runs in ../server/tests.
 implements: [certificates/certificates@1]

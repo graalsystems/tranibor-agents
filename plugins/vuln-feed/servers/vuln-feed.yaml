@@ -4,6 +4,9 @@
 # ../feed.schema.json) and writes nothing anywhere. Source: ../server. A tool not listed in `operations` is
 # refused by the platform.
 name: vuln-feed
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: internal
 # The profiles this server serves (declared by the `vulnerability` plugin, which this plugin requires). The tools
 # below are both profiles', with their governance; `get_provider` is the same tool in both and is served once.
 # Both profiles' conformance suites run in ../server/tests.

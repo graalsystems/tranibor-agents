@@ -6,7 +6,7 @@ approval, with the original kept on the organisation's site (`canonical_url`). I
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `articles-devto` 0.1.0, requires `articles`; core `>=0.33.4,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `articles-devto` 0.1.3, requires `articles`; core `>=0.34.3,<1.0.0` |
 | Server | [`servers/articles-devto.yaml`](servers/articles-devto.yaml) | `implements: [articles/articles@1]`, the API key as a sealed secret, egress to `dev.to` only |
 | Source | [`server/`](server) | the server, its fake dev.to (`DEVTO_FAKE=1`) and its tests |
 | Procedure | [`procedures/connector.mcp.articles-devto.md`](procedures/connector.mcp.articles-devto.md) | the organisation's account, its API key, the connector |

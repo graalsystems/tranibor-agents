@@ -16,7 +16,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: documents-sharepoint
-  version: 0.2.2
+  version: 0.2.3
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -30,7 +30,9 @@ metadata:
   # 0.30.0 sent only as X-Choregos-User-Token: the server reads both.
   # 0.2.2: the help of user_consent.client_id ends with the page where the value is found (Microsoft Learn); a console that links an https address
   # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
-  core: ">=0.30.1,<1.0.0"
+  # 0.2.3: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: [{name: documents, version: ">=0.1.0,<1.0.0"}]
   connectors: {}

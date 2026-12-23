@@ -6,7 +6,7 @@ with. Nothing here posts, replies, votes, stars or comments.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `community-watch` 0.1.0; core `>=0.33.4,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `community-watch` 0.1.3; core `>=0.34.3,<1.0.0` |
 | Server | [`servers/community-watch.yaml`](servers/community-watch.yaml) | four `access: read` operations; egress to `hn.algolia.com` and `api.github.com` only; an optional sealed `github_token` |
 | Source | [`server/`](server) | the server, its fake sources (`COMMUNITY_WATCH_FAKE=1`) and its tests |
 | Agent | [`agents/community-watcher.yaml`](agents/community-watcher.yaml) | reads, sorts, drafts; no write tool |

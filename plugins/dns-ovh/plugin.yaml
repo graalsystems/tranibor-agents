@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: dns-ovh
-  version: 0.1.3
+  version: 0.1.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -22,7 +22,9 @@ metadata:
   # 0.1.3: the help of application_key lists the token page of each endpoint (auth.<zone>.ovhcloud.com/api/createToken), and the
   # three keys' x-link is OVHcloud's first-steps guide (the former api.ovh.com pages now redirect); a console that links an https address ending a field's help (core S91-34)
   # shows it as "Where to find it".
-  core: ">=0.30.0,<1.0.0"
+  # 0.1.4: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: [{name: dns, version: ">=0.1.0,<1.0.0"}]
   connectors: {}

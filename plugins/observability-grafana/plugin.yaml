@@ -7,7 +7,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: observability-grafana
-  version: 0.1.3
+  version: 0.1.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -21,7 +21,9 @@ metadata:
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.2: the procedure opens on what this plugin is, the provider of the `observability` profile, and what to install (`observability` first). The vendor documentation is pointed to where the site shows it, at the end of the page.
   # 0.1.3: the x-link of token is the section on adding a token to a service account.
-  core: ">=0.30.0,<1.0.0"
+  # 0.1.4: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: [{name: observability, version: ">=0.1.0,<1.0.0"}]
   connectors: {}

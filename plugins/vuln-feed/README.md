@@ -9,14 +9,14 @@ reads the feed and writes nothing, and it never says a finding is gone unless th
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `vuln-feed` 0.1.1, requires `vulnerability` 0.1.1 or later |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `vuln-feed` 0.1.2, requires `vulnerability` 0.1.1 or later |
 | Server | [`servers/vuln-feed.yaml`](servers/vuln-feed.yaml), [`server/`](server) | `implements: [vulnerability/inventory@1, vulnerability/exposure@1]`, and its `fake` |
 | Feed | [`docs/feed.md`](docs/feed.md), [`feed.schema.json`](feed.schema.json) | the document, its schema, what the server makes of it, an example |
 | Procedure | [`procedures/connector.mcp.vuln-feed.md`](procedures/connector.mcp.vuln-feed.md) | what the detector publishes, the token, the CA, testing, revoking |
 
 ```sh
 tranibor plugin validate plugins/vuln-feed --profiles-from plugins
-tranibor plugin pack plugins/vuln-feed -o vuln-feed-0.1.1.tar.gz   # same bytes every time
+tranibor plugin pack plugins/vuln-feed -o vuln-feed-0.1.2.tar.gz   # same bytes every time
 cd plugins/vuln-feed/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 

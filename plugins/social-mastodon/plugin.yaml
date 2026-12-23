@@ -9,7 +9,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-mastodon
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -20,7 +20,9 @@ metadata:
   # 0.33.4: `required` member secret fields (the core's ADR 0334 §10), and the floor of the `social` profile.
   # 0.1.1: the README says how server/tests/live proves a post, the instance's Idempotency-Key and the deletion on a
   # real account.
-  core: ">=0.33.4,<1.0.0"
+  # 0.1.2: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins:
     - {name: social, version: ">=0.1.0,<1.0.0"}

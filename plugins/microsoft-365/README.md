@@ -5,7 +5,7 @@ call is made for**, with their delegated permissions only. It is generic: any as
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.3.0, core `>=0.30.0,<1.0.0` (the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.3.2, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
 | Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | three reads, (stage 4) five writes and (stage 5) a Teams message over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.microsoft-365.md`](procedures/connector.mcp.microsoft-365.md) | the Entra application, its consent, the connector's `user_consent` settings |
 | Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage (2, 3, 4, 5), and the check that an application asks exactly its stage's permissions |

@@ -17,7 +17,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: procurement-operations
-  version: 0.3.9
+  version: 0.3.10
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -32,7 +32,9 @@ metadata:
   # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
   # 0.3.9: the help of api_key ends with the page where the value is found (Odoo documentation); a console that links an https address
   # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
-  core: ">=0.30.0,<1.0.0"
+  # 0.3.10: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
+  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
 requires:
   plugins: []
   connectors: {}

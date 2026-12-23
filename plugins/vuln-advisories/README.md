@@ -8,13 +8,13 @@ or a product name.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `vuln-advisories` 0.1.0, requires `vulnerability` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `vuln-advisories` 0.1.1, requires `vulnerability` |
 | Server | [`servers/vuln-advisories.yaml`](servers/vuln-advisories.yaml), [`server/`](server) | `implements: [vulnerability/advisories@1]`, and its `fake` |
 | Procedure | [`procedures/connector.mcp.vuln-advisories.md`](procedures/connector.mcp.vuln-advisories.md) | the optional NVD key, the deadlines per band, testing, revoking |
 
 ```sh
 tranibor plugin validate plugins/vuln-advisories --profiles-from plugins
-tranibor plugin pack plugins/vuln-advisories -o vuln-advisories-0.1.0.tar.gz   # same bytes every time
+tranibor plugin pack plugins/vuln-advisories -o vuln-advisories-0.1.1.tar.gz   # same bytes every time
 cd plugins/vuln-advisories/server && uv sync --all-extras --dev && uv run pytest -q
 ```
 

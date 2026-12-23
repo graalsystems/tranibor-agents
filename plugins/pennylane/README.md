@@ -7,7 +7,7 @@ API's shape, not a dependency: its operations do not follow the profile, and the
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.3.2; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `pennylane` 0.3.3; requires `accounting` `>=0.1.0,<1.0.0`; core `>=0.34.3,<1.0.0` |
 | Server descriptor | [`servers/pennylane.yaml`](servers/pennylane.yaml) | the image, `implements: [accounting/accounting@1]`, the nine reads with the profile's own schemas, the two card reads with their own closed schemas, egress `app.pennylane.com`, the fake |
 | Server | [`server/`](server) | Python 3.12, `mcp`, `httpx`; built, signed (cosign, keyless) and published by CI |
 | Procedure | [`procedures/connector.mcp.pennylane.md`](procedures/connector.mcp.pennylane.md) | the five read scopes of the token and no other, the mapping, the limits, the errors |
@@ -49,6 +49,7 @@ Boréal Conseil's 60 customer and 34 supplier invoices) and is skipped where the
 
 ## Versions
 
+- **0.3.3** - the server declares `data_class: secret` (core ADR 0351): what it can return is human-resources, payroll, accounting and purchasing data. No tool changes. Requires core 0.34.3 or later, the first release whose plugin-server schema accepts `data_class`.
 - **0.3.2** - a matched invoice is read where it lives. Pennylane's `/transactions/{id}/matched_invoices` lists
   references (`{id, type, url}`, `type` being `supplier` or `customer`), not the invoices: read as invoices, every
   matched movement looked unmatched. On a real account (213 card payments, October to December 2026) every row of

@@ -4,7 +4,7 @@ Triage ServiceNow incidents with a Tranibor agent, under human approval.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `servicenow` 0.2.24, core `>=0.30.2,<1.0.0` (the first core that declares `tracker.update`, which `itsm-incident-triage-builtin` writes back with, graalsystems/tranibor#2449; before it, `apiVersion: tranibor/v1` from 0.30.0 and the templates' start rules from 0.29.2, graalsystems/tranibor#2200) |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `servicenow` 0.2.26, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the first core that declares `tracker.update`, which `itsm-incident-triage-builtin` writes back with, graalsystems/tranibor#2449; before it, `apiVersion: tranibor/v1` from 0.30.0 and the templates' start rules from 0.29.2, graalsystems/tranibor#2200) |
 | Agent | [`agents/itsm-triager.yaml`](agents/itsm-triager.yaml) | reads, cites, proposes; every write waits for a person |
 | Agent | [`agents/itsm-triager-builtin.yaml`](agents/itsm-triager-builtin.yaml) | the same triage from the work item alone, no tool, for the core's ServiceNow tracker |
 | Skill | [`skills/servicenow-triage`](skills/servicenow-triage/SKILL.md) | impact/urgency matrix, escalation, work note vs customer comment |

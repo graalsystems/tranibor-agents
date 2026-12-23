@@ -6,7 +6,7 @@ a person's approval. It likes, replies, follows and sends nothing.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `social-bluesky` 0.1.0, requires `social`; core `>=0.33.4,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `social-bluesky` 0.1.3, requires `social`; core `>=0.34.3,<1.0.0` |
 | Server | [`servers/social-bluesky.yaml`](servers/social-bluesky.yaml) | `implements: [social/social@1]`, two required member secrets (handle, app password), egress to the configured PDS only |
 | Source | [`server/`](server) | the server, its fake Bluesky (`BLUESKY_FAKE=1`) and its tests |
 | Procedure | [`procedures/connector.mcp.social-bluesky.md`](procedures/connector.mcp.social-bluesky.md) | the app password, the connector, why not OAuth |

@@ -6,7 +6,7 @@ under a person's approval. It favourites, replies, boosts, follows and sends not
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `social-mastodon` 0.1.0, requires `social`; core `>=0.33.4,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `social-mastodon` 0.1.2, requires `social`; core `>=0.34.3,<1.0.0` |
 | Server | [`servers/social-mastodon.yaml`](servers/social-mastodon.yaml) | `implements: [social/social@1]`, one required member secret (access token), egress to the configured instance only |
 | Source | [`server/`](server) | the server, its fake instance (`MASTODON_FAKE=1`) and its tests |
 | Procedure | [`procedures/connector.mcp.social-mastodon.md`](procedures/connector.mcp.social-mastodon.md) | the application and its three scopes, the connector, why not OAuth |

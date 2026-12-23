@@ -112,7 +112,7 @@ def test_the_manifest_requires_the_profile_plugin_lists_the_server_and_needs_mem
         "procedures": ["procedures/*.md"],
         "servers": ["servers/documents-confluence.yaml"],
     }
-    assert manifest["metadata"]["core"] == ">=0.31.7,<1.0.0", "member_secret_fields arrived with core 0.31.7"
+    assert manifest["metadata"]["core"] == ">=0.34.3,<1.0.0", "data_class arrived with core 0.34.3"
 
 
 @pytest.mark.parametrize(

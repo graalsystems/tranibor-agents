@@ -6,7 +6,7 @@ change without a workflow changing.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `lucca` 0.1.0; requires `hr-admin` `>=0.1.0,<1.0.0`; core `>=0.30.0,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `lucca` 0.1.2; requires `hr-admin` `>=0.1.0,<1.0.0`; core `>=0.34.3,<1.0.0` |
 | Server descriptor | [`servers/lucca.yaml`](servers/lucca.yaml) | the image, `implements: [hr-admin/hr-admin@1]`, the five reads with the profile's own schemas, egress to the account's own host, the fake |
 | Server | [`server/`](server) | Python 3.12, `mcp`, `httpx`; built, signed (cosign, keyless) and published by CI |
 | Procedure | [`procedures/connector.mcp.lucca.md`](procedures/connector.mcp.lucca.md) | the key and its read access, the mapping, what is not served, the limits, the errors |

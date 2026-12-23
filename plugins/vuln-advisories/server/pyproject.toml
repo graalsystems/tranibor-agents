@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-vuln-advisories"
-version = "0.1.0"
+version = "0.1.1"
 description = "The `vulnerability/advisories@1` profile served from public advisory databases (OSV, NVD, EPSS, KEV, Ubuntu, endoflife.date), governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

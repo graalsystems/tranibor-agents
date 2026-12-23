@@ -8,6 +8,9 @@
 # sees, at each call. The credentials go to the configured site and to nothing else.
 # CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
 name: documents-confluence
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: internal
 implements:
 - documents/documents@1
 image: ghcr.io/graalsystems/tranibor-agents/documents-confluence-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000

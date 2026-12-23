@@ -7,6 +7,9 @@
 # sees, at each call. The person's token goes to Graph and to nothing else: a file's download address, which Graph
 # names, is fetched without it.
 name: documents-sharepoint
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: internal
 # The profile this server serves (declared by the `documents` plugin, which this plugin requires). The tools below
 # are the profile's, with at least its governance; the profile's conformance suite runs in ../server/tests.
 implements: [documents/documents@1]

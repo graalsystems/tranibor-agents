@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-social-mastodon"
-version = "0.1.0"
+version = "0.1.1"
 description = "MCP server for Mastodon (any instance, as each member with an access token of their own), the social/social@1 profile, governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

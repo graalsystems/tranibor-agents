@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: certificates
-  version: 0.1.2
+  version: 0.1.3
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -22,6 +22,8 @@ metadata:
   # leaves what the plugin writes, so the floor is core 0.30.0.
   # 0.1.2: the template `cert-review` says `apiVersion: tranibor/v1`, which the core's template
   # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
+  # 0.1.3: the workflow `cert-review` declares in `metadata.inputs` the fields its task forms fill; the engine
+  # refused it (`task.field_unknown`), so the workflow catalogue did not list it.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

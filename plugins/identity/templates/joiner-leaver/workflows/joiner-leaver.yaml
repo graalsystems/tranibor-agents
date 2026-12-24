@@ -44,6 +44,8 @@ metadata:
       approver: { type: string, title: Approver who authorised the request (name and e-mail), maxLength: 200 }
       requester: { type: string, title: Requested by, maxLength: 200 }
       notes: { type: string, title: Anything else, maxLength: 2000 }
+      decided: { type: string, title: Which actions were approved and which refused, description: Filled by IT identity when the writes are decided }
+      outcome: { type: string, title: What was done by hand and what was not, maxLength: 2000, description: Filled by IT identity at the close }
 initial: received
 actors:
   agent: { type: agent, role: plan, agent: joiner-leaver, model: "profile:standard", max_turns: 25, max_minutes: 10 }

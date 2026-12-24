@@ -20,6 +20,7 @@ metadata:
     type: object
     properties:
       site: { type: string, title: Site (optional), maxLength: 200, description: "The site the complaint is about, by name or id"}
+      note: { type: string, title: What you did or decided, maxLength: 2000, description: Filled by the network administrator at the review }
 initial: queue
 actors:
   steward: { type: agent, role: diagnose, agent: lan-steward, model: "profile:standard", max_turns: 30, max_minutes: 15 }

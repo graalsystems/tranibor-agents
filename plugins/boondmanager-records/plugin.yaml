@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# A person's BoondManager records from an assistant: read, created, changed and deleted, each write approved on a card.
+# It serves no profile: a workflow that needs time and billing, a CRM or expenses uses the `boondmanager` plugin. The two
+# are separate connectors on purpose: this one opens writes to a chosen group, with its own budget, and holds nothing of
+# pay or of absences.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: boondmanager-records
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    The ordinary records of BoondManager (companies, contacts, opportunities, projects, orders, deliveries,
+    positionings, actions, products, purchases, candidates, employees) searched, read, created, changed up to fifty at a
+    time and deleted, as each person and with their own rights, every write approved on a card that shows what changes.
+    Read only until an administrator lists the types to open. No pay, cost, margin, bank detail or personnel note.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.34.3 is the first core whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
+requires:
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/boondmanager-records.yaml]

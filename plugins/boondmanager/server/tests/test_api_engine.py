@@ -1129,3 +1129,18 @@ async def test_a_card_month_is_recorded_once_with_its_pdf_and_next_year_opened(w
         "create_document",
         "create_purchase",
     ]
+
+
+async def test_each_persons_calls_are_counted_against_their_own_share() -> None:
+    counter = CallCounter(10, share=10)  # one call each
+    with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        route = router.get("/resources/1").respond(200, json={"data": {"id": "1", "attributes": {}}})
+        reader, _, client = build_api_backends(_settings(), counter)
+        with acting_with(SecretStr("first-token")):
+            await reader.get_person("1")
+            with pytest.raises(RateLimited, match="your share"):
+                await reader.get_person("1")
+        with acting_with(SecretStr("second-token")):
+            await reader.get_person("1")
+        await client.aclose()
+    assert route.call_count == 2 and counter.used == 2

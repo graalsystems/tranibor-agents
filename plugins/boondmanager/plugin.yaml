@@ -17,7 +17,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.9.2
+  version: 0.10.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -29,6 +29,7 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.9.2: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
   # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  # 0.10.0: `daily_call_share_per_person`, the part of the day's calls one person may spend (empty by default).
   core: ">=0.34.3,<1.0.0"
 requires:
   plugins:

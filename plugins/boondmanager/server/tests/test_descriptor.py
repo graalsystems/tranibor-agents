@@ -145,7 +145,8 @@ def test_the_rest_of_the_descriptor() -> None:
     assert set(d["egress"]["from_fields"]) == {"base_url"} <= set(properties)
     assert {p["x-env"] for p in properties.values()} == {
         "BOOND_BASE_URL", "BOOND_CLIENT_TOKEN", "BOOND_CLIENT_KEY", "BOOND_VALIDATOR_RESOURCE_ID",
-        "BOOND_DAILY_CALL_LIMIT", "BOOND_INACTIVE_RESOURCE_STATES", "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
+        "BOOND_DAILY_CALL_LIMIT", "BOOND_DAILY_CALL_SHARE_PER_PERSON", "BOOND_INACTIVE_RESOURCE_STATES",
+        "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
         "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES", "BOOND_OPPORTUNITY_OUTCOMES", "BOOND_VERIFY_MEMBER_IDENTITY",
     }  # fmt: skip
     # The check of a member's token (core ADR 0339): off unless an administrator turns it on, and the platform

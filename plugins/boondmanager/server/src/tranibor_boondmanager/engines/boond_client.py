@@ -90,8 +90,9 @@ class BoondClient:
         """One counted call. `missing_is` names what a 404 means for the caller (`NotFound`), else it is an error.
         `form` and `files` send a multipart/form-data body instead of JSON (a document upload)."""
         # The member's own token signs the call (core ADR 0278): none, and nothing is counted or sent.
-        jwt = build_client_jwt(current_token(), self._client_token, self._client_key)
-        self.counter.reserve()
+        token = current_token()
+        jwt = build_client_jwt(token, self._client_token, self._client_key)
+        self.counter.reserve(hashlib.sha256(token.encode()).hexdigest()[:16])
         try:
             response = await self._http.request(
                 method,

@@ -68,6 +68,12 @@ config_schema:
       default: 1000
       description: The most calls this server sends to BoondManager in one UTC day, reads and writes alike. The infrastructure allows fewer than 2,000 a day for everything that reaches BoondManager; a call beyond the limit answers `rate_limited` and is not sent.
       x-env: BOOND_DAILY_CALL_LIMIT
+    daily_call_share_per_person:
+      type: integer
+      minimum: 1
+      maximum: 100
+      description: Optional. The part of `daily_call_limit` one person may spend in a UTC day, in percent, so that one person's reads cannot stop everybody else's work. A ceiling per person, not a reservation. Empty, no share. A call past it answers `rate_limited` and is not sent.
+      x-env: BOOND_DAILY_CALL_SHARE_PER_PERSON
     inactive_resource_states:
       type: string
       pattern: "^[0-9]+(,[0-9]+)*$"

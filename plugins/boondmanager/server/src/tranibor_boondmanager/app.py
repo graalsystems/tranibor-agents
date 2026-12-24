@@ -183,7 +183,9 @@ class Runtime:
         from .engines.crm_api import ApiCrm
         from .engines.purchases_api import ApiPurchases
 
-        self.counter = CallCounter(settings.daily_call_limit, settings.call_counter_path)
+        self.counter = CallCounter(
+            settings.daily_call_limit, settings.call_counter_path, share=settings.daily_call_share_per_person
+        )
         reader, writer, client = build_api_backends(settings, self.counter)
         if settings.verify_member_identity:
             self.identity = IdentityCheck(client)

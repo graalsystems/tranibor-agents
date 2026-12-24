@@ -111,3 +111,25 @@ def test_the_state_maps_default_to_the_measured_codes_and_a_setting_replaces_the
 def test_a_state_map_the_profile_cannot_say_is_refused_at_start(bad: str) -> None:
     with pytest.raises(ValueError, match="BOOND_INVOICE_STATES"):
         Settings.from_env({"BOOND_FAKE": "1", "TRANIBOR_SERVER_TOKEN": "t", "BOOND_INVOICE_STATES": bad})
+
+
+def test_one_person_cannot_spend_the_others_calls(tmp_path: Path) -> None:
+    path = str(tmp_path / "calls.json")
+    counter = CallCounter(10, path, share=30)
+    for _ in range(3):
+        counter.reserve("first")
+    with pytest.raises(RateLimited, match="your share"):
+        counter.reserve("first")
+    assert counter.used == 3, "a refused call is not counted"
+    assert counter.reserve("second") == 4
+    assert counter.snapshot()["per_person"] == 3
+    with pytest.raises(RateLimited, match="your share"):
+        CallCounter(10, path, share=30).reserve("first")  # the share survives a restart with the count
+
+
+def test_the_share_starts_again_the_next_day() -> None:
+    day = ["2026-12-07"]
+    counter = CallCounter(2, today=lambda: day[0], share=50)
+    counter.reserve("first")
+    day[0] = "2026-12-08"
+    assert counter.reserve("first") == 1

@@ -472,12 +472,15 @@ class ApiReader:
         when a call for each of them would take more than a quarter of the day's limit."""
         if person_id is None:
             everyone = sorted(_rows(await self.client.walk("/resources")), key=_id_key)
-            most = self.client.counter.limit // SCAN_SHARE
+            counter = self.client.counter
+            most = counter.limit // SCAN_SHARE
+            if counter.per_person is not None and counter.per_person < most:
+                most = counter.per_person  # refused now rather than half way through the scan
             if len(everyone) > most:
                 raise NotSupported(
                     f"reading this for the whole company costs one BoondManager call per person, {len(everyone)} here, "
-                    f"and one listing may take at most {most} (a quarter of `daily_call_limit`); ask for one person "
-                    "with `person_id`"
+                    f"and one listing may take at most {most} (a quarter of `daily_call_limit`, or your share of it "
+                    "when that is smaller); ask for one person with `person_id`"
                 )
             return everyone
         try:

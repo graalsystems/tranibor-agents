@@ -132,6 +132,8 @@ class Settings(BaseModel):
     validator_resource_id: int | None = None
     #: Ceiling on the calls this server sends to BoondManager in one UTC day.
     daily_call_limit: int = DEFAULT_DAILY_CALL_LIMIT
+    #: The part of that ceiling one person may spend, in percent; `None`: no share.
+    daily_call_share_per_person: int | None = None
     #: Where the day's count survives a restart (optional; without it a restart starts the day's count again).
     call_counter_path: str | None = None
     #: The resource states that are `inactive` (BoondManager's state dictionary is tenant-specific).
@@ -163,6 +165,8 @@ class Settings(BaseModel):
                 f"BOOND_DAILY_CALL_LIMIT must be between 1 and {MAX_DAILY_CALL_LIMIT} "
                 "(the infrastructure allows fewer than 2,000 BoondManager calls a day)"
             )
+        if self.daily_call_share_per_person is not None and not 1 <= self.daily_call_share_per_person <= 100:
+            raise ValueError("BOOND_DAILY_CALL_SHARE_PER_PERSON is a percentage, 1 to 100")
         return self
 
     def _api_connection(self) -> None:
@@ -230,6 +234,9 @@ class Settings(BaseModel):
             if source.get("BOOND_VALIDATOR_RESOURCE_ID")
             else None,
             daily_call_limit=_integer(source, "BOOND_DAILY_CALL_LIMIT", DEFAULT_DAILY_CALL_LIMIT),
+            daily_call_share_per_person=_integer(source, "BOOND_DAILY_CALL_SHARE_PER_PERSON", 0)
+            if source.get("BOOND_DAILY_CALL_SHARE_PER_PERSON")
+            else None,
             call_counter_path=source.get("BOOND_CALL_COUNTER_PATH") or None,
             inactive_resource_states=_states(
                 source.get("BOOND_INACTIVE_RESOURCE_STATES") or "0,5", "BOOND_INACTIVE_RESOURCE_STATES"

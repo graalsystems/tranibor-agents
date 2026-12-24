@@ -3,8 +3,8 @@ id: connector.mcp.boondmanager
 title: Connect BoondManager
 applies_to: {connector: mcp/boondmanager}
 audience: org_admin
-version: 1
-reviewed: 2026-12-18
+version: 2
+reviewed: 2026-12-24
 vendor_docs:
   - {title: "BoondManager API documentation", url: "https://doc.boondmanager.com/api-externe/"}
 egress: []
@@ -15,6 +15,7 @@ fields:
   client_key: "the organisation's clientKey (the API access)"
   validator_resource_id: "optional: the BoondManager resource id of the person who validates expenses reports"
   daily_call_limit: "the most calls sent to BoondManager in a UTC day, 1 to 1999 (1000 when empty)"
+  daily_call_share_per_person: "optional, 1 to 100: the percentage of daily_call_limit one person may spend in a day (empty: no share)"
   inactive_resource_states: "the state codes of people who are inactive, such as `0,5`"
   instance: "the name `get_provider` reports for this instance"
   entity: "the company this instance is bound to, reported by `get_provider`"
@@ -42,6 +43,9 @@ product, it is your HR provider. Install the five plugins with it.
   BoondManager. The server counts every call it sends, before sending it, and past `daily_call_limit` it answers
   `rate_limited` and sends nothing. The count lives in the server: a restart starts the day again, so leave a
   margin (the default is 1000). The `/healthz` of the server shows the day's count.
+- **One person can spend the whole day's calls**, and then nobody else reads or writes until 00:00 UTC. Set
+  `daily_call_share_per_person` (for instance 20) to stop that. It is a ceiling for each person, not a reserve: enough
+  people at their ceiling still spend the total.
 - **What BoondManager cannot say** is written in `PROFILE.md`, "What BoondManager cannot serve". In short:
   `list_deliveries` answers `not_supported` (BoondManager's deliveries are missions, not delivery notes);
   BoondManager decides on a whole expenses report, so an expense decision is served only for a report of one line

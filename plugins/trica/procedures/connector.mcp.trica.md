@@ -38,7 +38,9 @@ compare before opening tools: a definition that differs closes its tool.
    `mcp.audiences`. trica accepts it on its MCP doors only, never on its REST API.
 2. **Issue the machine token** for the agents' runs: scope `desk` only, with an expiry, with the role that
    lets it use the desk. Such a token works on `/mcp/desk` and nowhere else, and never decides an approval.
-3. **Configure the webhooks** after the Tranibor trigger exists (see below), in trica's `desk.webhooks`.
+3. **Let agents work the purchase types.** In the desk definitions, give each request type the clerk handles
+   `agents: {mode: analysis}`. An agent sees no ticket of a type left at `none`, the default.
+4. **Configure the webhooks** after the Tranibor trigger exists (see below), in trica's `desk.webhooks`.
 
 ## Permissions
 

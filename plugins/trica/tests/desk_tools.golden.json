@@ -9,7 +9,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Write an internal note on a ticket: a decision brief, a hand-off note, a draft of a public reply or a status. The requester never reads it.",
+      "description": "Write an internal note on a ticket you work: a decision brief, a hand-off note, a draft of a public reply or a status. The requester never reads it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -137,11 +137,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "action": {
-                      "description": "comment, comment_internal, cancel or decide",
+                      "description": "comment, comment_internal, cancel, decide, send or complete_task",
                       "type": "string"
                     },
                     "reason": {
-                      "description": "human-only, not-eligible, not-in-group, not-allowed, invalid-transition or ticket-closed",
+                      "description": "human-only, not-eligible, not-in-group, not-allowed or invalid-transition",
                       "type": "string"
                     }
                   },
@@ -847,11 +847,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "action": {
-                      "description": "comment, comment_internal, cancel or decide",
+                      "description": "comment, comment_internal, cancel, decide, send or complete_task",
                       "type": "string"
                     },
                     "reason": {
-                      "description": "human-only, not-eligible, not-in-group, not-allowed, invalid-transition or ticket-closed",
+                      "description": "human-only, not-eligible, not-in-group, not-allowed or invalid-transition",
                       "type": "string"
                     }
                   },
@@ -936,7 +936,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "The request types of the service desk: those you may file as a person, all of them for an agent.",
+      "description": "The request types of the service desk: those you may file as a person, those software agents may work for an agent.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -1260,11 +1260,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "action": {
-                      "description": "comment, comment_internal, cancel or decide",
+                      "description": "comment, comment_internal, cancel, decide, send or complete_task",
                       "type": "string"
                     },
                     "reason": {
-                      "description": "human-only, not-eligible, not-in-group, not-allowed, invalid-transition or ticket-closed",
+                      "description": "human-only, not-eligible, not-in-group, not-allowed or invalid-transition",
                       "type": "string"
                     }
                   },
@@ -1409,11 +1409,11 @@
                     "additionalProperties": false,
                     "properties": {
                       "action": {
-                        "description": "comment, comment_internal, cancel or decide",
+                        "description": "comment, comment_internal, cancel, decide, send or complete_task",
                         "type": "string"
                       },
                       "reason": {
-                        "description": "human-only, not-eligible, not-in-group, not-allowed, invalid-transition or ticket-closed",
+                        "description": "human-only, not-eligible, not-in-group, not-allowed or invalid-transition",
                         "type": "string"
                       }
                     },

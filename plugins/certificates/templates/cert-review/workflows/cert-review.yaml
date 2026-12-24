@@ -11,6 +11,12 @@ metadata:
   name: cert-review
   version: 1
   description: A periodic certificate review written by an agent and read by the platform team; nothing is written anywhere.
+  # Filled by the person who reads the report (t-read).
+  inputs:
+    type: object
+    properties:
+      outcome: { type: string, title: Outcome, enum: [nothing_to_do, fixes_planned, fixes_applied] }
+      note: { type: string, title: Note, maxLength: 2000 }
 initial: queue
 actors:
   watch: { type: agent, role: review, agent: cert-watch, model: "profile:standard", max_turns: 30, max_minutes: 15 }

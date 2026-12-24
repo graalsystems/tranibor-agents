@@ -25,6 +25,7 @@ metadata:
       severity: { type: string, title: Severity, maxLength: 40 }
       rule_id: { type: string, title: Alert rule id, maxLength: 80 }
       starts_at: { type: string, title: Started at, maxLength: 40 }
+      outcome_note: { type: string, title: What was decided, maxLength: 2000, description: Filled by the person on call at the review }
 initial: alert
 actors:
   triager: { type: agent, role: triage, agent: alert-triage, model: "profile:standard", max_turns: 30, max_minutes: 15 }

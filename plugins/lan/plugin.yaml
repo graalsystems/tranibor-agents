@@ -7,7 +7,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: lan
-  version: 0.1.2
+  version: 0.1.3
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -24,6 +24,8 @@ metadata:
   # the level-1 eval phrases "never guess an instance" and "never propose it for several devices at once" match: the installer refused 0.1.0.
   # 0.1.2: the template `lan-incident` says `apiVersion: tranibor/v1`, which the core's template
   # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
+  # 0.1.3: the workflow `lan-incident` declares in `metadata.inputs` the fields its task forms fill; the engine
+  # refused it (`task.field_unknown`), so the workflow catalogue did not list it.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

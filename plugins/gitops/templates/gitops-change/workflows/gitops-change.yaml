@@ -26,6 +26,7 @@ metadata:
     required: [application]
     properties:
       application: { type: string, title: Application, minLength: 1, maxLength: 253, pattern: "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", description: The application to diagnose, e.g. shop-api }
+      decision_note: { type: string, title: Decision note, maxLength: 2000, description: Filled by the platform owner at the review }
 initial: alert
 actors:
   steward: { type: agent, role: diagnosis, agent: gitops-steward, model: "profile:standard", max_turns: 30, max_minutes: 15 }

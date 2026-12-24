@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# The social-x plugin: the X (formerly Twitter) provider of the `social/social@1` profile (plugin `social`). It brings
+# one MCP server, `social-x`, that serves the profile's seven operations on X's API v2, as each person with their own
+# consent, and the procedure that connects it. It brings no agent and no template: the agents that publish name the profile,
+# never this network, so another network is another provider without changing a workflow.
+#
+# Every write waits for a person's approval. Nothing here likes, replies, reposts, follows or sends a message.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: social-x
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    X (formerly Twitter) as a social network an organisation publishes on, as each person with their own consent: the
+    account they connected, a post, its direct replies and its figures, and, each under a person's approval, publishing
+    a post and deleting it. Implements social@1. No engagement, no message.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.34.3: the first release whose plugin-server schema accepts `data_class`.
+  core: ">=0.34.3,<1.0.0"
+requires:
+  plugins:
+    - {name: social, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/social-x.yaml]

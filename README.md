@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-57-2563eb?style=flat-square" alt="57 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-58-2563eb?style=flat-square" alt="58 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -125,7 +125,7 @@ flowchart LR
 | Profile | Providers |
 | :-- | :-- |
 | [`articles`](plugins/articles): an organisation's articles on a long-form platform; a draft, its publication and its withdrawal as governed writes, the original kept on the organisation's site | [`articles-devto`](plugins/articles-devto) 🧪 |
-| [`social`](plugins/social): the authors a person may publish as, a post, its comments and its figures; a post published, or deleted, as a governed write; no like, follow, comment or message by an agent | [`social-linkedin`](plugins/social-linkedin) 🧪, [`social-bluesky`](plugins/social-bluesky) 🧪, [`social-mastodon`](plugins/social-mastodon) 🧪 |
+| [`social`](plugins/social): the authors a person may publish as, a post, its comments and its figures; a post published, or deleted, as a governed write; no like, follow, comment or message by an agent | [`social-linkedin`](plugins/social-linkedin) 🧪, [`social-bluesky`](plugins/social-bluesky) 🧪, [`social-mastodon`](plugins/social-mastodon) 🧪, [`social-x`](plugins/social-x) 🧪 |
 
 ### 💶 Finance, HR and purchasing
 

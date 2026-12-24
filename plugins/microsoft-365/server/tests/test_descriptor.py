@@ -49,7 +49,7 @@ def errors(config: dict[str, Any]) -> list[str]:
     return [e.message for e in validator.iter_errors(config)]
 
 
-READS = {"list_events_with", "search_mail_with", "search_chats_with"}
+READS = {"list_events_with", "search_mail_with", "search_chats_with", "list_messages", "read_message"}
 WRITES = {"create_draft", "send_draft", "create_event", "update_event", "save_attachment_to_site", "send_chat_message"}
 
 

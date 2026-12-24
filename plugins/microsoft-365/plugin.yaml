@@ -6,12 +6,12 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: microsoft-365
-  version: 0.3.2
+  version: 0.4.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
     Microsoft 365 as each person, with their delegated permissions only: read their calendar, mail and Teams
-    chats with another person (minimised); write, each under a person's approval, a mail draft, its send, a
+    chats with another person (minimised) and, where the connector allows it, their own mailbox; write, each under a person's approval, a mail draft, its send, a
     calendar event, a mail attachment saved to a SharePoint site, and a Teams message to one colleague of the
     same organisation. Never a send as someone else without an explicit delegation.
   homepage: https://github.com/graalsystems/tranibor-agents
@@ -33,6 +33,9 @@ metadata:
   # ending a field's help (core S91-34) shows it as "Where to find it", an older one shows the text.
   # 0.3.2: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
   # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  # 0.4.0: `list_messages` and `read_message`, the person's own mailbox, behind the new connector field
+  # `mailbox_reads` (off by default). Permission: stage 3's Mail.Read; no new consent. The files of OneDrive and
+  # SharePoint are read by `documents-sharepoint`, not here.
   core: ">=0.34.3,<1.0.0"
 requires:
   plugins: []

@@ -47,6 +47,8 @@ def test_the_tools_are_listed_without_a_person(mcp: Mcp) -> None:
         "list_events_with",
         "search_mail_with",
         "search_chats_with",
+        "list_messages",
+        "read_message",
         "create_draft",
         "send_draft",
         "create_event",

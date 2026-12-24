@@ -5,8 +5,8 @@ call is made for**, with their delegated permissions only. It is generic: any as
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.3.2, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
-| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | three reads, (stage 4) five writes and (stage 5) a Teams message over Graph, and its `fake` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.4.0, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
+| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | five reads, (stage 4) five writes and (stage 5) a Teams message over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.microsoft-365.md`](procedures/connector.mcp.microsoft-365.md) | the Entra application, its consent, the connector's `user_consent` settings |
 | Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage (2, 3, 4, 5), and the check that an application asks exactly its stage's permissions |
 
@@ -35,7 +35,7 @@ core's ADR 0226): the server reads the new one first, the former when it is abse
 
 ## The reads
 
-The first three operations are reads. Every result carries `source: microsoft-graph` and `as_of`, and has an output schema.
+Five operations are reads. Three keep what the person shares with another one. Every result carries `source: microsoft-graph` and `as_of`, and has an output schema.
 
 | Operation | Stage | Graph permission | What it returns |
 |:--|:--|:--|:--|
@@ -43,10 +43,40 @@ The first three operations are reads. Every result carries `source: microsoft-gr
 | `search_mail_with(with_upn, since, limit?)` | 3 | `Mail.Read` | per thread: subject, date, sender and snippet of the latest message the other person sent or received |
 | `search_chats_with(with_upn, since, limit?)` | 3 | `Chat.Read` | one-to-one and group chats the other person is a member of (not meeting chats): type, topic, member count, latest message's date, sender and snippet |
 
+### The person's own mailbox (`mailbox_reads`)
+
+Off by default. An administrator sets the connector's `mailbox_reads` to `on`; until then both answer `forbidden`
+and nothing is sent to Graph. They need stage 3's `Mail.Read` and no other permission. An agent that must stay
+minimised (a coach, for instance) binds only the other tools, or uses a connector that leaves the field `off`.
+
+| Operation | Graph | What it returns |
+|:--|:--|:--|
+| `list_messages(folder?, since?, unread_only?, query?, limit?)` | `GET /me/mailFolders/{inbox\|sentitems\|archive}/messages` | at most 20 messages: id, subject, date, sender, read or not, importance, whether there are attachments, a 300-character snippet. Newest first. `query` is one `$search` phrase; Graph takes no `$filter` beside it, so `since` and `unread_only` are then applied by the server, over a bounded number of pages |
+| `read_message(message_id, offset?, max_chars?)` | `GET /me/messages/{id}` (`Prefer: outlook.body-content-type="text"`), `GET .../attachments` | recipients and the whole text as plain text (HTML sent anyway is converted), `max_chars` 500 to 20000 (8000 by default) with `next_offset`; attachments by name, type and size, never their content |
+
+Both are reads of data class `internal`, the server's. The person's own mailbox only: no shared or delegated one.
+
+### Files of OneDrive and SharePoint
+
+This server reads no document. [`documents-sharepoint`](../documents-sharepoint/README.md) searches and reads them,
+as the person, with its own connector and consent.
+
+### What an administrator consents to
+
+| To get | Plugin | Delegated permissions |
+|:--|:--|:--|
+| own calendar | `microsoft-365`, stage 2 | `offline_access`, `Calendars.Read` |
+| own mailbox: list, search, read (`mailbox_reads: on`) | `microsoft-365`, stage 3 | stage 2, `Mail.Read` (the stage also carries `Chat.Read`) |
+| search and read files | `documents-sharepoint` | `offline_access`, `Files.Read.All`, `Sites.Read.All` |
+
+`Mail.ReadBasic` is narrower than `Mail.Read` but returns neither a body nor a preview nor attachments, so it does
+not serve these reads. `Files.Read.All` and `Sites.Read.All` are delegated: they reach what the signed-in person can
+already open.
+
 The window is `start` and `end`, not `from` and `to`: `from` is a reserved word of Python, which the MCP
 SDK cannot serve as an argument name.
 
-**Minimised on the server**, whatever Graph returns: at most 20 items (and 20 attendees per event); never a
+**The three shared reads are minimised on the server**, whatever Graph returns: at most 20 items (and 20 attendees per event); never a
 full body, a snippet of at most 300 characters as plain text; never an attachment, nor whether there is
 one; a message or chat is returned only when the other person takes part in it, checked on what Graph
 returned (Graph's `$search` is fuzzy: a mail that only names the person in its text is dropped); a chat
@@ -102,7 +132,7 @@ write to; until then the answer is `forbidden`.
 | Stage | Delegated permissions | Operations that answer |
 |:--|:--|:--|
 | 2 | `Calendars.Read`, `offline_access` | `list_events_with` (the others answer `forbidden`) |
-| 3 | stage 2, `Mail.Read`, `Chat.Read` | all three |
+| 3 | stage 2, `Mail.Read`, `Chat.Read` | all three, and the two mailbox reads when `mailbox_reads` is `on` |
 | 4 | stage 3, `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`, `Mail.Send.Shared`, `Calendars.ReadWrite`, `Calendars.ReadWrite.Shared`, `Sites.Selected` | the three reads and the five writes |
 | 5 | stage 4, `Chat.Create`, `ChatMessage.Send` | everything, and `send_chat_message` |
 

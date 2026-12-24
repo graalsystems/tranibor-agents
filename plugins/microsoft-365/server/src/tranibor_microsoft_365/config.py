@@ -52,6 +52,9 @@ class Settings(BaseModel):
     #: connected their account (lower-case address), the mailboxes they may send from and write the
     #: calendar of. Empty by default: nobody acts as anyone else.
     delegations: dict[str, frozenset[str]] = {}
+    #: The connector field `mailbox_reads` (`M365_MAILBOX_READS`): `on` lets `list_messages` and
+    #: `read_message` answer. Off by default: the other mail read never returns a body.
+    mailbox_reads: bool = False
 
     def require_server_token(self) -> SecretStr | None:
         """The token every call must carry; `None` only on the fake tenant in explicit insecure dev mode."""
@@ -90,4 +93,5 @@ class Settings(BaseModel):
             server_token=SecretStr(token) if token else None,
             insecure_dev=_first(source, INSECURE_DEV_ENVS) == "1",
             delegations=cls.parse_delegations(source.get("M365_DELEGATIONS", "")),
+            mailbox_reads=source.get("M365_MAILBOX_READS", "").strip() == "on",
         )

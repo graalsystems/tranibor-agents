@@ -238,3 +238,28 @@ uv run --package tranibor-cli python <this repo>/scripts/publish.py <this repo>/
     --registry ghcr.io/graalsystems/tranibor-agents --offline --work /tmp/publish
 uv run --package tranibor-cli --with pytest pytest <this repo>/scripts/tests
 ```
+
+## Checking a connector against the real service
+
+A connector's tests run on a fake. A fake that answers differently from the service makes green tests and wrong
+answers. `scripts/contract_check.py` compares them, by hand, for `boondmanager`, `lucca`, `microsoft-365` and
+`pennylane`:
+
+```bash
+cd plugins/pennylane/server
+PENNYLANE_API_TOKEN=... uv run python ../../../scripts/contract_check.py pennylane --record   # first time
+PENNYLANE_API_TOKEN=... uv run python ../../../scripts/contract_check.py pennylane            # later
+uv run pytest tests/test_contract.py                                                          # the fake
+```
+
+| Connector | Environment |
+|:--|:--|
+| `boondmanager` | `BOOND_BASE_URL`, `BOOND_CLIENT_TOKEN`, `BOOND_CLIENT_KEY`, `BOOND_CONTRACT_USER_TOKEN` (one person's API user token); each request counts against the daily quota |
+| `lucca` | `LUCCA_BASE_URL`, `LUCCA_API_KEY` |
+| `microsoft-365` | `M365_CONTRACT_TOKEN` (a delegated access token with the stage-3 permissions) |
+| `pennylane` | `PENNYLANE_API_TOKEN` |
+
+Only `GET` requests are sent. Only the names of the keys and the JSON types are kept, in
+`plugins/<plugin>/server/contract/shapes.json`; no value is printed or written. Read that file before committing
+it: this repository is public and a key can be a name your company chose. Without credentials the command says so
+and sends nothing; until a recording exists the comparison with the fake is skipped.

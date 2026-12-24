@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-57-2563eb?style=flat-square" alt="57 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-58-2563eb?style=flat-square" alt="58 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -103,6 +103,7 @@ flowchart LR
 | [`vulnerability-coded`](plugins/vulnerability-coded) | The vulnerability triager as a **program** (LangGraph) instead of a prompt, run from its own signed image: rules decide, a model is asked only when they cannot tell. The worked example of a coded agent |
 | [`netops`](plugins/netops) | Network diagnosis through the pfSense, Cilium and nginx connectors; every change proposed as code |
 | [`servicenow`](plugins/servicenow) | Triage ServiceNow incidents under human approval: the `itsm-triager` agent, a template, an MCP server over the Table API (tracker included), the instance set-up procedure |
+| [`trica`](plugins/trica) | The service desk of [trica](https://github.com/graalsystems/trica): an assistant that files a request the person confirms, and an agent that writes internal notes on purchases. It approves and sends nothing |
 
 ### 🙋 Requests and service desks
 

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Every call is made as the person who talks (token exchange): the desk decides what they see and files in their
+# name. The one write is confirmed by that person in the conversation; approvals stay people's, in trica.
+apiVersion: tranibor/v1
+kind: Assistant
+metadata:
+  name: desk-intake
+  display_name: Service desk
+  description: Say what you need. The assistant finds the right request, asks for what is missing and proposes the ticket, which you check and confirm. Approvals are decided by people in trica.
+  icon: inbox
+agent: desk-intake
+tools:
+  - need: desk
+    operations: [desk_whoami, desk_list_request_types, desk_describe_request_type, desk_lookup_options, desk_search_tickets, desk_get_ticket]
+    description: The request types, the choices of their fields and your own tickets, read only.
+    access: read
+    identity: user_exchange
+    required: true
+    satisfied_by: { connector_type: mcp }
+  - need: desk_filing
+    operations: [desk_open_ticket]
+    description: Files a request in your name, after you have checked the preview and confirmed.
+    access: write
+    identity: user_exchange
+    approval: inline
+    required: true
+    satisfied_by: { connector_type: mcp }
+audience:
+  personal_data: true
+surfaces:
+  console: true
+policy:
+  budget: { per_user_month_usd: 5, per_conversation_usd: 1, per_installation_month_usd: 100 }
+  conversation: { retention_days: 30, max_turns: 40, idle_close_minutes: 120 }
+  data: { classification: internal, erasure: [by_user] }
+evals: [evals/desk-intake-conversations.yaml]

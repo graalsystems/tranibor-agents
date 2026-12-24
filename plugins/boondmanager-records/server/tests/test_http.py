@@ -19,9 +19,10 @@ from tranibor_boondmanager_records.app import build_app
 from tranibor_boondmanager_records.client import JWT_HEADER_NAME
 from tranibor_boondmanager_records.config import Settings
 from tranibor_boondmanager_records.counter import CallCounter
+from tranibor_boondmanager_records.documents import MAX_READ
 from tranibor_boondmanager_records.errors import RateLimited
 from tranibor_boondmanager_records.member import MEMBER_EMAIL_HEADER, MEMBER_TOKEN_HEADER
-from tranibor_boondmanager_records.registry import WRITABLE
+from tranibor_boondmanager_records.registry import FAMILIES, WRITABLE
 
 BASE = "https://boond.example/api"
 ENV = {
@@ -29,6 +30,7 @@ ENV = {
     "BOOND_CLIENT_TOKEN": "client-token",
     "BOOND_CLIENT_KEY": "client-key",
     "TRANIBOR_SERVER_TOKEN": "platform-token",
+    "BOOND_CONFIRM_ARGUMENT": "confirm",
 }
 PLATFORM = {"Authorization": "Bearer platform-token", "Accept": "application/json, text/event-stream"}
 ALICE, ALICE_MAIL = "alice-user-token-111", "alice@northwind.example"  # gitleaks:allow
@@ -85,9 +87,13 @@ def test_a_call_is_signed_with_the_members_own_token(boond: respx.MockRouter) ->
 
 @pytest.mark.parametrize("tool", ["get_dictionary", "search_records", "update_records"])
 def test_a_call_for_no_one_reaches_nothing(boond: respx.MockRouter, tool: str) -> None:
-    given = {"get_dictionary": {}, "search_records": {"record_type": "company"}, "update_records": CHANGE}[tool]
+    given: dict[str, dict[str, Any]] = {
+        "get_dictionary": {},
+        "search_records": {"record_type": "company"},
+        "update_records": CHANGE,
+    }
     with TestClient(app()) as http:
-        failed, text = call(http, tool, given, token=None)
+        failed, text = call(http, tool, given[tool], token=None)
     assert failed and "not linked" in text and not boond.calls
 
 
@@ -134,6 +140,7 @@ def test_a_batch_beyond_the_budget_sends_no_write(boond: respx.MockRouter) -> No
 def test_nothing_is_opened_to_writing_by_default(boond: respx.MockRouter) -> None:
     settings = Settings.from_env(ENV)
     assert settings.writable_record_types == () and settings.allow_delete is False
+    assert settings.sensitive_data == ()
     assert settings.verify_member_identity is True and settings.daily_call_limit == 500
     with TestClient(build_app(settings)) as http:
         failed, text = call(http, "update_records", CHANGE)
@@ -149,8 +156,11 @@ def test_nothing_is_opened_to_writing_by_default(boond: respx.MockRouter) -> Non
         ({"BOOND_DAILY_CALL_LIMIT": "2000"}, "BOOND_DAILY_CALL_LIMIT"),
         ({"BOOND_DAILY_CALL_LIMIT": "many"}, "BOOND_DAILY_CALL_LIMIT"),
         ({"BOOND_DAILY_CALL_SHARE_PER_PERSON": "101"}, "percentage"),
-        ({"BOOND_WRITABLE_RECORD_TYPES": "company,invoice"}, "invoice cannot be opened"),
+        ({"BOOND_WRITABLE_RECORD_TYPES": "company,agency"}, "agency cannot be opened"),
+        ({"BOOND_WRITABLE_RECORD_TYPES": "company,contract"}, "contract needs pay in BOOND_SENSITIVE_DATA"),
+        ({"BOOND_SENSITIVE_DATA": "pay,bank"}, "bank cannot be opened"),
         ({"BOOND_ALLOW_DELETE": "maybe"}, "BOOND_ALLOW_DELETE"),
+        ({"BOOND_WRITABLE_RECORD_TYPES": "company", "BOOND_CONFIRM_ARGUMENT": ""}, "needs `confirm_argument`"),
     ],
 )
 def test_a_bad_configuration_refuses_to_start(change: dict[str, str], said: str) -> None:
@@ -165,10 +175,16 @@ def test_a_server_without_the_platforms_token_refuses_to_start() -> None:
         build_app(Settings.from_env({"BOOND_FAKE": "1"}))
 
 
+def test_a_server_that_only_reads_needs_no_confirm_argument() -> None:
+    assert Settings.from_env({**ENV, "BOOND_CONFIRM_ARGUMENT": ""}).writable_record_types == ()
+
+
 def test_the_list_of_writable_types_is_read_with_its_blanks() -> None:
     listed = Settings.from_env({**ENV, "BOOND_WRITABLE_RECORD_TYPES": " contact, company ,contact"})
     assert listed.writable_record_types == ("contact", "company")
-    every = Settings.from_env({**ENV, "BOOND_WRITABLE_RECORD_TYPES": ",".join(WRITABLE)})
+    every = Settings.from_env(
+        {**ENV, "BOOND_WRITABLE_RECORD_TYPES": ",".join(WRITABLE), "BOOND_SENSITIVE_DATA": ", ".join(FAMILIES)}
+    )
     assert every.writable_record_types == WRITABLE
 
 
@@ -181,3 +197,26 @@ def test_the_count_survives_a_restart_and_says_what_is_left(tmp_path: Path) -> N
     with pytest.raises(RateLimited):
         counter.reserve("a")
     assert CallCounter(4, path, share=50, today=lambda: "2026-12-24").left("b") == 2
+
+
+def test_a_file_is_downloaded_whole_under_its_name_and_no_larger(boond: respx.MockRouter) -> None:
+    held = {"content-disposition": 'attachment; filename="my%20notes.txt"', "content-type": "text/plain"}
+    boond.get("/documents/3").respond(content=b"Hello", headers=held)
+    boond.get("/documents/4").respond(html="<html>home</html>")
+    boond.get("/documents/5").respond(content=b"x" * (MAX_READ + 1), headers=held)
+    with TestClient(app(BOOND_SENSITIVE_DATA="documents")) as http:
+        failed, text = call(http, "read_document", {"document_id": "3"})
+        assert not failed and "Hello" in text and "my notes.txt" in text
+        assert "not_found: document 4" in call(http, "read_document", {"document_id": "4"})[1]
+        assert "is over 10 MB" in call(http, "read_document", {"document_id": "5"})[1]
+
+
+def test_a_file_is_sent_as_a_form_and_the_account_never_shows_its_token(boond: respx.MockRouter) -> None:
+    sent = boond.post("/documents").respond(json={"data": {"id": "9", "type": "document"}})
+    given = {"record_type": "company", "id": "7", "file_name": "minutes.md", "text": "# Minutes"}
+    with TestClient(app(BOOND_SENSITIVE_DATA="documents", BOOND_WRITABLE_RECORD_TYPES="company")) as http:
+        failed, text = call(http, "attach_document", given)
+        assert not failed and '"9"' in text
+        assert ALICE not in call(http, "get_my_account", {})[1]
+    body = sent.calls.last.request.content.decode()
+    assert all(part in body for part in ('name="parentType"', "company", 'filename="minutes.md"', "# Minutes"))

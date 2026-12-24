@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: trica-purchases
+  version: 0.1.0
+  display: Service desk · notes on purchases
+  description: >-
+    A purchase filed or approved in trica opens a work item through an HTTP trigger. The desk clerk reads the
+    ticket and writes one internal note on it: a decision aid when it is filed, a hand-off note once it is
+    approved. Approvals are people's, in trica; nothing is approved, sent or ordered here.
+requires:
+  # Work items are opened by an HTTP trigger (the plugin's procedure gives its definition: a template cannot
+  # ship one), so the tracker is the platform's own.
+  connectors:
+    tracker: internal
+  org_connectors:
+    trica-desk: mcp
+defaults:
+  workflows: [./workflows/desk-purchase-review.yaml, ./workflows/desk-purchase-handoff.yaml]
+  default_workflow: desk-purchase-review
+  routing:
+    - when: { labels_all: ["phase:approved"] }
+      workflow: desk-purchase-handoff
+    - when: { labels_all: ["phase:created"] }
+      workflow: desk-purchase-review
+  # A closed sandbox: tickets are written by people and are untrusted.
+  policy: preset:regulated
+inputs: []
+steps: []

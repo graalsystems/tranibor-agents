@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# A purchase was approved in trica: one internal hand-off note for who orders.
+# The agent writes the note itself, through the connector `trica-desk`. No approval and no action here: the
+# purchase is approved by people, in trica.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: desk-purchase-handoff
+  version: 1
+  description: "An internal hand-off note on an approved purchase ticket, for the person who orders."
+  inputs:
+    type: object
+    required: [ticket, phase]
+    properties:
+      ticket: { type: string, title: Ticket key, maxLength: 40 }
+      ticket_type: { type: string, title: Request type, maxLength: 63 }
+      phase: { type: string, enum: [approved], title: Step of the ticket }
+initial: received
+actors:
+  clerk: { type: agent, role: desk_clerk, agent: desk-clerk, model: "profile:standard", max_turns: 15, max_minutes: 10 }
+  desk_team: { type: human, group: desk-team, sla_hours: 72 }
+states:
+  received: { display: Ticket received, kind: wait }
+  noted: { display: Hand-off note written, terminal: true }
+  needs_human: { display: Needs a human, kind: wait }
+  abandoned: { display: Left without a note, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-note
+    from: received
+    to: noted
+    by: clerk
+    outputs: [desk_note_markdown]
+    output_types: { desk_note_markdown: markdown }
+    gates: [outputs_present]
+    on_fail: { to: received, max_attempts: 2, escalate_to: needs_human }
+
+  - id: t-abandon
+    from: needs_human
+    to: abandoned
+    by: desk_team
+    timeout_hours: 168
+artifacts:
+  desk_note_markdown: { show: tab, title: Note }
+defaults:
+  from_any_agent_state:
+    on_question: needs_human
+    on_budget_exceeded: needs_human
+    on_timeout: needs_human
+  needs_human:
+    on_answer: resume
+    on_abandon: abandoned

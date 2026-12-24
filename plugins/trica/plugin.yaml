@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# The trica plugin: the service desk of trica (an inventory with a light ticket desk) for Tranibor. It ships no
+# server: trica serves its own MCP door (`/mcp/desk`), which the generic `mcp` connector reaches. The plugin holds
+# the procedure that connects it, the skill, the assistant `desk-intake`, the agent `desk-clerk` and the project
+# template for purchases. No workflow here approves anything: approvals are people's, in trica.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: trica
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Connect trica's service desk to Tranibor: an assistant that helps a person file a request and lets them
+    confirm it, and an agent that writes internal notes on purchases (a decision aid when one is filed, a
+    hand-off note once it is approved). It decides nothing and sends nothing.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.34.3,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+  # The organisation connector the assistant and the agent call, by name, and its capability.
+  org_connectors:
+    trica-desk: mcp
+contents:
+  agents: [agents/desk-intake.yaml, agents/desk-clerk.yaml]
+  skills: [skills/trica-desk]
+  templates: [templates/trica-purchases]
+  assistants: [assistants/desk-intake.yaml]
+  evals: [evals/desk-intake.yaml, evals/desk-clerk.yaml]
+  procedures: ["procedures/*.md"]

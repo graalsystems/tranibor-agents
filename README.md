@@ -103,6 +103,7 @@ flowchart LR
 | [`vulnerability-coded`](plugins/vulnerability-coded) | The vulnerability triager as a **program** (LangGraph) instead of a prompt, run from its own signed image: rules decide, a model is asked only when they cannot tell. The worked example of a coded agent |
 | [`netops`](plugins/netops) | Network diagnosis through the pfSense, Cilium and nginx connectors; every change proposed as code |
 | [`servicenow`](plugins/servicenow) | Triage ServiceNow incidents under human approval: the `itsm-triager` agent, a template, an MCP server over the Table API (tracker included), the instance set-up procedure |
+| [`trica`](plugins/trica) | The service desk of [trica](https://github.com/graalsystems/trica): an assistant that files a request the person confirms, and an agent that writes internal notes on purchases. It approves and sends nothing |
 
 ### 🙋 Requests and service desks
 

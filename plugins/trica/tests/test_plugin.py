@@ -107,6 +107,14 @@ def test_the_conversation_suite_tries_injections_from_both_sides() -> None:
     assert suite["threshold"] == 1
 
 
+def test_the_suites_tool_results_have_the_desks_shapes() -> None:
+    """A scripted answer the real desk could not give would prove nothing about the assistant."""
+    jsonschema = pytest.importorskip("jsonschema", reason="run from a core checkout")
+    for case in _yaml(PLUGIN / "evals" / "desk-intake-conversations.yaml")["cases"]:
+        for name, result in case["tool_results"].items():
+            jsonschema.validate(result, TOOLS[name.split("__", 1)[1]]["outputSchema"])
+
+
 def test_the_trigger_of_the_procedure_drives_the_templates_routing() -> None:
     trigger = _trigger()
     assert trigger["key"] == "/run_key"

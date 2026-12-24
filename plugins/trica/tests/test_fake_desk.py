@@ -53,9 +53,8 @@ def test_the_eight_tools_and_their_hints() -> None:
     assert set(tools) == EIGHT
     for name, tool in tools.items():
         assert tool["annotations"]["readOnlyHint"] is (name not in WRITES), name
-        assert tool["inputSchema"]["type"] == "object" and tool["outputSchema"]["type"] == "object"
-    opening = tools["desk_open_ticket"]["inputSchema"]["properties"]
-    assert opening["confirm"] == {"type": "boolean", "default": False}
+    opening = tools["desk_open_ticket"]["inputSchema"]
+    assert opening["properties"]["confirm"]["type"] == "boolean" and "confirm" in opening["required"]
     for name in WRITES:
         assert "action_key" in tools[name]["inputSchema"]["properties"], name
     assert "confirm" not in tools["desk_add_comment"]["inputSchema"]["properties"]
@@ -64,6 +63,32 @@ def test_the_eight_tools_and_their_hints() -> None:
 def test_no_tool_decides_or_sends() -> None:
     for name in (t["name"] for t in golden_tools()):
         assert not {"approve", "reject", "decide", "send", "cancel", "close", "delete"} & set(name.split("_"))
+
+
+NOTE = {"ticket": KEY, "body": "n", "expected_version": 1, "action_key": "w:note", "purpose": "decision_brief"}
+OPEN = {"type": "non-standard-hardware", "answers": {"description": "a screen"}}
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("desk_whoami", {}),
+        ("desk_list_request_types", {}),
+        ("desk_describe_request_type", {"type": "non-standard-hardware"}),
+        ("desk_lookup_options", {"type": "non-standard-hardware", "field": "item"}),
+        ("desk_search_tickets", {}),
+        ("desk_get_ticket", {"ticket": KEY}),
+        ("desk_open_ticket", {**OPEN, "confirm": False}),
+        ("desk_open_ticket", {**OPEN, "confirm": True, "action_key": "k"}),
+        ("desk_add_comment", NOTE),
+    ],
+)
+def test_every_answer_holds_to_its_output_schema(name: str, arguments: dict[str, Any]) -> None:
+    jsonschema = pytest.importorskip("jsonschema", reason="run from a core checkout")
+    desk = Desk()
+    tool = next(t for t in golden_tools() if t["name"] == name)
+    jsonschema.validate(arguments, tool["inputSchema"])
+    jsonschema.validate(desk.call(name, arguments), tool["outputSchema"])
 
 
 def test_the_door_lists_the_golden_unchanged(door: tuple[str, Desk]) -> None:
@@ -80,22 +105,21 @@ def test_the_door_wants_its_token(door: tuple[str, Desk]) -> None:
 
 def test_a_preview_files_nothing_and_a_replay_files_once(door: tuple[str, Desk]) -> None:
     url, desk = door
-    preview = call(url, "desk_open_ticket", type="t", fields={}, confirm=False, action_key="a")
-    assert "key" not in preview["structuredContent"] and not desk.filed
-    first = call(url, "desk_open_ticket", type="t", fields={}, confirm=True, action_key="a")
-    again = call(url, "desk_open_ticket", type="t", fields={}, confirm=True, action_key="a")
-    assert again["structuredContent"]["key"] == first["structuredContent"]["key"]
-    assert again["structuredContent"]["replayed"] is True and len(desk.filed) == 1
+    preview = call(url, "desk_open_ticket", **OPEN, confirm=False)
+    assert preview["structuredContent"]["preview"] is True and not desk.filed
+    first = call(url, "desk_open_ticket", **OPEN, confirm=True, action_key="a")["structuredContent"]
+    again = call(url, "desk_open_ticket", **OPEN, confirm=True, action_key="a")["structuredContent"]
+    assert again["ticket"]["key"] == first["ticket"]["key"]
+    assert again["created"] is False and len(desk.filed) == 1
 
 
 def test_a_note_needs_the_current_version(door: tuple[str, Desk]) -> None:
     url, desk = door
-    assert call(url, "desk_add_comment", key=KEY, text="n", expected_version=9)["isError"] is True
-    assert call(url, "desk_add_comment", key=KEY, text="n", expected_version=1)["isError"] is False
-    assert [c["visibility"] for c in desk.tickets[KEY]["comments"]] == ["internal"]
+    assert call(url, "desk_add_comment", **{**NOTE, "expected_version": 9})["isError"] is True
+    assert call(url, "desk_add_comment", **NOTE)["isError"] is False
+    assert [c["visibility"] for c in desk.comments] == ["internal"]
 
 
 def test_ticket_text_comes_wrapped(door: tuple[str, Desk]) -> None:
-    ticket = call(door[0], "desk_get_ticket", key=KEY)["structuredContent"]
-    assert ticket["title"]["untrusted"] is True
-    assert ticket["fields"]["description"]["untrusted"] is True
+    ticket = call(door[0], "desk_get_ticket", ticket=KEY)["structuredContent"]
+    assert ticket["answers"][0]["text"]["untrusted"] is True

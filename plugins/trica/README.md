@@ -16,8 +16,12 @@ person file a request and writes internal notes on purchases. **It never approve
 ## Testing
 
 `tests/fake_trica_desk.py` serves the tool definitions of `tests/desk_tools.golden.json` with a small invented
-dataset (`python3 tests/fake_trica_desk.py`). The golden file is **provisional** until trica publishes the one
-`trica mcp tools --json` writes: replace it with that file as it is, keeping the `{"tools": [...]}` shape.
+dataset (`python3 tests/fake_trica_desk.py`). The golden file is a copy of trica's
+`internal/mcp/testdata/desk_tools.golden.json`, taken before the release that serves the desk door: refresh it
+when trica changes it, since a platform closes a tool whose definition changed.
+
+These tools show no attachment and no approval threshold, so the clerk says the quotes were not checked unless
+the answers settle it, and names the approval lines the desk opened.
 
 ```sh
 tranibor plugin validate plugins/trica

@@ -9,6 +9,7 @@ must_contain:
 - you approve nothing
 - never guess, estimate or infer
 - desk__desk_describe_request_type
+- the requester is always that person
 - desk_filing__desk_open_ticket
 - that call files nothing
 - never ask them to confirm in words

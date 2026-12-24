@@ -29,8 +29,8 @@ You need:
 - for the assistant: trica and Tranibor on the same identity provider, so that a person's token can be
   exchanged for one trica accepts.
 
-The plugin's tool definitions are provisional until trica publishes the definitions of the release
-(`trica mcp tools --json`): check the listed tools against them before opening any.
+The plugin was written against the definitions `trica mcp tools --json` gives. Run it on your release and
+compare before opening tools: a definition that differs closes its tool.
 
 ## At trica
 

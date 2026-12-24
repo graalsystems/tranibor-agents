@@ -6,7 +6,8 @@ The platform fills these variables from the plugin's `config_schema` and its sea
 call and never configured here (core ADR 0278).
 
 Nothing is writable by default: an administrator lists the record types to open (`BOOND_WRITABLE_RECORD_TYPES`) and
-allows deletions separately (`BOOND_ALLOW_DELETE`).
+allows deletions separately (`BOOND_ALLOW_DELETE`). Nothing sensitive is read either, until its family is listed
+(`BOOND_SENSITIVE_DATA`).
 
 `BOOND_FAKE=1` replaces BoondManager with a small in-memory one; only `fake.env` of the descriptor switches it on.
 `TRANIBOR_SERVER_TOKEN` is the bearer token the platform presents on every call (ADR 0096); the server refuses to
@@ -17,12 +18,12 @@ start without it, except on the fake with `TRANIBOR_SERVER_INSECURE_DEV=1` said 
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
 
-from .registry import WRITABLE
+from .registry import FAMILIES, TYPES, WRITABLE
 
 TOKEN_ENVS = ("TRANIBOR_SERVER_TOKEN", "CHOREGOS_SERVER_TOKEN")
 INSECURE_DEV_ENVS = ("TRANIBOR_SERVER_INSECURE_DEV", "CHOREGOS_SERVER_INSECURE_DEV")
@@ -52,14 +53,12 @@ def _integer(source: Mapping[str, str], name: str) -> int | None:
         raise ValueError(f"{name} must be a whole number, got {raw!r}") from None
 
 
-def _types(raw: str) -> tuple[str, ...]:
+def _listed(source: Mapping[str, str], name: str, known: Iterable[str]) -> tuple[str, ...]:
+    raw = source.get(name) or ""
     listed = tuple(dict.fromkeys(part.strip() for part in raw.split(",") if part.strip()))
-    unknown = [name for name in listed if name not in WRITABLE]
+    unknown = [part for part in listed if part not in known]
     if unknown:
-        raise ValueError(
-            f"BOOND_WRITABLE_RECORD_TYPES: {', '.join(unknown)} cannot be opened to writing; "
-            f"the types are {', '.join(WRITABLE)}"
-        )
+        raise ValueError(f"{name}: {', '.join(unknown)} cannot be opened; it takes {', '.join(known)}")
     return listed
 
 
@@ -75,6 +74,8 @@ class Settings(BaseModel):
     client_key: SecretStr | None = None
     #: The record types that may be created and updated; empty, the server only reads.
     writable_record_types: tuple[str, ...] = ()
+    #: The families of sensitive data that are served; empty, none is even read.
+    sensitive_data: tuple[str, ...] = ()
     #: Whether the records of those types may be deleted too.
     allow_delete: bool = False
     #: The most calls sent to BoondManager in one UTC day, and the part of them one person may spend, in percent.
@@ -84,11 +85,22 @@ class Settings(BaseModel):
     call_counter_path: str | None = None
     #: Check that a member's token is their own BoondManager account (core ADR 0339). On unless turned off.
     verify_member_identity: bool = True
+    #: Whether the platform asks a write what it would do before it makes a card (core ADR 0284). The platform reads
+    #: that setting; the server only checks that it is there, for a card without it may not say all that is written.
+    asked_first: bool = False
 
     @model_validator(mode="after")
     def _a_configuration_this_version_serves(self) -> Settings:
+        for name in self.writable_record_types:
+            family = TYPES[name].family
+            if family is not None and family not in self.sensitive_data:
+                raise ValueError(f"BOOND_WRITABLE_RECORD_TYPES: {name} needs {family} in BOOND_SENSITIVE_DATA")
         if self.fake:
             return self
+        if self.writable_record_types and not self.asked_first:
+            raise ValueError(
+                "BOOND_WRITABLE_RECORD_TYPES needs `confirm_argument` set to `confirm`: no write without it"
+            )
         parts = urlsplit(self.base_url or "")
         if parts.scheme != "https" or not parts.hostname:
             raise ValueError("BOOND_BASE_URL must be an https URL, such as https://ui.boondmanager.com/api")
@@ -129,10 +141,12 @@ class Settings(BaseModel):
             base_url=(source.get("BOOND_BASE_URL") or "").rstrip("/") or None,
             client_token=secret("BOOND_CLIENT_TOKEN"),
             client_key=secret("BOOND_CLIENT_KEY"),
-            writable_record_types=WRITABLE if fake else _types(source.get("BOOND_WRITABLE_RECORD_TYPES") or ""),
+            writable_record_types=WRITABLE if fake else _listed(source, "BOOND_WRITABLE_RECORD_TYPES", WRITABLE),
+            sensitive_data=tuple(FAMILIES) if fake else _listed(source, "BOOND_SENSITIVE_DATA", FAMILIES),
             allow_delete=fake or _boolean(source, "BOOND_ALLOW_DELETE"),
             daily_call_limit=DEFAULT_DAILY_CALL_LIMIT if limit is None else limit,
             daily_call_share_per_person=_integer(source, "BOOND_DAILY_CALL_SHARE_PER_PERSON"),
+            asked_first=source.get("BOOND_CONFIRM_ARGUMENT") == "confirm",
             call_counter_path=source.get("BOOND_CALL_COUNTER_PATH") or None,
             verify_member_identity=_boolean(source, "BOOND_VERIFY_MEMBER_IDENTITY")
             if source.get("BOOND_VERIFY_MEMBER_IDENTITY")

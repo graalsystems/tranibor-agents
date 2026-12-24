@@ -21,7 +21,7 @@ from tranibor_boondmanager_records.counter import CallCounter
 from tranibor_boondmanager_records.errors import BackendError, Conflict, NotFound
 from tranibor_boondmanager_records.member import acting_with
 from tranibor_boondmanager_records.records import Records
-from tranibor_boondmanager_records.registry import TYPES, WRITABLE
+from tranibor_boondmanager_records.registry import FAMILIES, TYPES, WRITABLE
 
 os.environ.setdefault("BOOND_MOCK_ADMIN_ENABLED", "true")
 os.environ.setdefault("BOOND_MOCK_EVOLUTION_INTERVAL", "3600")
@@ -35,7 +35,7 @@ async def records() -> AsyncIterator[Records]:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=mock.app), base_url="http://mock/api") as http:
         client = BoondClient("http://mock/api", "mock-client-token", "mock-client-key", CallCounter(1900), http=http)
         with acting_with(SecretStr("mock-user-token")):
-            yield Records(client, writable=WRITABLE, allow_delete=True)
+            yield Records(client, writable=WRITABLE, allow_delete=True, families=FAMILIES)
     mock.state.reset()
 
 
@@ -52,7 +52,7 @@ async def test_a_record_is_read_changed_and_put_back(records: Records, record_ty
     was = (await records.get(record_type, item["id"]))["fields"].get(name, "")
     change = {"id": item["id"], "set": {name: "Changed by a test"}, "was": {name: was}}
     card = await records.preview_update(record_type, [change])
-    assert "will_not_be_changed" not in card and card["changes"][0][name].endswith("→ Changed by a test")
+    assert "will_not_be_changed" not in card and card[name].endswith("→ Changed by a test")
     done = await records.update(record_type, [change])
     assert done["updated"] == 1 and "not_kept" not in done["records"][0], done
     assert (await records.get(record_type, item["id"]))["fields"][name] == "Changed by a test"
@@ -94,11 +94,14 @@ async def test_a_batch_of_companies_and_a_missing_one(records: Records) -> None:
 @pytest.mark.parametrize("record_type", [n for n, e in TYPES.items() if e.searchable and n != "action"])
 async def test_every_type_the_simulator_holds_lists_and_reads(records: Records, record_type: str) -> None:
     try:
-        found = await records.search(record_type, page_size=3)
+        months: dict[str, Any] = {"month_from": "2020-01", "month_to": "2030-12"} if TYPES[record_type].monthly else {}
+        found = await records.search(record_type, page_size=3, **months)
     except BackendError as error:
-        if "answered 404" in str(error):
+        if "answered 404" in str(error) or "answered 405" in str(error):
             pytest.skip(f"the simulator has no {TYPES[record_type].path}")
         raise
+    if record_type == "invoice":
+        pytest.skip("the simulator has no /invoices/{id}/information, where BoondManager's OpenAPI has it")
     for item in found["records"]:
         assert (await records.get(record_type, item["id"]))["id"] == item["id"]
 

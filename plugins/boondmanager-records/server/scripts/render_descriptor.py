@@ -28,9 +28,17 @@ GOVERNANCE: dict[str, dict[str, Any]] = {
     "get_dictionary": {"access": "read"},
     "search_records": {"access": "read"},
     "get_record": {"access": "read"},
+    "get_record_rights": {"access": "read"},
+    "get_my_account": {"access": "read"},
+    "run_report": {"access": "read", "timeout_s": LONG},
+    "read_document": {"access": "read", "timeout_s": 60},
     "create_record_preview": {"access": "read", "timeout_s": LONG},
     "update_records_preview": {"access": "read", "timeout_s": LONG},
     "delete_record_preview": {"access": "read"},
+    "decide_reports_preview": {"access": "read", "timeout_s": LONG},
+    "set_flag_preview": {"access": "read", "timeout_s": LONG},
+    "attach_document_preview": {"access": "read", "timeout_s": 60},
+    "delete_document_preview": {"access": "read"},
     # No action_key: a creation without an answer is searched for, never sent again.
     "create_record": {"access": "write", "human_approval": True, "timeout_s": LONG},
     # Sent again, a change already made is `unchanged`: the platform may resend a confirmed one.
@@ -41,6 +49,22 @@ GOVERNANCE: dict[str, dict[str, Any]] = {
         "timeout_s": LONG,
     },
     "delete_record": {"access": "write", "human_approval": True, "effects": ["destructive"]},
+    # BoondManager tells the employee; a report already decided so is left alone, so it may be sent again.
+    "decide_reports": {
+        "access": "write",
+        "human_approval": True,
+        "effects": ["external"],
+        "platform_arguments": ["action_key"],
+        "timeout_s": LONG,
+    },
+    "set_flag": {
+        "access": "write",
+        "human_approval": True,
+        "platform_arguments": ["action_key"],
+        "timeout_s": LONG,
+    },
+    "attach_document": {"access": "write", "human_approval": True, "timeout_s": 60},
+    "delete_document": {"access": "write", "human_approval": True, "effects": ["destructive"]},
 }
 
 

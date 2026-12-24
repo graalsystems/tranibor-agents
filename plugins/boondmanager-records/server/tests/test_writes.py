@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tranibor_boondmanager_records.errors import RateLimited, Unanswered
-from tranibor_boondmanager_records.registry import TYPES
+from tranibor_boondmanager_records.registry import served
 
 from .conftest import World
 
@@ -24,14 +24,13 @@ async def test_a_batch_is_previewed_in_words_then_written_field_by_field(world: 
     ]
     card = await world.mcp.call("update_records_preview", record_type="company", changes=changes)
     assert card == {
-        "changes": [
-            {
-                "record": "Northwind (company 1)",
-                "state": "Client (1) → Archived (2)",
-                "mainManager": "Jane Roux (resource 1) → Omar Petit (resource 2)",
-            },
-            {"record": "Contoso (company 2)", "town": "(empty) → Lyon"},
-        ]
+        "changes": "• Northwind (company 1): state: Client (1) → Archived (2); "
+        "mainManager: Jane Roux (resource 1) → Omar Petit (resource 2)\n"
+        "• Contoso (company 2): town: (empty) → Lyon"
+    }
+    assert await world.mcp.call("update_records_preview", record_type="company", changes=changes[1:]) == {
+        "record": "Contoso (company 2)",
+        "town": "(empty) → Lyon",
     }
     assert world.writes == []
 
@@ -58,9 +57,15 @@ async def test_a_batch_is_previewed_in_words_then_written_field_by_field(world: 
 
 async def test_a_value_somebody_changed_or_nobody_read_is_a_conflict(world: World) -> None:
     changes = [town("1", "Lyon", was="Nantes"), town("3", "Lyon"), town("2", "Lyon")]
-    card = await world.mcp.call("update_records_preview", record_type="company", changes=changes)
-    assert card["will_not_be_changed"] == "2 of 3"
-    assert "somebody changed it" in card["changes"][0]["problem"]
+    asked: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("update_records_preview", {}),
+        ("update_records", {"confirm": False}),
+    )
+    for tool, more in asked:
+        said = await world.mcp.error(tool, record_type="company", changes=changes, **more)
+        assert said.startswith("conflict: no card is made: propose the 1 other(s) without 1, 3. company 1: conflict: ")
+        assert "somebody changed it" in said
+    assert world.writes == []
     done = await world.mcp.call("update_records", record_type="company", changes=changes)
     assert [r["status"] for r in done["records"]] == ["failed", "failed", "updated"]
     assert "`was` does not state" in done["records"][1]["problem"]
@@ -191,7 +196,7 @@ async def test_nothing_is_written_that_the_administrator_did_not_open() -> None:
         assert "has not opened the company records" in await world.mcp.error(tool, record_type="company", **given)
     said = await world.mcp.error("delete_record", record_type="contact", id="1", name="Ada Martin")
     assert "has not allowed deletions" in said
-    for name in (n for n, entry in TYPES.items() if not entry.writable):
+    for name in (n for n, entry in served(()).items() if not entry.writable):
         assert "is read only here" in await world.mcp.error("create_record", record_type=name, fields={"name": "x"})
     assert world.fake.calls == []
 
@@ -199,7 +204,7 @@ async def test_nothing_is_written_that_the_administrator_did_not_open() -> None:
 async def test_a_bank_detail_or_an_unknown_argument_is_refused_on_the_raw_call(world: World) -> None:
     iban = "FR7630006000011234567890189"
     said = await world.mcp.error("update_records", record_type="company", changes=[town("2", f"x {iban}")])
-    assert "IBAN-shaped" in said and iban not in said
+    assert "holds an IBAN" in said and iban not in said
     assert "bank detail" in await world.mcp.error("create_record", record_type="company", fields={"iban": "x"})
     vat = {"id": "2", "set": {"vatNumber": "FR40303265045"}}
     assert (await world.mcp.call("update_records", record_type="company", changes=[vat]))["updated"] == 1
@@ -219,3 +224,87 @@ async def test_a_batch_the_days_budget_cannot_finish_is_not_started(
     said = await world.mcp.error("update_records", record_type="company", changes=changes)
     assert said == f"{RateLimited.code}: this needs 4 BoondManager calls and 3 are left today; nothing was sent"
     assert world.writes == []
+
+
+async def test_the_text_of_a_line_survives_a_change_of_another_key(world: World) -> None:
+    held = (await world.mcp.call("get_record", record_type="invoice", id="1"))["fields"]["invoiceRecords"]
+    assert held[0]["description"] == "December"
+    change = {"id": "1", "set": {"invoiceRecords": [{**held[0], "quantity": 11}]}, "was": {"invoiceRecords": held}}
+    card = await world.mcp.call("update_records_preview", record_type="invoice", changes=[change])
+    assert card["invoiceRecords"].startswith("1 → 1 lines; changes the line (")
+    assert "December" in card["invoiceRecords"] and card["invoiceRecords"].endswith("): quantity 10 → 11")
+    await world.mcp.call("update_records", record_type="invoice", changes=[change])
+    sent = world.fake.bodies[-1]["data"]["attributes"]["invoiceRecords"][0]
+    assert sent["description"] == "December" and sent["taxes"] == []
+    # a new line has every key BoondManager wants, empty when the caller says nothing
+    fields = {"order": "1", "invoiceRecords": [{"amountExcludingTax": 1, "quantity": 1}]}
+    await world.mcp.call("create_record", record_type="invoice", fields=fields)
+    assert world.fake.bodies[-1]["data"]["attributes"]["invoiceRecords"][0]["description"] == ""
+
+
+async def test_a_line_keeps_the_id_it_has_and_takes_no_other(world: World) -> None:
+    line = {"amountExcludingTax": 700.0, "quantity": 10}
+    for rows, said in (
+        ([{**line, "id": "99999"}], "the line 99999 is not one of this record"),
+        ([{**line, "id": "1"}, {**line, "id": "1"}], "the line 1 is there twice"),
+    ):
+        change = {"id": "1", "set": {"invoiceRecords": rows}}
+        assert said in await world.mcp.error("update_records", record_type="invoice", changes=[change])
+    fields = {"order": "1", "invoiceRecords": [{**line, "id": "1"}]}
+    assert "a new line has no `id`" in await world.mcp.error("create_record", record_type="invoice", fields=fields)
+    assert world.writes == []
+
+
+async def test_two_lines_that_trade_places_are_shown(world: World) -> None:
+    second = {"id": "2", "description": "January", "amountExcludingTax": 1.0, "quantity": 1, "taxRates": [20]}
+    world.fake.find("invoices", "1")["attributes"]["invoiceRecords"].append(second)
+    held = (await world.mcp.call("get_record", record_type="invoice", id="1"))["fields"]["invoiceRecords"]
+    swapped = [{**held[0], "id": "2"}, {**held[1], "id": "1"}]
+    change = {"id": "1", "set": {"invoiceRecords": swapped}, "was": {"invoiceRecords": held}}
+    card = await world.mcp.call("update_records_preview", record_type="invoice", changes=[change])
+    assert card["invoiceRecords"].count("changes the line") == 2
+
+
+async def test_what_this_server_hid_is_never_written_back(world: World) -> None:
+    company = world.fake.find("companies", "1")["attributes"]
+    company["informationComments"] = "pay FR7630006000011234567890189 monthly"
+    shown = (await world.mcp.call("get_record", record_type="company", id="1"))["fields"]["informationComments"]
+    change = {"id": "1", "set": {"informationComments": f"{shown}!"}, "was": {"informationComments": shown}}
+    said = await world.mcp.error("update_records", record_type="company", changes=[change])
+    assert "quotes what this server hid" in said and world.writes == []
+    # replaced whole, it may be: the value read is the one `was` states, and the card hides it
+    change = {"id": "1", "set": {"informationComments": "see the file"}, "was": {"informationComments": shown}}
+    card = await world.mcp.call("update_records_preview", record_type="company", changes=[change])
+    assert card["informationComments"] == "pay [redacted] monthly → see the file"
+    done = await world.mcp.call("update_records", record_type="company", changes=[change])
+    assert done["updated"] == 1 and "FR76" not in str(done)
+
+
+async def test_a_field_is_written_when_boondmanager_takes_it(world: World) -> None:
+    said = await world.mcp.error("create_record", record_type="opportunity", fields={"title": "X", "criteria": "y"})
+    assert "takes no `criteria` when a opportunity is created" in said
+    change = {"id": "1", "set": {"isCreditNote": True}}
+    assert "does not change after" in await world.mcp.error("update_records", record_type="invoice", changes=[change])
+    described = await world.mcp.call("describe_record_types", record_type="invoice")
+    when = {f["name"]: f for f in described["fields"]}
+    assert when["isCreditNote"]["set_at_creation_only"] and when["vatexCode"]["set_after_creation_only"]
+
+
+async def test_a_value_the_answer_does_not_mention_is_said(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = world.fake._answer
+
+    def silent(item: dict[str, Any]) -> dict[str, Any]:
+        out = answer(item)
+        attributes = {k: v for k, v in out["data"]["attributes"].items() if k != "town"}
+        return {**out, "data": {**out["data"], "attributes": attributes}}
+
+    monkeypatch.setattr(world.fake, "_answer", silent)
+    done = await world.mcp.call("create_record", record_type="company", fields={"name": "New", "town": "Lyon"})
+    assert done["not_confirmed"] == ["town"]
+
+
+async def test_the_same_person_is_found_before_another_is_created(world: World) -> None:
+    fields = {"firstName": "Lou", "lastName": "Blanc"}
+    card = await world.mcp.call("create_record_preview", record_type="candidate", fields=fields)
+    assert card["already_there_under_this_name"] == ["Lou Blanc (candidate 1)"]
+    assert world.fake.asked[-1]["keywordsType"] == "lastName"

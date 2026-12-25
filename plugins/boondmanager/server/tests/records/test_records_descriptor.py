@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""`servers/boondmanager-records.yaml` and the server agree: what is served is declared, with its governance."""
+"""The generic operations of `servers/boondmanager.yaml` and the server agree, governance included."""
 
 from __future__ import annotations
 
@@ -7,16 +7,13 @@ import importlib.util
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
-from starlette.testclient import TestClient
 
-from tranibor_boondmanager_records.app import build_app
-from tranibor_boondmanager_records.config import DEFAULT_DAILY_CALL_LIMIT, MAX_DAILY_CALL_LIMIT, Settings
-from tranibor_boondmanager_records.registry import FAMILIES, FORBIDDEN, WRITABLE
+from tranibor_boondmanager.profile import OPERATIONS
+from tranibor_boondmanager.records.registry import FAMILIES, FORBIDDEN, WRITABLE
 
-PLUGIN = Path(__file__).resolve().parents[2]
-DESCRIPTOR = PLUGIN / "servers" / "boondmanager-records.yaml"
+PLUGIN = Path(__file__).resolve().parents[3]
+DESCRIPTOR = PLUGIN / "servers" / "boondmanager.yaml"
 RESENT = {"update_records", "decide_reports", "set_flag"}
 WRITES = {"create_record", "delete_record", "attach_document", "delete_document", *RESENT}
 
@@ -28,7 +25,8 @@ def descriptor() -> dict[str, Any]:
 
 
 def operations() -> dict[str, dict[str, Any]]:
-    return {op["name"]: op for op in descriptor()["operations"]}
+    """Those of no profile."""
+    return {op["name"]: op for op in descriptor()["operations"] if op["name"] not in OPERATIONS}
 
 
 async def test_the_operations_are_the_ones_the_script_writes() -> None:
@@ -66,25 +64,11 @@ def test_the_form_and_the_settings_know_the_same_fields() -> None:
     # the platform stores no default of a schema: one here would look set and would not be
     assert asked_first["enum"] == ["confirm"] and "default" not in asked_first
     env = {p["x-env"] for p in (*properties.values(), asked_first)}
-    source = (PLUGIN / "server" / "src" / "tranibor_boondmanager_records" / "config.py").read_text()
+    source = (PLUGIN / "server" / "src" / "tranibor_boondmanager" / "config.py").read_text()
     assert all(f'"{name}"' in source for name in env)
-    limit = properties["daily_call_limit"]
-    assert (limit["default"], limit["maximum"]) == (DEFAULT_DAILY_CALL_LIMIT, MAX_DAILY_CALL_LIMIT)
     assert properties["allow_delete"]["default"] is False
-    assert properties["verify_member_identity"]["default"] is True and declared["member_email"] is True
+    assert properties["serve_pay_variables"]["default"] is True and declared["member_email"] is True
     assert all(name in properties["writable_record_types"]["description"] for name in WRITABLE)
     assert all(name in properties["sensitive_data"]["description"] for name in FAMILIES)
     assert "default" not in properties["sensitive_data"] and "default" not in properties["writable_record_types"]
-    assert set(declared["secret_fields"]) == {"client_token", "client_key"}
     assert not [name for name in properties if FORBIDDEN.search(name)]
-    assert declared["image"].endswith("boondmanager-records-mcp@sha256:" + "0" * 64)
-
-
-def test_the_declared_fake_starts_and_no_form_field_reaches_it() -> None:
-    declared = descriptor()
-    fake = declared["fake"]["env"]
-    assert not set(fake) & {p.get("x-env") for p in declared["config_schema"]["properties"].values()}
-    with TestClient(build_app(Settings.from_env({**fake, "TRANIBOR_SERVER_TOKEN": "t"}))) as client:
-        assert client.get("/healthz").json()["fake"] is True
-    with pytest.raises(ValueError, match="BOOND_BASE_URL"):
-        Settings.from_env({"TRANIBOR_SERVER_TOKEN": "t"})

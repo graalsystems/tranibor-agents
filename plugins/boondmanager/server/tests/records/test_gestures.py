@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from tranibor_boondmanager_records.documents import MAX_SENT, text_of
-from tranibor_boondmanager_records.errors import Refused
-from tranibor_boondmanager_records.extract import MAX_CHARACTERS, MAX_SECONDS
+from tranibor_boondmanager.errors import Refused
+from tranibor_boondmanager.records.documents import MAX_SENT, text_of
+from tranibor_boondmanager.records.extract import MAX_CHARACTERS, MAX_SECONDS
 
 from .conftest import World
 
@@ -158,7 +158,7 @@ async def test_a_small_hostile_file_costs_little(body: str) -> None:
 
 
 async def test_a_file_that_takes_too_long_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("tranibor_boondmanager_records.documents.BUDGET", 0.01)
+    monkeypatch.setattr("tranibor_boondmanager.records.documents.BUDGET", 0.01)
     with pytest.raises(Refused, match="more than this server gives"):
         await text_of(word("<w:p/>"), "", "a.docx")
 

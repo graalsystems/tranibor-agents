@@ -3,8 +3,8 @@ id: connector.mcp.boondmanager
 title: Connect BoondManager
 applies_to: {connector: mcp/boondmanager}
 audience: org_admin
-version: 2
-reviewed: 2026-12-24
+version: 3
+reviewed: 2026-12-25
 vendor_docs:
   - {title: "BoondManager API documentation", url: "https://doc.boondmanager.com/api-externe/"}
 egress: []
@@ -21,6 +21,12 @@ fields:
   entity: "the company this instance is bound to, reported by `get_provider`"
   pay_kinds: "optional, a JSON object of your advantage types' names to a kind of pay variable, such as `{\"Prime exceptionnelle\": \"bonus\"}`; empty to let the server classify by the words of the name"
   opportunity_outcomes: "optional, a JSON object of your opportunity state codes to open, won, lost or abandoned, such as `{\"1\": \"won\", \"2\": \"lost\", \"9\": \"abandoned\"}`; empty, 1 is won, 2 is lost and the rest is open"
+  verify_member_identity: "whether a member's token must be their own (false when empty); needed before any type is open to writing"
+  serve_pay_variables: "whether `list_pay_variables` answers (true when empty)"
+  writable_record_types: "the types to open to writing, such as `company,contact,opportunity`; empty, the generic tools only read"
+  sensitive_data: "the sensitive families to open, such as `activity_reports,absences`; empty, none is even read"
+  allow_delete: "whether the records of those types may be deleted (false when empty)"
+  confirm_argument: "`confirm`, needed before any type is open to writing: a write is first asked what it would do, and no card is made when that fails"
 ---
 
 ## Before you start
@@ -100,6 +106,14 @@ product, it is your HR provider. Install the five plugins with it.
   against a real BoondManager**: their bodies are JSON:API as this server's other writes and a third-party client
   send them, replayed by the simulator only. The first real write must be made with your own token on a test
   purchase (below).
+- **Any record, as a person** (since 0.11.0): generic tools search, read and, for the types you open, create, change and
+  delete BoondManager's records, each under a person's approval on a card that shows the value before and after. What is
+  sensitive (timesheets, absences, pay, costs, private data, personnel actions, files, accounts) is closed to them until
+  you list its family in `sensitive_data`; the README describes each. Ask whoever answers for personal data first, and
+  record the decision. `serve_pay_variables` closes `list_pay_variables` the same way. A change of fifty records is about
+  150 calls.
+- **Opening the connector to Ask gives its members every tool of it**, each with their own BoondManager rights. Restrict
+  it to the groups that need it.
 - **No bank detail** is ever read or written, and nothing here pays, transfers, issues or sends an invoice: a
   draft invoice is a draft. The API user needs, and should be given, no right on bank details or payments.
 - The fake is not a setting. An administrator cannot switch to it by typing a field: the platform runs it only for
@@ -159,6 +173,10 @@ comments if it must be recorded again).
 5. `instance` and `entity` name this instance when you serve several companies: an agent reads `get_provider` to
    pick the one that serves the company it is asked about.
 
+6. **To open writes on records**: set `confirm_argument` to `confirm`, `verify_member_identity` to true and
+   `writable_record_types` to the types, in one change; the server does not start with the types alone. Leave
+   `allow_delete` off until somebody needs it: most types have an archived state.
+
 ## Test it
 
 Ask an agent that holds the connector to call `get_provider`, then `list_people` with a `name` you know: an
@@ -181,6 +199,17 @@ receipt. Open the payment in BoondManager: the amounts, the state "paid, invoice
 table and the marker in the comments, and ONE PDF attached that opens. Then the same month again under another
 approval answers `already_there`. Then `open_card_purchase` with a test title and the test purchase as the model:
 twelve payments, the same type, agency, supplier and manager. Delete both test purchases afterwards.
+
+For the generic tools:
+
+1. `describe_record_types`, then `search_records` on `company` with a name you know: the address and the three tokens
+   are right.
+2. In BoondManager, create a company nobody will mistake for a real one. Open `company` to
+   writing (step 6 above).
+3. Ask to change its town. The card reads `town: (empty) → …`; approve it, and look at the company in BoondManager: the
+   town changed and nothing else did.
+4. Do the same once for each type you open, on a test record, before any batch. Then try a batch of three. For a
+   decision on reports, use a timesheet of a test employee: BoondManager tells the person.
 
 ## When it fails
 
@@ -207,3 +236,21 @@ twelve payments, the same type, agency, supplier and manager. Delete both test p
   `conflict: order_closed`, `not_a_draft`, `not_submitted`: the record is not in a state that allows the write.
 - `refused: …`: the call broke a rule of the profile (a bank detail, a malformed date, a missing `action_key`).
   Nothing reached BoondManager.
+- `not linked`: the person has not given their token, or gave a colleague's.
+- `refused: the administrator … has not opened`: the message names the setting, `writable_record_types` or
+  `sensitive_data`.
+- The server does not start and says that a type `needs` a family: a type of a sensitive family is opened to writing only
+  with that family.
+- `the approval card has room for … lines`: the change is too long for a person to read. Ask for fewer records at a
+  time; one long text is changed in several calls, a part at a time.
+- `no card is made`: at least one record of the batch cannot be changed as asked. The answer names it: leave it out, or
+  read it again.
+- the server does not start, `needs confirm_argument`: a type is open to writing and `confirm_argument` is empty. The
+  form may show a value it has not saved: choose it and save.
+- `not_kept` in an answer: BoondManager accepted the call and answered another value. Look at the record.
+- `held_and_not_sent` in an answer: a line held something BoondManager documents no way to send back, such as a receipt.
+  Look at the record in BoondManager.
+- `not_confirmed` in an answer: BoondManager accepted the call and its answer does not mention the field. Read the record.
+- `conflict: … somebody changed it`: read the record again and propose the change from its current value.
+- `backend_error: … it ignored the filter`: BoondManager answered records the filter excludes. Search without it.
+- `… did not answer … it may have been applied`: read the record before proposing the write again.

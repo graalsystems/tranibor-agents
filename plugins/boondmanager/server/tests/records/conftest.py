@@ -10,10 +10,10 @@ from mcp import Client
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult
 
-from tranibor_boondmanager_records.app import Runtime, build_server
-from tranibor_boondmanager_records.config import Settings
-from tranibor_boondmanager_records.fake import FakeBoond
-from tranibor_boondmanager_records.registry import FAMILIES
+from tranibor_boondmanager.app import Runtime, build_server
+from tranibor_boondmanager.config import Settings
+from tranibor_boondmanager.records.fake import FakeBoond
+from tranibor_boondmanager.records.registry import FAMILIES
 
 from . import contract
 
@@ -89,7 +89,7 @@ class World:
     def __init__(self, **changed: Any) -> None:
         settings = Settings.from_env({"BOOND_FAKE": "1"}).model_copy(update={"sensitive_data": (), **changed})
         self.fake = Checked()
-        self.runtime = Runtime(settings, self.fake)
+        self.runtime = Runtime(settings, records_client=self.fake)
         self.mcp = Mcp(build_server(self.runtime))
 
     @property

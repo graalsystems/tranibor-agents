@@ -1,14 +1,16 @@
 [project]
 name = "tranibor-boondmanager"
-version = "0.10.0"
-description = "MCP server for BoondManager (time, orders, invoices, expenses, HR administration, CRM), implementing the time-billing, hr-admin, crm, expenses and purchases profiles, governed by Tranibor."
+version = "0.11.0"
+description = "MCP server for BoondManager (time, orders, invoices, expenses, HR administration, CRM), implementing the time-billing, hr-admin, crm, expenses and purchases profiles, and any record read and written as a person, governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "GRAAL.SYSTEMS SAS" }]
 dependencies = [
+  "defusedxml>=0.7.1,<1",       # the XML of a Word file (PSF)
   "httpx>=0.28,<1",
   "mcp>=2.3,<3",
   "pydantic>=2.10,<3",
+  "pypdf>=5,<7",                # a PDF's text layer (BSD-3-Clause)
   "structlog>=24.4",
   "uvicorn>=0.32",
 ]
@@ -24,6 +26,7 @@ dev = [
   "mypy>=1.14",
   "pyyaml>=6.0",
   "types-pyyaml>=6.0",
+  "types-defusedxml>=0.7",
   "jsonschema>=4.23",
   "types-jsonschema>=4.23",
   "respx>=0.22",

@@ -8,7 +8,8 @@
 # card payments as lines of their monthly expense report, and, since 0.9.0, of the `purchases/purchases@1` profile
 # (plugin `purchases`): the months of a business card recorded on its yearly purchase, as the ADV team does by hand.
 # It brings one MCP server, `boondmanager`, that serves the thirty-eight operations of the five profiles (they share `get_provider`, the first two `list_absences`), and the
-# procedure that connects it. It brings no agent and no template: the agents that use a profile name the profile, never
+# procedure that connects it. Since 0.11.0 it also serves generic tools over any record, for a person: they were the
+# `boondmanager-records` plugin. It brings no agent and no template: the agents that use a profile name the profile, never
 # this product, so another provider replaces it without changing a workflow.
 #
 # Every read and every write goes through BoondManager's REST API with the calling member's own token, every write
@@ -17,19 +18,19 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: boondmanager
-  version: 0.10.0
+  version: 0.11.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
-    BoondManager as a time and billing system (projects, orders, activity reports, invoices, expenses; governed draft
-    invoices and expense decisions), a read-only HR administration, a CRM (a governed action logged), the expense
-    reports a sync records card payments into, and the yearly purchases a business card's months are recorded on
-    (each month once, with its recap PDF). Implements time-billing@1, hr-admin@1, crm@1, expenses@1 and purchases@1.
-    No salary, no bank detail.
+    BoondManager for a services company. Implements time-billing@1, hr-admin@1, crm@1, expenses@1 and purchases@1: projects,
+    orders, activity reports, invoices, expenses, absences, companies and contacts, and the months of business cards. And
+    any record, as each person with their own rights: searched, read and, for the types an administrator opens, created,
+    changed or deleted. Every write is approved by a person. Never a bank detail.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.9.2: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
   # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
-  # 0.10.0: `daily_call_share_per_person`, the part of the day's calls one person may spend (empty by default).
+  # 0.11.0: `daily_call_share_per_person`, the part of the day's calls one person may spend (empty by default).
+  # 0.11.0: the generic record tools of `boondmanager-records`, which gets no further version. Writes closed by default.
   core: ">=0.34.3,<1.0.0"
 requires:
   plugins:

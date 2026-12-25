@@ -13,7 +13,7 @@ import copy
 import re
 from typing import Any
 
-from .errors import NotFound, Refused
+from ..errors import NotFound, Refused
 from .registry import TYPES, by_wire
 
 #: What the fake's own user is: `GET /application/current-user`.

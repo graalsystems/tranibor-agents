@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Final
 
-from .errors import Refused
+from ..errors import Refused
 from .registry import Rows
 from .values import is_empty, same
 

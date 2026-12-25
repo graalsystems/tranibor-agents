@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from tranibor_boondmanager_records.registry import FAMILIES, TYPES, WRITABLE, RecordType, Rows
-from tranibor_boondmanager_records.values import mask
+from tranibor_boondmanager.records.registry import FAMILIES, TYPES, WRITABLE, RecordType, Rows
+from tranibor_boondmanager.records.values import mask
 
 from .conftest import World
 

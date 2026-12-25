@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from tranibor_boondmanager_records.errors import RateLimited, Unanswered
-from tranibor_boondmanager_records.registry import served
+from tranibor_boondmanager.errors import RateLimited, Unanswered
+from tranibor_boondmanager.records.registry import served
 
 from .conftest import World
 
@@ -219,7 +219,7 @@ async def test_a_batch_the_days_budget_cannot_finish_is_not_started(
             return 3
 
     world.fake.counter = Counter()  # type: ignore[attr-defined]
-    monkeypatch.setattr("tranibor_boondmanager_records.records.caller", lambda: "someone")
+    monkeypatch.setattr("tranibor_boondmanager.records.records.caller", lambda: "someone")
     changes = [town("2", "Lyon"), {"id": "1", "set": {"staff": 9}, "was": {"staff": 120}}]
     said = await world.mcp.error("update_records", record_type="company", changes=changes)
     assert said == f"{RateLimited.code}: this needs 4 BoondManager calls and 3 are left today; nothing was sent"

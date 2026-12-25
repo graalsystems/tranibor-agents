@@ -15,14 +15,14 @@ import pytest
 import respx
 from starlette.testclient import TestClient
 
-from tranibor_boondmanager_records.app import build_app
-from tranibor_boondmanager_records.client import JWT_HEADER_NAME
-from tranibor_boondmanager_records.config import Settings
-from tranibor_boondmanager_records.counter import CallCounter
-from tranibor_boondmanager_records.documents import MAX_READ
-from tranibor_boondmanager_records.errors import RateLimited
-from tranibor_boondmanager_records.member import MEMBER_EMAIL_HEADER, MEMBER_TOKEN_HEADER
-from tranibor_boondmanager_records.registry import FAMILIES, WRITABLE
+from tranibor_boondmanager.app import build_app
+from tranibor_boondmanager.config import Settings
+from tranibor_boondmanager.counter import CallCounter
+from tranibor_boondmanager.errors import RateLimited
+from tranibor_boondmanager.member import MEMBER_EMAIL_HEADER, MEMBER_TOKEN_HEADER
+from tranibor_boondmanager.records.client import JWT_HEADER_NAME
+from tranibor_boondmanager.records.documents import MAX_READ
+from tranibor_boondmanager.records.registry import FAMILIES, WRITABLE
 
 BASE = "https://boond.example/api"
 ENV = {
@@ -31,6 +31,7 @@ ENV = {
     "BOOND_CLIENT_KEY": "client-key",
     "TRANIBOR_SERVER_TOKEN": "platform-token",
     "BOOND_CONFIRM_ARGUMENT": "confirm",
+    "BOOND_VERIFY_MEMBER_IDENTITY": "true",
 }
 PLATFORM = {"Authorization": "Bearer platform-token", "Accept": "application/json, text/event-stream"}
 ALICE, ALICE_MAIL = "alice-user-token-111", "alice@northwind.example"  # gitleaks:allow
@@ -141,7 +142,7 @@ def test_nothing_is_opened_to_writing_by_default(boond: respx.MockRouter) -> Non
     settings = Settings.from_env(ENV)
     assert settings.writable_record_types == () and settings.allow_delete is False
     assert settings.sensitive_data == ()
-    assert settings.verify_member_identity is True and settings.daily_call_limit == 500
+    assert settings.serve_pay_variables is True
     with TestClient(build_app(settings)) as http:
         failed, text = call(http, "update_records", CHANGE)
     assert failed and "has not opened" in text
@@ -161,6 +162,10 @@ def test_nothing_is_opened_to_writing_by_default(boond: respx.MockRouter) -> Non
         ({"BOOND_SENSITIVE_DATA": "pay,bank"}, "bank cannot be opened"),
         ({"BOOND_ALLOW_DELETE": "maybe"}, "BOOND_ALLOW_DELETE"),
         ({"BOOND_WRITABLE_RECORD_TYPES": "company", "BOOND_CONFIRM_ARGUMENT": ""}, "needs `confirm_argument`"),
+        (
+            {"BOOND_WRITABLE_RECORD_TYPES": "company", "BOOND_VERIFY_MEMBER_IDENTITY": ""},
+            "needs `verify_member_identity`",
+        ),
     ],
 )
 def test_a_bad_configuration_refuses_to_start(change: dict[str, str], said: str) -> None:
@@ -220,3 +225,21 @@ def test_a_file_is_sent_as_a_form_and_the_account_never_shows_its_token(boond: r
         assert ALICE not in call(http, "get_my_account", {})[1]
     body = sent.calls.last.request.content.decode()
     assert all(part in body for part in ('name="parentType"', "company", 'filename="minutes.md"', "# Minutes"))
+
+
+def test_every_tool_spends_the_same_budget(boond: respx.MockRouter) -> None:
+    boond.get("/resources/7").respond(json={"data": {"id": "7", "attributes": {"firstName": "Ada", "lastName": "L"}}})
+    with TestClient(app()) as http:
+        assert not call(http, "get_record", {"record_type": "company", "id": "7"})[0]
+        spent = http.get("/healthz").json()["calls"]["used"]
+        assert not call(http, "get_person", {"person_id": "7"})[0]
+        assert http.get("/healthz").json()["calls"]["used"] > spent
+    owner = [c for c in boond.calls if c.request.url.path.endswith("/current-user")]
+    assert len(owner) == 1  # whose token it is was asked once for both
+
+
+def test_pay_variables_stay_closed_when_the_administrator_says_so(boond: respx.MockRouter) -> None:
+    with TestClient(app(BOOND_SERVE_PAY_VARIABLES="false")) as http:
+        failed, text = call(http, "list_pay_variables", {"period": "2026-11"})
+    assert failed and "has not opened pay variables" in text
+    assert not [c for c in boond.calls if "/resources" in c.request.url.path]

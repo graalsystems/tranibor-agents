@@ -3,8 +3,8 @@ id: connector.mcp.microsoft-365
 title: Connect Microsoft 365, as each person
 applies_to: {connector: mcp/microsoft-365}
 audience: org_admin
-version: 4
-reviewed: 2026-12-21
+version: 5
+reviewed: 2026-12-24
 vendor_docs:
   - {title: "Register an application in Microsoft Entra ID", url: "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app"}
   - {title: "Add and manage application credentials", url: "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials"}
@@ -21,6 +21,7 @@ values: ["api_url", "public_url", "org"]
 fields:
   identity_modes: "[user_consent]: each person connects their own account; the server has no identity of its own"
   user_consent: "the tenant's authorize and token endpoints, the application's client id, the client secret's reference, the scopes of the stage"
+  mailbox_reads: "optional, off by default: on lets list_messages and read_message return the person's own mail, bodies included (stage 3, Mail.Read)"
   delegations: "optional, stage 4: for a person, the shared or delegated mailboxes they may send from and write the calendar of; empty means nobody sends as anyone else"
 ---
 
@@ -84,6 +85,11 @@ fields:
 - Stages 2 and 3 write nothing to Microsoft 365. The server stores nothing; it returns at most 20 items,
   300-character snippets, never a full body nor an attachment, and only mail and chats the other person
   takes part in.
+- `mailbox_reads: on` (off by default) adds `list_messages` and `read_message`: each person's own inbox, sent and
+  archive, and one message's text (at most 20000 characters a call), attachments named and never downloaded. It
+  needs `Mail.Read` (stage 3) and no new consent. Decide it knowingly: every assistant bound to these two tools can
+  then read the mail of the person who asks, and what it reads goes to the model. Documents of OneDrive and
+  SharePoint are another plugin (`documents-sharepoint`: `Files.Read.All`, `Sites.Read.All`).
 - Stage 4 adds `Mail.ReadWrite` (drafts in their mailbox), `Mail.Send` (sending a draft), `Calendars.ReadWrite`
   (events), their `.Shared` twins for a shared or delegated mailbox or calendar, and `Sites.Selected`
   (SharePoint). Every write is declared `human_approval: true`: a person approves it in Tranibor before it
@@ -127,6 +133,7 @@ fields:
      client_id: <client id>
      client_secret_ref: env:CONNECTOR_MICROSOFT_365_CLIENT_SECRET
      scopes: [offline_access, Calendars.Read]          # stage 3: add Mail.Read and Chat.Read; stages 4 and 5: see Permissions
+   # mailbox_reads: "on"   # stage 3: the person's own mail, bodies included (off by default)
    # stage 4 only, and only to let someone act as a shared or delegated mailbox (none by default):
    # delegations: {"camille.martin@example.test": ["desk@example.test"]}
    ```

@@ -86,6 +86,14 @@ config_schema:
             - contains: {const: offline_access}
             - contains: {const: Calendars.Read}
       x-env: M365_USER_CONSENT
+    mailbox_reads:
+      type: string
+      title: Read the person's mailbox
+      enum: ["off", "on"]
+      description: >-
+        `on` lets list_messages and read_message answer: each person's own inbox, and a message's whole text.
+        `off` (the default): no body is ever returned. Needs the stage 3 permission Mail.Read, nothing more.
+      x-env: M365_MAILBOX_READS
     delegations:
       type: object
       description: >-
@@ -104,8 +112,8 @@ config_schema:
 egress:
   hosts: [graph.microsoft.com]
 
-# Three reads, then (stage 4) five writes and (stage 5) a Teams message. Graph decides what the person may read and write; the server
-# minimises what it reads. Every write is `human_approval: true`, a floor no organisation lowers, and takes the
+# Five reads (two of them under `mailbox_reads`), then (stage 4) five writes and (stage 5) a Teams message. Graph decides what the
+# person may read and write; the server minimises and bounds what it reads. Every write is `human_approval: true`, a floor no organisation lowers, and takes the
 # platform's `action_key` as its idempotency key (filled by the platform, never by the agent). `send_draft` is the
 # only door to a mail send, and refuses another person's mailbox unless `delegations` names it. `send_chat_message`
 # sends one Teams message from the person to one colleague of their own tenant, one-to-one only.
@@ -116,6 +124,14 @@ operations:
   - name: search_mail_with
     access: read
     description: The person's mail threads with another person, since a date; snippets only, never a body nor an attachment (Mail.Read).
+  - name: list_messages
+    access: read
+    data_class: internal
+    description: The person's own inbox, sent or archive, newest first or by words, snippets only; off unless the connector's mailbox_reads is on (Mail.Read).
+  - name: read_message
+    access: read
+    data_class: internal
+    description: One message of the person's own mailbox, its body as plain text, bounded; attachments listed, never downloaded; off unless mailbox_reads is on (Mail.Read).
   - name: search_chats_with
     access: read
     description: The person's Teams one-to-one and group chats with another person, since a date; the latest message's snippet only (Chat.Read).

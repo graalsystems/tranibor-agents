@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A seeded in-memory Microsoft Graph, served as an `httpx` transport (`M365_FAKE=1`).
 
-It answers the four reads the server makes (`/me/calendarView`, `/me/messages`, `/me/chats`,
+It answers the reads the server makes (`/me/calendarView`, `/me/messages`, `/me/chats`,
 `/me/chats/{id}/messages`) for a small tenant, `example.test`, seeded relative to the hour it starts:
 
 - `camille.martin@example.test`, whose data it serves for any token;
@@ -229,6 +229,12 @@ def seed(now: datetime) -> dict[str, Mailbox]:
                 "Boréal Conseil invoice 2026-11",
                 "The invoice is attached.",
                 id="m-invoice",
+                body={
+                    "contentType": "html",
+                    "content": "<html><head><style>p {color: red}</style></head><body><p>Hello,</p>"
+                    "<p>The invoice for November is attached &amp; due on the 30th.</p>"
+                    "<script>track()</script></body></html>",
+                },
             ),
         ],
         chats=[
@@ -304,6 +310,8 @@ class FakeGraph:
             return _error(403, "ErrorAccessDenied")
         if path == "/chats" or path.startswith("/chats/"):
             return self._teams(request, token, CAMILLE if token in (STAGE_3, STAGE_4) else owner.lower(), path)
+        if request.method == "GET" and (own := self._own_mail(request, mailbox, path, query)) is not None:
+            return own
         stage_4_read = "$filter" in query or path.startswith(("/me/messages/", "/me/mailFolders/", "/me/events/"))
         if request.method != "GET" or stage_4_read or path == "/me" or path.startswith(("/users/", "/sites/")):
             return self._stage_4(request, token, CAMILLE if token == STAGE_3 else owner.lower(), path, query)
@@ -321,6 +329,40 @@ class FakeGraph:
             messages = sorted(mailbox.chat_messages[chat_id], key=lambda m: str(m["createdDateTime"]), reverse=True)
             return self._page(request, query, messages)
         return _error(404, "UnknownPath")
+
+    # ─────────────────────────── the person's mailbox ───────────────────────────
+
+    def _own_mail(
+        self, request: httpx.Request, box: Mailbox, path: str, query: dict[str, str]
+    ) -> httpx.Response | None:
+        """`list_messages` and `read_message`: a folder's messages, one message, its attachments' names."""
+        segments = path.removeprefix("/me/").split("/")
+        if len(segments) == 3 and segments[0] == "mailFolders" and segments[2] == "messages":
+            if "ep/id" in query.get("$filter", ""):
+                return None  # stage 4's search of an idempotency key
+            held = {"inbox": box.messages, "sentitems": box.sent, "archive": []}.get(segments[1])
+            if held is None:
+                return _error(404, "ErrorItemNotFound")
+            words = query.get("$search", "").strip('"').lower()
+            floor = re.search(r"receivedDateTime ge (\S+)", query.get("$filter", ""))
+            found = [
+                m
+                for m in held
+                if not m.get("isDraft")
+                and (not words or words in json.dumps(m).lower())
+                and (floor is None or str(m["receivedDateTime"]) >= floor.group(1)[:19])
+                and ("isRead eq false" not in query.get("$filter", "") or not m.get("isRead"))
+            ]
+            found.sort(key=lambda m: str(m["receivedDateTime"]), reverse=True)
+            return self._page(request, query, found)
+        if len(segments) == 3 and segments[0] == "messages" and segments[2] == "attachments":
+            held_files = box.attachments.get(segments[1], {}).values()
+            fields = ("@odata.type", "id", *query.get("$select", "").split(","))
+            return _json(200, {"value": [{k: v for k, v in a.items() if k in fields} for a in held_files]})
+        if len(segments) == 2 and segments[0] == "messages" and "toRecipients" in query.get("$select", ""):
+            one = next((m for m in box.messages + box.sent if m["id"] == segments[1]), None)
+            return _json(200, one) if one else _error(404, "ErrorItemNotFound")
+        return None
 
     # ─────────────────────────── stage 4 ───────────────────────────
 

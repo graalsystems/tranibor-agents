@@ -126,7 +126,7 @@ flowchart LR
 | Profile | Providers |
 | :-- | :-- |
 | [`articles`](plugins/articles): an organisation's articles on a long-form platform; a draft, its publication and its withdrawal as governed writes, the original kept on the organisation's site | [`articles-devto`](plugins/articles-devto) 🧪 |
-| [`social`](plugins/social): the authors a person may publish as, a post, its comments and its figures; a post published, or deleted, as a governed write; no like, follow, comment or message by an agent | [`social-linkedin`](plugins/social-linkedin) 🧪, [`social-bluesky`](plugins/social-bluesky) 🧪, [`social-mastodon`](plugins/social-mastodon) 🧪 |
+| [`social`](plugins/social): the authors a person may publish as, a post, its comments and its figures; a post published, or deleted, as a governed write; no like, follow, comment or message by an agent | [`social-linkedin`](plugins/social-linkedin) 🧪, [`social-bluesky`](plugins/social-bluesky) 🧪, [`social-mastodon`](plugins/social-mastodon) 🧪, [`social-x`](plugins/social-x) 🧪 |
 
 ### 💶 Finance, HR and purchasing
 

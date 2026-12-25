@@ -16,12 +16,12 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from tranibor_boondmanager_records.client import BoondClient
-from tranibor_boondmanager_records.counter import CallCounter
-from tranibor_boondmanager_records.errors import BackendError, Conflict, NotFound
-from tranibor_boondmanager_records.member import acting_with
-from tranibor_boondmanager_records.records import Records
-from tranibor_boondmanager_records.registry import FAMILIES, TYPES, WRITABLE
+from tranibor_boondmanager.counter import CallCounter
+from tranibor_boondmanager.errors import BackendError, Conflict, NotFound
+from tranibor_boondmanager.member import acting_with
+from tranibor_boondmanager.records.client import BoondClient
+from tranibor_boondmanager.records.records import Records
+from tranibor_boondmanager.records.registry import FAMILIES, TYPES, WRITABLE
 
 os.environ.setdefault("BOOND_MOCK_ADMIN_ENABLED", "true")
 os.environ.setdefault("BOOND_MOCK_EVOLUTION_INTERVAL", "3600")

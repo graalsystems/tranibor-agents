@@ -14,8 +14,8 @@ class BoondError(Exception):
 
 
 class Refused(BoondError, ValueError):
-    """The call breaks a rule of the profile (a bank detail, a malformed value, a missing action_key...).
-    Raised before any call to the system: a refused call reaches nothing."""
+    """The call breaks a rule of the profile or of this server (a bank detail, a malformed value, a missing action_key,
+    a field it does not take), or BoondManager answered 422. Nothing was written."""
 
     code = "refused"
 
@@ -49,6 +49,10 @@ class BackendError(BoondError):
     """Anything else the system answered, or no answer."""
 
     code = "backend_error"
+
+
+class Unanswered(BackendError):
+    """No answer came: a write that ends so may or may not have been applied, and is never sent again blindly."""
 
 
 class Forbidden(BackendError):

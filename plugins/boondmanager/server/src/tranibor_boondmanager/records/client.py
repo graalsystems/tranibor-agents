@@ -20,9 +20,9 @@ from urllib.parse import unquote
 
 import httpx
 
-from .counter import CallCounter
-from .errors import BackendError, Forbidden, NotFound, RateLimited, Refused, Unanswered
-from .member import current_token
+from ..counter import CallCounter
+from ..errors import BackendError, Forbidden, NotFound, RateLimited, Refused, Unanswered
+from ..member import current_token
 from .values import mask
 
 JWT_HEADER_NAME = "X-Jwt-Client-Boondmanager"

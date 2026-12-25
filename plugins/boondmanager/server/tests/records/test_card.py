@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from tranibor_boondmanager_records.errors import BackendError
-from tranibor_boondmanager_records.registry import FAMILIES, TYPES, WRITABLE, Rows
+from tranibor_boondmanager.errors import BackendError
+from tranibor_boondmanager.records.registry import FAMILIES, TYPES, WRITABLE, Rows
 
 from .conftest import World, told
 
@@ -152,7 +152,7 @@ def _value(kind: Any) -> Any:
 async def _filled(opened: World, name: str) -> dict[str, Any]:
     """Every field of the type, with a code its dictionary has."""
     entry = TYPES[name].opened_by(frozenset(FAMILIES))
-    words = await opened.runtime.records.dictionary.get()
+    words = await opened.runtime.records.records.dictionary.get()
     out = {}
     for field, kind in entry.fields.items():
         codes = words.codes(name, field) if kind == "code" else None
@@ -165,7 +165,7 @@ async def test_every_field_of_every_type_is_taken_at_its_creation(opened: World,
     entry = TYPES[name].opened_by(frozenset(FAMILIES))
     fields = {field: value for field, value in (await _filled(opened, name)).items() if field not in entry.update_only}
     for link in (link for link in entry.links if link in entry.required):
-        accepted = opened.runtime.records._accepted(entry, link)
+        accepted = opened.runtime.records.records._accepted(entry, link)
         fields[link] = "1" if len(accepted) == 1 else f"{accepted[0]}/1"
     card = await opened.mcp.call("create_record_preview", record_type=name, fields=fields)
     assert card["creates"] == name

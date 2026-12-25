@@ -22,6 +22,19 @@ from .profile_schema import PROFILES, SHARED, declared_by, descriptor_schema, pr
 
 PLUGIN = Path(__file__).resolve().parents[2]
 DESCRIPTOR = PLUGIN / "servers" / "boondmanager.yaml"
+WRITTEN = (
+    "create_record",
+    "update_records",
+    "delete_record",
+    "decide_reports",
+    "set_flag",
+    "attach_document",
+    "delete_document",
+)
+RECORD_OPERATIONS = {
+    "describe_record_types", "get_dictionary", "search_records", "get_record", "get_record_rights", "get_my_account",
+    "run_report", "read_document", *WRITTEN, *(f"{name}_preview" for name in WRITTEN),
+}  # fmt: skip
 COMPENSATIONS = {
     "create_invoice_draft": "discard_invoice_draft",
     "validate_expense_line": "reopen_expense_line",
@@ -37,16 +50,18 @@ def descriptor() -> dict[str, Any]:
 
 
 def operations() -> dict[str, dict[str, Any]]:
-    return {op["name"]: op for op in descriptor()["operations"]}
+    """Those of the five profiles; `records/test_records_descriptor.py` reads the generic ones."""
+    return {op["name"]: op for op in descriptor()["operations"] if op["name"] not in RECORD_OPERATIONS}
 
 
 async def test_every_served_tool_is_declared_and_is_the_profiles(world: World) -> None:
     served = await world.mcp.tools()
     every_tool = set(served_tools())
-    assert set(served) == set(operations()) == set(OPERATIONS) == every_tool
+    assert set(served) == {op["name"] for op in descriptor()["operations"]}
+    assert set(served) - RECORD_OPERATIONS == set(operations()) == set(OPERATIONS) == every_tool
     # time-billing 19, hr-admin 5 (two shared with time-billing), crm 11, expenses 3 and purchases 5 (`get_provider`
     # shared)
-    assert len(served) == 38 == 19 + 5 - len(SHARED) + 11 - 1 + 3 - 1 + 5 - 1
+    assert len(served) - 22 == 38 == 19 + 5 - len(SHARED) + 11 - 1 + 3 - 1 + 5 - 1
     for name, op in operations().items():
         for owner in declared_by(name):
             assert op["access"] == tool(name, owner)["access"] == ("read" if name in READS else "write"), name
@@ -148,6 +163,8 @@ def test_the_rest_of_the_descriptor() -> None:
         "BOOND_DAILY_CALL_LIMIT", "BOOND_DAILY_CALL_SHARE_PER_PERSON", "BOOND_INACTIVE_RESOURCE_STATES",
         "BOOND_INSTANCE", "BOOND_ENTITY", "BOOND_PAY_KINDS",
         "BOOND_INVOICE_STATES", "BOOND_ORDER_STATES", "BOOND_OPPORTUNITY_OUTCOMES", "BOOND_VERIFY_MEMBER_IDENTITY",
+        "BOOND_SERVE_PAY_VARIABLES", "BOOND_WRITABLE_RECORD_TYPES", "BOOND_SENSITIVE_DATA", "BOOND_ALLOW_DELETE",
+        "BOOND_CONFIRM_ARGUMENT",
     }  # fmt: skip
     # The check of a member's token (core ADR 0339): off unless an administrator turns it on, and the platform
     # sends the person's address with their token.

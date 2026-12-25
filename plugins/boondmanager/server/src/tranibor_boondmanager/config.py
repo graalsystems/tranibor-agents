@@ -10,6 +10,10 @@ Every read and every write is a call to BoondManager's REST API (`BOOND_BASE_URL
 `BOOND_CLIENT_KEY`), signed with the calling member's own API user token (sent per call, never configured here:
 core ADR 0278), with `BOOND_DAILY_CALL_LIMIT` as a ceiling on the calls this server sends in one UTC day.
 
+The generic record tools only read until an administrator lists the types to open (`BOOND_WRITABLE_RECORD_TYPES`),
+allows deletions separately (`BOOND_ALLOW_DELETE`) and lists the families of sensitive data they may serve
+(`BOOND_SENSITIVE_DATA`). `BOOND_SERVE_PAY_VARIABLES` set to false closes `list_pay_variables` for everyone.
+
 `TRANIBOR_SERVER_TOKEN` is the platform's (ADR 0096): the bearer token it presents on every call. The server
 refuses to start without it, except on the fake with `TRANIBOR_SERVER_INSECURE_DEV=1` said explicitly. The core
 names the variable `TRANIBOR_SERVER_TOKEN` since its rename; an older core sets `CHOREGOS_SERVER_TOKEN`, still
@@ -20,7 +24,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
@@ -29,6 +33,7 @@ from .crm import OPPORTUNITY_OUTCOME, OUTCOMES
 from .engines.fake import scene_name
 from .hr import PAY_KINDS, normalise_name
 from .mapping import INVOICE_STATE, ORDER_STATUS
+from .records.registry import FAMILIES, TYPES, WRITABLE
 
 #: The platform's token variable, the current core's name first, then an older core's.
 TOKEN_ENVS = ("TRANIBOR_SERVER_TOKEN", "CHOREGOS_SERVER_TOKEN")
@@ -113,6 +118,15 @@ def _integer(source: Mapping[str, str], name: str, default: int) -> int:
         raise ValueError(f"{name} must be a whole number, got {raw!r}") from None
 
 
+def _listed(source: Mapping[str, str], name: str, known: Iterable[str]) -> tuple[str, ...]:
+    raw = source.get(name) or ""
+    listed = tuple(dict.fromkeys(part.strip() for part in raw.split(",") if part.strip()))
+    unknown = [part for part in listed if part not in known]
+    if unknown:
+        raise ValueError(f"{name}: {', '.join(unknown)} cannot be opened; it takes {', '.join(known)}")
+    return listed
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -152,11 +166,34 @@ class Settings(BaseModel):
     #: Check, on every call, that the member's user token belongs to the person the call is made for (core ADR
     #: 0339): off by default.
     verify_member_identity: bool = False
+    #: Whether `list_pay_variables` answers.
+    serve_pay_variables: bool = True
+    #: The record types the generic tools may create and update; empty, they only read.
+    writable_record_types: tuple[str, ...] = ()
+    #: The families of sensitive data the generic tools serve; empty, none is even read.
+    sensitive_data: tuple[str, ...] = ()
+    #: Whether the records of those types may be deleted too.
+    allow_delete: bool = False
+    #: Whether the platform asks a generic write what it would do before it makes a card (core ADR 0284). The platform
+    #: reads that setting; the server only checks that it is there, for a card without it may not say all it writes.
+    asked_first: bool = False
 
     @model_validator(mode="after")
     def _a_configuration_this_version_serves(self) -> Settings:
+        for name in self.writable_record_types:
+            family = TYPES[name].family
+            if family is not None and family not in self.sensitive_data:
+                raise ValueError(f"BOOND_WRITABLE_RECORD_TYPES: {name} needs {family} in BOOND_SENSITIVE_DATA")
         if self.fake:
             return self
+        if self.writable_record_types and not self.asked_first:
+            raise ValueError(
+                "BOOND_WRITABLE_RECORD_TYPES needs `confirm_argument` set to `confirm`: no write without it"
+            )
+        if self.writable_record_types and not self.verify_member_identity:
+            raise ValueError(
+                "BOOND_WRITABLE_RECORD_TYPES needs `verify_member_identity`: a token alone does not prove whose it is"
+            )
         self._api_connection()
         if self.validator_resource_id is not None and self.validator_resource_id < 1:
             raise ValueError("BOOND_VALIDATOR_RESOURCE_ID must be a resource id, a positive integer")
@@ -213,6 +250,9 @@ class Settings(BaseModel):
                 source.get("BOOND_ORDER_STATES") or "", "BOOND_ORDER_STATES", ORDER_STATUS_VALUES, ORDER_STATUS
             ),
             "verify_member_identity": _boolean(source, "BOOND_VERIFY_MEMBER_IDENTITY"),
+            "serve_pay_variables": _boolean(source, "BOOND_SERVE_PAY_VARIABLES")
+            if source.get("BOOND_SERVE_PAY_VARIABLES")
+            else True,
             "opportunity_outcomes": _state_map(
                 source.get("BOOND_OPPORTUNITY_OUTCOMES") or "",
                 "BOOND_OPPORTUNITY_OUTCOMES",
@@ -221,7 +261,14 @@ class Settings(BaseModel):
             ),
         }
         if source.get("BOOND_FAKE", "") in ("1", "true", "yes"):
-            return cls(fake=True, scene=scene_name(source.get("BOOND_FAKE_SCENE") or "default"), **common)
+            return cls(
+                fake=True,
+                scene=scene_name(source.get("BOOND_FAKE_SCENE") or "default"),
+                writable_record_types=WRITABLE,
+                sensitive_data=tuple(FAMILIES),
+                allow_delete=True,
+                **common,
+            )
 
         def secret(name: str) -> SecretStr | None:
             return SecretStr(source[name]) if source.get(name) else None
@@ -238,6 +285,10 @@ class Settings(BaseModel):
             if source.get("BOOND_DAILY_CALL_SHARE_PER_PERSON")
             else None,
             call_counter_path=source.get("BOOND_CALL_COUNTER_PATH") or None,
+            writable_record_types=_listed(source, "BOOND_WRITABLE_RECORD_TYPES", WRITABLE),
+            sensitive_data=_listed(source, "BOOND_SENSITIVE_DATA", FAMILIES),
+            allow_delete=_boolean(source, "BOOND_ALLOW_DELETE"),
+            asked_first=source.get("BOOND_CONFIRM_ARGUMENT") == "confirm",
             inactive_resource_states=_states(
                 source.get("BOOND_INACTIVE_RESOURCE_STATES") or "0,5", "BOOND_INACTIVE_RESOURCE_STATES"
             ),

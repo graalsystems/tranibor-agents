@@ -18,10 +18,10 @@ import re
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, Final
 
+from ..errors import BackendError, BoondError, Conflict, NotFound, RateLimited, Refused, Unanswered
 from . import card, registry
 from .client import caller
 from .dictionary import Dictionary, DictionaryCache
-from .errors import BackendError, BoondError, Conflict, NotFound, RateLimited, Refused, Unanswered
 from .registry import TYPES, RecordType, Rows
 from .values import (
     check,

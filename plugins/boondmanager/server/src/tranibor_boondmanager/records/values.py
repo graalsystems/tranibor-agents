@@ -12,8 +12,8 @@ from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any, Final
 
+from ..errors import Refused
 from . import registry
-from .errors import Refused
 from .registry import FORBIDDEN, Kind, Rows
 
 REDACTED: Final = "[redacted]"

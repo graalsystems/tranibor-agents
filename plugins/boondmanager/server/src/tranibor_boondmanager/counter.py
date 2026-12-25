@@ -104,6 +104,15 @@ class CallCounter:
             self._save()
             return self._count
 
+    def left(self, who: str | None = None) -> int:
+        """The calls that may still be made today, by `who` when a share applies."""
+        with self._lock:
+            self._roll()
+            left = self.limit - self._count
+            if self.per_person is not None and who is not None:
+                left = min(left, self.per_person - self._people.get(who, 0))
+            return max(0, left)
+
     def snapshot(self) -> dict[str, int | str]:
         with self._lock:
             self._roll()

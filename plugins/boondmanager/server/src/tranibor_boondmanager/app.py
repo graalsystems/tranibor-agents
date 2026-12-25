@@ -10,7 +10,8 @@ the five profiles it implements, `time-billing/time-billing@1` (`plugins/time-bi
 `expenses/expenses@1` (`plugins/expenses/profiles/expenses.yaml`) and `purchases/purchases@1`
 (`plugins/purchases/profiles/purchases.yaml`): the platform refuses a tool that is not declared there, holds each write
 for a person's approval, and fills `action_key`, the idempotency key of one governed action (the agent never writes
-it). `get_provider` is in the five profiles and `list_absences` in the first two, one tool each.
+it). `get_provider` is in the five profiles and `list_absences` in the first two, one tool each. Beside them, the
+generic tools over BoondManager's records (`records/tools.py`) belong to no profile: a person's, in a discussion.
 
 Two rules are enforced on the raw call, before any tool runs (`BoondServer.call_tool`): an argument the tool does
 not declare is refused rather than dropped silently, and so is a bank detail, named as one or shaped like an IBAN,
@@ -46,6 +47,12 @@ from .errors import BoondError, Refused
 from .identity import IdentityCheck
 from .member import acting_with, email_from_headers, has_token, token_from_headers
 from .profile import DEFAULT_PAGE, refuse_bank_details
+from .records.client import BoondClient as RecordsClient
+from .records.fake import FakeBoond as FakeRecords
+from .records.tools import INSTRUCTIONS as RECORDS_INSTRUCTIONS
+from .records.tools import RecordTools
+from .records.tools import register as register_records
+from .records.values import refuse_bank_details as refuse_an_iban
 from .redaction import RedactingFilter
 from .tools import TimeBillingTools
 
@@ -66,7 +73,8 @@ INSTRUCTIONS = (
     "Through a third profile it records expense lines (card payments read elsewhere) into a person's monthly expense "
     "report, each line once by its source id; the report stays a draft the person submits. Through a fifth it keeps "
     "the yearly purchase of each business card and records a month of card payments on that month's payment (amounts, "
-    "state, a recap table and one recap PDF), once; a month filled in by hand is not overwritten. Nothing is paid."
+    "state, a recap table and one recap PDF), once; a month filled in by hand is not overwritten. Nothing is paid. "
+    + RECORDS_INSTRUCTIONS
 )
 
 PageSize = Annotated[int, Field(description="Page size, 1 to 100; 100 when absent.")]
@@ -106,6 +114,8 @@ def configure_logging() -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.INFO)
+    # httpx logs each address, and a search's words or a rejection's reason are in it
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "mcp"):
         logging.getLogger(name).handlers[:] = []
         logging.getLogger(name).propagate = True
@@ -149,7 +159,8 @@ class BearerGuard:
 
 
 class Runtime:
-    """What one process holds: the settings, the backend (the fake, or BoondManager's REST API) and the tools."""
+    """What one process holds: the settings, the backend (the fake, or BoondManager's REST API) and the tools. The
+    generic record tools share the day's counter and the identity check with the others."""
 
     def __init__(
         self,
@@ -157,6 +168,7 @@ class Runtime:
         backend: Backend | None = None,
         crm_backend: CrmBackend | None = None,
         purchases_backend: PurchasesBackend | None = None,
+        records_client: RecordsClient | FakeRecords | None = None,
     ) -> None:
         self.settings = settings
         self.fake: FakeBoond | None = None
@@ -177,6 +189,23 @@ class Runtime:
                 purchases_backend = self.purchases
         self.backend = backend
         self.tools = TimeBillingTools(backend, crm_backend, purchases_backend)
+        self.records = RecordTools(
+            records_client or self._records_client(settings),
+            writable=settings.writable_record_types,
+            allow_delete=settings.allow_delete,
+            families=settings.sensitive_data,
+        )
+
+    def _records_client(self, settings: Settings) -> RecordsClient | FakeRecords:
+        if self.counter is None:  # the fake, or a backend a test brought
+            return FakeRecords()
+        assert settings.base_url and settings.client_token and settings.client_key  # checked by Settings
+        return RecordsClient(
+            settings.base_url,
+            settings.client_token.get_secret_value(),
+            settings.client_key.get_secret_value(),
+            self.counter,
+        )
 
     def _configured(self, settings: Settings) -> Backend:
         from .engines.api import build_api_backends
@@ -202,10 +231,13 @@ class BoondServer(MCPServer):
 
     #: Set by `build_server` from the runtime: the check of the member's identity, or `None` when it is off.
     identity: IdentityCheck | None = None
+    #: The generic record tools, which look for a bank detail their own way: a file's bytes are not a text, and an IBAN
+    #: is known by its check digits, so an order number of the same shape can still be written.
+    generic: frozenset[str] = frozenset()
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:
         try:
-            refuse_bank_details(arguments)
+            (refuse_an_iban if name in self.generic else refuse_bank_details)(arguments)
         except Refused as error:
             log.info("tool_failed", code=error.code, reason=str(error), tool=name)
             raise ToolError(f"Error executing tool {name}: {error}") from error
@@ -419,6 +451,8 @@ def build_server(runtime: Runtime) -> MCPServer:
         amount as BoondManager wrote it, never a salary. BoondManager has no state: every variable reads `draft` and
         a `state` filter is `not_supported`. Without `person_id` it costs one BoondManager call per person.
         Answers `{variables, total, next_cursor}`."""
+        if not runtime.settings.serve_pay_variables:
+            raise ToolError("refused: the administrator has not opened pay variables (`serve_pay_variables`)")
         return await _run("list_pay_variables", tools.list_pay_variables(period, person_id, kind, state, limit, cursor))
 
     @server.tool()
@@ -707,6 +741,9 @@ def build_server(runtime: Runtime) -> MCPServer:
         )
 
     _publish_profile_names(server)
+    before = {tool.name for tool in server._tool_manager.list_tools()}
+    register_records(server, runtime.records, _run)
+    server.generic = frozenset(tool.name for tool in server._tool_manager.list_tools()) - before
     return server
 
 
@@ -725,9 +762,10 @@ def build_app(
     backend: Backend | None = None,
     crm_backend: CrmBackend | None = None,
     purchases_backend: PurchasesBackend | None = None,
+    records_client: RecordsClient | FakeRecords | None = None,
 ) -> Starlette:
     token = settings.require_server_token()  # raises before anything listens
-    runtime = Runtime(settings, backend, crm_backend, purchases_backend)
+    runtime = Runtime(settings, backend, crm_backend, purchases_backend, records_client)
     server = build_server(runtime)
     app = server.streamable_http_app(
         streamable_http_path="/mcp",
@@ -764,6 +802,10 @@ def main() -> None:
             scene=settings.scene,
             port=settings.port,
             daily_call_limit=settings.daily_call_limit,
+            pay_variables=settings.serve_pay_variables,
+            writable=list(settings.writable_record_types),
+            sensitive=list(settings.sensitive_data),
+            allow_delete=settings.allow_delete,
         )
         app = build_app(settings)
     except ValueError as refused:

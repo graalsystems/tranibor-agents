@@ -16,8 +16,8 @@ import re
 import sys
 from typing import Any, Final
 
+from ..errors import NotFound, Refused, Unanswered
 from . import card, extract
-from .errors import NotFound, Refused, Unanswered
 from .extract import DOCX, MAX_CHARACTERS
 from .extract import TEXTS as _TEXTS
 from .records import Record, Records, bare, bare_id

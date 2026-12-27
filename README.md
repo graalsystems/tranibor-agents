@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-59-2563eb?style=flat-square" alt="59 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-60-2563eb?style=flat-square" alt="60 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -96,6 +96,7 @@ flowchart LR
 | [`observability`](plugins/observability) | `alert-triage`: groups firing alerts, finds the likely cause with queries as evidence, proposes a silence (approved) or an escalation | [`observability-grafana`](plugins/observability-grafana) |
 | [`backup`](plugins/backup) | `backup-verifier`: every schedule has a recent good backup, locations are available; a restore test into an allowed target, under approval | [`backup-velero`](plugins/backup-velero) |
 | [`certificates`](plugins/certificates) | `cert-watch` (read-only): what expires or is broken soon, and names issued that no inventory knows | [`certificates-probe`](plugins/certificates-probe), [`certificates-cert-manager`](plugins/certificates-cert-manager), [`certificates-ct`](plugins/certificates-ct) |
+| [`infrastructure`](plugins/infrastructure) | `infrastructure-guide` (read-only): what is there, whether it runs, what waits for care, what depends on what, and how old that observation is; a second profile describes routine maintenance under approval | none in this repository yet |
 | [`vulnerability`](plugins/vulnerability) | six agents, from triage to proof of the fix: a periodic posture, each finding scored deterministically, planned and fixed as code under approval (or a runbook, or an exception its owner approves), proven gone by the detector's measure; read-only profiles | [`vuln-advisories`](plugins/vuln-advisories) (advisories and risk score), [`vuln-feed`](plugins/vuln-feed) (inventory and exposure from your detector's feed) |
 
 | Plugin | What it does |

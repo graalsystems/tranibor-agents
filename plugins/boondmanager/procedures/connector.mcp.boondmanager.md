@@ -107,11 +107,11 @@ product, it is your HR provider. Install the five plugins with it.
   send them, replayed by the simulator only. The first real write must be made with your own token on a test
   purchase (below).
 - **Any record, as a person** (since 0.11.0): generic tools search, read and, for the types you open, create, change and
-  delete BoondManager's records, each under a person's approval on a card that shows the value before and after. What is
+  delete BoondManager's records, one by one or by lists of up to a hundred (0.12.0), each under a person's approval on a card that shows the value before and after. What is
   sensitive (timesheets, absences, pay, costs, private data, personnel actions, files, accounts) is closed to them until
   you list its family in `sensitive_data`; the README describes each. Ask whoever answers for personal data first, and
   record the decision. `serve_pay_variables` closes `list_pay_variables` the same way. A change of fifty records is about
-  150 calls.
+  150 calls, and a bulk change or deletion of a hundred about 300: size `daily_call_limit` for it.
 - **Opening the connector to Ask gives its members every tool of it**, each with their own BoondManager rights. Restrict
   it to the groups that need it.
 - **No bank detail** is ever read or written, and nothing here pays, transfers, issues or sends an invoice: a

@@ -678,7 +678,7 @@ class Records:
             listed = ", ".join(f"{code} {mask(text)}" for code, text in list(codes.items())[:40])
             raise Refused(f"{value!r} is not a `{name}` of a {entry.name}; the codes are {listed}")
 
-    def _checked(self, words: Dictionary, entry: RecordType, given: Any, *, creating: bool) -> dict[str, Any]:
+    def checked(self, words: Dictionary, entry: RecordType, given: Any, *, creating: bool) -> dict[str, Any]:
         """The fields and links of a write, each known, writable and of its kind."""
         if not isinstance(given, dict) or not given:
             raise Refused("give at least one field, as an object of field name to value")
@@ -739,8 +739,8 @@ class Records:
     async def preview_create(self, record_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         entry = self.opened(record_type, "created")
         words = await self.dictionary.get()
-        values = self._checked(words, entry, fields, creating=True)
-        names = await self._names(entry, [values])
+        values = self.checked(words, entry, fields, creating=True)
+        names = await self.names_of(entry, [values])
         self._shown_whole(entry, values)
         entries = [(name, _readable(words, entry, name, value, names)) for name, value in values.items()]
         lines = card.laid(entries, card.ROOM)
@@ -762,7 +762,7 @@ class Records:
     @staticmethod
     def _bare(entry: RecordType, values: dict[str, Any]) -> list[card.Entry]:
         """The fields of a new record with their codes and ids, and no name read elsewhere."""
-        return [(name, _written(entry, name, value)) for name, value in values.items()]
+        return [(name, written(entry, name, value)) for name, value in values.items()]
 
     def _shown_whole(self, entry: RecordType, values: dict[str, Any]) -> None:
         """Refuse a creation its card could not show, before the card and before the write."""
@@ -770,7 +770,7 @@ class Records:
 
     async def create(self, record_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         entry = self.opened(record_type, "created")
-        values = self._checked(await self.dictionary.get(), entry, fields, creating=True)
+        values = self.checked(await self.dictionary.get(), entry, fields, creating=True)
         self._shown_whole(entry, values)
         try:
             body = await self.client.request("POST", f"/{entry.path}", json_body=self._body(entry, values))
@@ -796,55 +796,61 @@ class Records:
         words = await self.dictionary.get()
         planned = self._plan(words, entry, changes)
         self.affordable(len(planned) * (2 if entry.of else 1))
-        targets = await self._names(entry, [change["set"] for change in planned])
+        targets = await self.names_of(entry, [change["set"] for change in planned])
 
         async def one(change: dict[str, Any]) -> dict[str, Any]:
             record = await self.whose(entry, await self.read(entry, change["id"]))
-            before = self._difference(record, change)
-            row: dict[str, Any] = {"record": record.title, "id": record.id}
-            full, bare_ones = [], []
-            for name, wanted in change["set"].items():
-                kind = entry.fields.get(name)
-                if name not in before:  # it is written if somebody changes it back before the approval
-                    known = change["was"].get(name)
-                    kept = name in change["was"] and same(known, wanted)  # and then a new value is a conflict
-                    if kept:
-                        told = "stays as it is"
-                    elif name in change["was"] or isinstance(kind, Rows):
-                        told = _bare_change(entry, name, known, wanted)
-                    else:
-                        told = _written(entry, name, wanted)
-                    full.append((name, f"{told} {ALREADY}"))
-                    bare_ones.append((name, told))
-                    continue
-                was = before[name]
-                short = long = _bare_change(entry, name, was, wanted)
-                if isinstance(kind, Rows) and (unserved := _unserved(record, name)):  # the documented body has no place
-                    short = long = f"{short}; held and not sent: " + ", ".join(
-                        f"{key} of {count} line(s)" for key, count in sorted(unserved.items())
-                    )
-                elif not isinstance(kind, Rows):
-                    old = _readable(words, entry, name, was, record.names)
-                    long = card.arrow(old, _readable(words, entry, name, wanted, targets))
-                full.append((name, long))
-                bare_ones.append((name, short))
-            return {**row, "full": full, "bare": bare_ones}
+            return self.told(words, record, change, targets)
 
         rows = await each(planned, one, lambda change, error: {"id": change["id"], **error})
         out = self.lines_of(entry, rows, card.ROOM)
         return cleaned(out, entry)
+
+    def told(
+        self, words: Dictionary, record: Record, change: dict[str, Any], targets: dict[tuple[str, str], str]
+    ) -> dict[str, Any]:
+        """What a change does to one record, for the card: in words, and with bare codes and ids."""
+        entry = record.entry
+        before = self._difference(record, change)
+        row: dict[str, Any] = {"record": record.title, "id": record.id}
+        full, bare_ones = [], []
+        for name, wanted in change["set"].items():
+            kind = entry.fields.get(name)
+            if name not in before:  # it is written if somebody changes it back before the approval
+                known = change["was"].get(name)
+                kept = name in change["was"] and same(known, wanted)  # and then a new value is a conflict
+                if kept:
+                    told = "stays as it is"
+                elif name in change["was"] or isinstance(kind, Rows):
+                    told = _bare_change(entry, name, known, wanted)
+                else:
+                    told = written(entry, name, wanted)
+                    long = _readable(words, entry, name, wanted, targets)
+                    full.append((name, f"{long} {ALREADY}"))
+                    bare_ones.append((name, told))
+                    continue
+                full.append((name, f"{told} {ALREADY}"))
+                bare_ones.append((name, told))
+                continue
+            was = before[name]
+            short = long = _bare_change(entry, name, was, wanted)
+            if isinstance(kind, Rows) and (unserved := _unserved(record, name)):  # the documented body has no place
+                short = long = f"{short}; held and not sent: " + ", ".join(
+                    f"{key} of {count} line(s)" for key, count in sorted(unserved.items())
+                )
+            elif not isinstance(kind, Rows):
+                old = _readable(words, entry, name, was, record.names)
+                long = card.arrow(old, _readable(words, entry, name, wanted, targets))
+            full.append((name, long))
+            bare_ones.append((name, short))
+        return {**row, "full": full, "bare": bare_ones}
 
     @staticmethod
     def lines_of(entry: RecordType, rows: list[dict[str, Any]], room: int) -> dict[str, Any]:
         """The rows of a batch as the card's lines. When the names are too long for it, ids and codes stay: that is
         what was checked to fit. One record that cannot be changed refuses the card: what stops it now may be over when
         the person approves, and it would then be changed under a card that said it would not."""
-        if stopped := [row for row in rows if "problem" in row]:
-            # the platform keeps five hundred characters of a refusal: what to leave out comes first, whole
-            left = len(rows) - len(stopped)
-            ids = ", ".join(row["id"] for row in stopped)
-            head = f"no card is made: propose the {left} other(s) without {ids}" if left else "no card is made"
-            raise Conflict(f"{head}. {_problems(entry, stopped)}")
+        stop_on_problems(entry, rows)
 
         def named(row: dict[str, Any], short: bool) -> str:
             return f"{entry.name} {row['id']}" if short or "record" not in row else str(row["record"])
@@ -870,35 +876,7 @@ class Records:
         self.affordable(2 * len(planned))
 
         async def one(change: dict[str, Any]) -> dict[str, Any]:
-            record = await self.read(entry, change["id"])
-            before = self._difference(record, change)
-            row: dict[str, Any] = {"id": record.id, "name": record.name}
-            if not before:
-                return {**row, "status": UNCHANGED}
-            after = {name: change["set"][name] for name in before}
-            body = await self.client.request(
-                "PUT",
-                entry.where(record.id),
-                json_body=self._body(entry, after, record.id, record.attributes),
-                missing_is=f"{entry.name} {record.id}",
-            )
-            data = body.get("data")
-            answered = Record(entry, data, {}) if isinstance(data, dict) else None
-            undo = {name: _undone(entry, name, was, after[name], answered) for name, was in before.items()}
-            row.update(
-                status=UPDATED,
-                before=clean({name: one for name, (one, _) in undo.items()}, entry.locked),
-                after=clean({name: other for name, (_, other) in undo.items()}, entry.locked),
-            )
-            unserved = [_unserved(record, name) for name in after if isinstance(entry.fields.get(name), Rows)]
-            if held := {key: count for one in unserved for key, count in one.items()}:
-                row["held_and_not_sent"] = held  # perhaps put there since the card was made
-            if answered is not None:
-                if lost := _not_kept(answered, after, record):
-                    row["not_kept"] = lost
-                if unsure := _not_confirmed(answered, after):
-                    row["not_confirmed"] = unsure
-            return row
+            return await self.write(await self.read(entry, change["id"]), change)
 
         rows = await each(planned, one, lambda change, error: {"id": change["id"], "status": FAILED, **error})
         failed = [row for row in rows if row["status"] == FAILED]
@@ -906,6 +884,38 @@ class Records:
             raise_all(entry, failed)
         counts = {status: sum(row["status"] == status for row in rows) for status in (UPDATED, UNCHANGED, FAILED)}
         return {"record_type": entry.name, **counts, "records": rows}
+
+    async def write(self, record: Record, change: dict[str, Any]) -> dict[str, Any]:
+        """One record just read, changed when it still holds what the change states; its row of the answer."""
+        entry = record.entry
+        before = self._difference(record, change)
+        row: dict[str, Any] = {"id": record.id, "name": record.name}
+        if not before:
+            return {**row, "status": UNCHANGED}
+        after = {name: change["set"][name] for name in before}
+        body = await self.client.request(
+            "PUT",
+            entry.where(record.id),
+            json_body=self._body(entry, after, record.id, record.attributes),
+            missing_is=f"{entry.name} {record.id}",
+        )
+        data = body.get("data")
+        answered = Record(entry, data, {}) if isinstance(data, dict) else None
+        undo = {name: _undone(entry, name, was, after[name], answered) for name, was in before.items()}
+        row.update(
+            status=UPDATED,
+            before=clean({name: one for name, (one, _) in undo.items()}, entry.locked),
+            after=clean({name: other for name, (_, other) in undo.items()}, entry.locked),
+        )
+        unserved = [_unserved(record, name) for name in after if isinstance(entry.fields.get(name), Rows)]
+        if held := {key: count for one in unserved for key, count in one.items()}:
+            row["held_and_not_sent"] = held  # perhaps put there since the card was made
+        if answered is not None:
+            if lost := _not_kept(answered, after, record):
+                row["not_kept"] = lost
+            if unsure := _not_confirmed(answered, after):
+                row["not_confirmed"] = unsure
+        return row
 
     def _plan(self, words: Dictionary, entry: RecordType, changes: Any) -> list[dict[str, Any]]:
         """Every change of the call, checked whole before the first call: one bad line refuses them all."""
@@ -921,7 +931,7 @@ class Records:
                 if record_id in seen:
                     raise Refused(f"{entry.name} {record_id} is there twice")
                 seen.add(record_id)
-                values = self._checked(words, entry, change.get("set"), creating=False)
+                values = self.checked(words, entry, change.get("set"), creating=False)
                 was = change.get("was") or {}
                 if not isinstance(was, dict) or set(was) - set(values):
                     raise Refused("`was` holds the current value of the fields of `set`, and no other")
@@ -962,7 +972,7 @@ class Records:
             before[name] = current
         return before
 
-    async def _names(self, entry: RecordType, changes: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    async def names_of(self, entry: RecordType, changes: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
         """The names of the records the new links name, so the card says who, not a number. One call per record;
         a link to a record that does not exist is refused here."""
         targets = {
@@ -989,20 +999,20 @@ class Records:
 
     # ─────────────────────────── delete ───────────────────────────
 
-    def _deletable(self, record_type: str) -> RecordType:
+    def deletable(self, record_type: str) -> RecordType:
         entry = self.opened(record_type, "deleted")
         if not self.allow_delete:
             raise Refused("the administrator of this connector has not allowed deletions (`allow_delete`)")
         return entry
 
-    async def _named(self, entry: RecordType, record_id: str, name: str) -> Record:
+    async def named(self, entry: RecordType, record_id: str, name: str) -> Record:
         record = await self.read(entry, bare_id(record_id))
         if record.name.casefold() != name.strip().casefold():
             raise Conflict(f"{entry.name} {record_id} is not named so: read it again before deleting it")
         return record
 
     async def preview_delete(self, record_type: str, record_id: str, name: str) -> dict[str, Any]:
-        record = await self._named(self._deletable(record_type), record_id, name)
+        record = await self.named(self.deletable(record_type), record_id, name)
         shown = record.shown(await self.dictionary.get())
         links = {k: v.get("name") or v["id"] for k, v in shown.get("links", {}).items() if isinstance(v, dict)}
         held = [(name, card.in_words(value)) for name, value in {**shown["fields"], **links}.items()]
@@ -1011,8 +1021,8 @@ class Records:
         return {"deletes": record.title, **kept, **({"and": "more it holds"} if len(kept) < len(lines) else {})}
 
     async def delete(self, record_type: str, record_id: str, name: str) -> dict[str, Any]:
-        entry = self._deletable(record_type)
-        record = await self._named(entry, record_id, name)
+        entry = self.deletable(record_type)
+        record = await self.named(entry, record_id, name)
         await self.client.request("DELETE", f"/{entry.path}/{record.id}", missing_is=f"{entry.name} {record.id}")
         return {"status": "deleted", "record_type": entry.name, "id": record.id, "name": record.name}
 
@@ -1062,6 +1072,16 @@ def _problems(entry: RecordType, failed: list[dict[str, Any]]) -> str:
     return told + (f"; and also {', '.join(row['id'] for row in failed[5:])}" if len(failed) > 5 else "")
 
 
+def stop_on_problems(entry: RecordType, rows: list[dict[str, Any]]) -> None:
+    """Refuse the card of a batch when a record of it cannot be written."""
+    if stopped := [row for row in rows if "problem" in row]:
+        # the platform keeps five hundred characters of a refusal: what to leave out comes first, whole
+        left = len(rows) - len(stopped)
+        ids = ", ".join(row["id"] for row in stopped)
+        head = f"no card is made: propose the {left} other(s) without {ids}" if left else "no card is made"
+        raise Conflict(f"{head}. {_problems(entry, stopped)}")
+
+
 def raise_all(entry: RecordType, failed: list[dict[str, Any]]) -> None:
     unsure = any("may have been applied" in row["problem"] for row in failed)
     head = "no change is confirmed" if unsure else "nothing was changed"
@@ -1081,7 +1101,7 @@ def _unserved(record: Record, name: str, ids: set[str] | None = None) -> dict[st
     return out
 
 
-def _written(entry: RecordType, name: str, value: Any) -> str:
+def written(entry: RecordType, name: str, value: Any) -> str:
     """A value as the call holds it, with nothing read elsewhere."""
     kind = entry.fields.get(name)
     if is_empty(value):
@@ -1093,7 +1113,7 @@ def _bare_change(entry: RecordType, name: str, was: Any, wanted: Any) -> str:
     kind = entry.fields.get(name)
     if isinstance(kind, Rows) and isinstance(wanted, list):
         return card.lines_of(kind, was if isinstance(was, list) else [], wanted)
-    return card.arrow(_written(entry, name, was), _written(entry, name, wanted))
+    return card.arrow(written(entry, name, was), written(entry, name, wanted))
 
 
 def _undone(entry: RecordType, name: str, was: Any, sent: Any, answered: Record | None) -> tuple[Any, Any]:
@@ -1148,7 +1168,7 @@ def _readable(
         return f"{known} ({kind} {record_id})" if known else f"{kind} {record_id}"
     if (label := words.label(entry.name, name, value)) is not None:
         return f"{label} ({value})"
-    return _written(entry, name, value)
+    return written(entry, name, value)
 
 
 def cleaned(out: dict[str, Any], entry: RecordType) -> dict[str, Any]:

@@ -3,8 +3,8 @@
 # `time-billing/time-billing@1` (nineteen operations), `hr-admin/hr-admin@1` (five), `crm/crm@1` (eleven),
 # `expenses/expenses@1` (three) and `purchases/purchases@1` (five). The first two share `get_provider` and
 # `list_absences`, and the CRM, expenses and purchases profiles share `get_provider`, so the operations below are
-# thirty-eight. Beside them, twenty-two generic operations over BoondManager's records belong to no profile (eight
-# reads, seven writes a person approves and, for each, the `<write>_preview` read that fills the approval card).
+# thirty-eight. Beside them, twenty-six generic operations over BoondManager's records belong to no profile (eight
+# reads, nine writes a person approves and, for each, the `<write>_preview` read that fills the approval card).
 # Each profile operation is the profile's own, with the same access,
 # `human_approval` and `platform_arguments`, and its schema is the profile's (generated, never typed:
 # `server/scripts/render_descriptor.py`; `server/tests/test_descriptor.py` fails on any difference). The two shared
@@ -164,7 +164,7 @@ config_schema:
     allow_delete:
       type: boolean
       default: false
-      description: Whether the records of those types may be deleted too, one at a time, under their exact name. A deletion cannot be undone.
+      description: Whether the records of those types may be deleted too, one by one or up to a hundred in one call, each under its exact name. A person approves every deletion, on a card that names each record. A deletion cannot be undone.
       x-env: BOOND_ALLOW_DELETE
     confirm_argument:
       type: string
@@ -4526,6 +4526,80 @@ operations:
     - id
     - name
     additionalProperties: false
+- name: bulk_update_records_preview
+  access: read
+  timeout_s: 120
+  description: The records bulk_update_records would change, each by name, under the value it holds and the one
+    it would take. Writes nothing.
+  input_schema:
+    type: object
+    properties:
+      record_type:
+        description: A record type of describe_record_types, such as `company`.
+        type: string
+      ids:
+        description: 1 to 100 ids, all of this type.
+        items:
+          type: string
+        maxItems: 100
+        minItems: 1
+        type: array
+      set:
+        additionalProperties: true
+        description: Field or link name to the new value every record takes, at most 240 characters with `was`;
+          an empty text empties a link.
+        type: object
+      was:
+        anyOf:
+        - additionalProperties:
+            items: {}
+            type: array
+          type: object
+        - type: 'null'
+        default: null
+        description: 'For each field of `set`, the list of the values it may hold today, as read, such as `{"state":
+          [1, 3]}`. A record that holds another is not changed. An empty field needs none.'
+    required:
+    - record_type
+    - ids
+    - set
+    additionalProperties: false
+- name: bulk_delete_records_preview
+  access: read
+  timeout_s: 120
+  description: The records bulk_delete_records would delete, each by name, and how many. Writes nothing.
+  input_schema:
+    type: object
+    $defs:
+      Named:
+        additionalProperties: false
+        description: One record to delete.
+        properties:
+          id:
+            description: The record's id.
+            type: string
+          name:
+            description: 'Its name, as search_records or get_record gives it: another is refused.'
+            type: string
+        required:
+        - id
+        - name
+        type: object
+    properties:
+      record_type:
+        description: A record type of describe_record_types, such as `company`.
+        type: string
+      records:
+        description: 1 to 100 records.
+        items:
+          $ref: '#/$defs/Named'
+        maxItems: 100
+        minItems: 1
+        type: array
+    required:
+    - record_type
+    - records
+    additionalProperties: false
 - name: decide_reports_preview
   access: read
   timeout_s: 120
@@ -4763,6 +4837,104 @@ operations:
     - record_type
     - id
     - name
+    additionalProperties: false
+- name: bulk_update_records
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  timeout_s: 120
+  description: 'Give the same new values to up to 100 records of one type under one approval: a state, a manager,
+    an agency. When each record takes its own value, or for a long text, use update_records. A record whose value
+    today is not in `was` is left alone; one that fails stops no other. Always approved by a person first. Answers
+    `{updated, unchanged, failed, records: [{id, name, status, before, after, problem}]}`: to undo, send `before`
+    as `set` and `after` as `was` to update_records.'
+  input_schema:
+    type: object
+    properties:
+      record_type:
+        description: A record type of describe_record_types, such as `company`.
+        type: string
+      ids:
+        description: 1 to 100 ids, all of this type.
+        items:
+          type: string
+        maxItems: 100
+        minItems: 1
+        type: array
+      set:
+        additionalProperties: true
+        description: Field or link name to the new value every record takes, at most 240 characters with `was`;
+          an empty text empties a link.
+        type: object
+      was:
+        anyOf:
+        - additionalProperties:
+            items: {}
+            type: array
+          type: object
+        - type: 'null'
+        default: null
+        description: 'For each field of `set`, the list of the values it may hold today, as read, such as `{"state":
+          [1, 3]}`. A record that holds another is not changed. An empty field needs none.'
+      confirm:
+        default: true
+        description: Set by the platform; never write it. False, the call writes nothing and says what it would
+          do.
+        type: boolean
+    required:
+    - record_type
+    - ids
+    - set
+    additionalProperties: false
+- name: bulk_delete_records
+  access: write
+  human_approval: true
+  effects:
+  - destructive
+  platform_arguments:
+  - action_key
+  timeout_s: 120
+  description: 'Delete up to 100 records of one type, for good, under one approval. Prefer an archived state where
+    the type has one: bulk_update_records gives it. Each is deleted under its exact name only; one that fails stops
+    no other. Always approved by a person first. Answers `{deleted, already_gone, failed, records: [{id, name, status,
+    problem}]}`.'
+  input_schema:
+    type: object
+    $defs:
+      Named:
+        additionalProperties: false
+        description: One record to delete.
+        properties:
+          id:
+            description: The record's id.
+            type: string
+          name:
+            description: 'Its name, as search_records or get_record gives it: another is refused.'
+            type: string
+        required:
+        - id
+        - name
+        type: object
+    properties:
+      record_type:
+        description: A record type of describe_record_types, such as `company`.
+        type: string
+      records:
+        description: 1 to 100 records.
+        items:
+          $ref: '#/$defs/Named'
+        maxItems: 100
+        minItems: 1
+        type: array
+      confirm:
+        default: true
+        description: Set by the platform; never write it. False, the call writes nothing and says what it would
+          do.
+        type: boolean
+    required:
+    - record_type
+    - records
     additionalProperties: false
 - name: decide_reports
   access: write

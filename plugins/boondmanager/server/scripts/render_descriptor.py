@@ -54,7 +54,7 @@ class NoAliases(yaml.SafeDumper):
         return True
 
 
-#: Seconds: a batch reads, then writes, each of up to fifty records.
+#: Seconds: a batch reads, then writes, each of up to a hundred records.
 LONG = 120
 
 GOVERNANCE: dict[str, dict[str, Any]] = {
@@ -69,6 +69,8 @@ GOVERNANCE: dict[str, dict[str, Any]] = {
     "create_record_preview": {"access": "read", "timeout_s": LONG},
     "update_records_preview": {"access": "read", "timeout_s": LONG},
     "delete_record_preview": {"access": "read"},
+    "bulk_update_records_preview": {"access": "read", "timeout_s": LONG},
+    "bulk_delete_records_preview": {"access": "read", "timeout_s": LONG},
     "decide_reports_preview": {"access": "read", "timeout_s": LONG},
     "set_flag_preview": {"access": "read", "timeout_s": LONG},
     "attach_document_preview": {"access": "read", "timeout_s": 60},
@@ -83,6 +85,20 @@ GOVERNANCE: dict[str, dict[str, Any]] = {
         "timeout_s": LONG,
     },
     "delete_record": {"access": "write", "human_approval": True, "effects": ["destructive"]},
+    "bulk_update_records": {
+        "access": "write",
+        "human_approval": True,
+        "platform_arguments": ["action_key"],
+        "timeout_s": LONG,
+    },
+    # Sent again, a record already deleted is `already_gone`.
+    "bulk_delete_records": {
+        "access": "write",
+        "human_approval": True,
+        "effects": ["destructive"],
+        "platform_arguments": ["action_key"],
+        "timeout_s": LONG,
+    },
     # BoondManager tells the employee; a report already decided so is left alone, so it may be sent again.
     "decide_reports": {
         "access": "write",

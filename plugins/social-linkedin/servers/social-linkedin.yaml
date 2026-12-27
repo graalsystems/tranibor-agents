@@ -19,7 +19,8 @@ implements: [social/social@1]
 # account, not the server's: the core reads them to run the consent and draw a token per call
 # (services/connected_accounts.py). They are declared here so that an administrator cannot widen them:
 # `user_consent` is the only mode (the server has no identity of its own), the endpoints are LinkedIn's, and the
-# scopes are the Community Management product's, nothing else. The server reads neither. See
+# scopes are those of the two self-serve products (the person's own posts) and of the Community Management API (the
+# pages), nothing else. The server reads neither. See
 # procedures/connector.mcp.social-linkedin.md.
 config_schema:
   type: object
@@ -32,12 +33,13 @@ config_schema:
       items: {enum: [user_consent]}
       minItems: 1
       maxItems: 1
+      default: [user_consent]
       x-env: LINKEDIN_IDENTITY_MODES
     user_consent:
       type: object
       description: The LinkedIn application each person consents to.
       additionalProperties: false
-      required: [authorization_endpoint, token_endpoint, client_id, client_secret_ref, scopes]
+      required: [authorization_endpoint, token_endpoint, client_id, client_secret_ref, scopes, pkce]
       properties:
         authorization_endpoint:
           type: string
@@ -58,25 +60,40 @@ config_schema:
           pattern: "^[A-Za-z0-9]{8,32}$"
         client_secret_ref:
           type: string
-          description: Where the platform reads the application's Primary Client Secret, e.g. env:CONNECTOR_SOCIAL_LINKEDIN_CLIENT_SECRET.
+          description: >-
+            Where the platform reads the application's Primary Client Secret: the connector's own sealed one (typed once
+            in these settings), or an env: reference a platform administrator writes.
+          default: store:connector/social-linkedin/oauth_client_secret
           pattern: "^(env|store):[A-Za-z0-9_./-]{1,200}$"
         scopes:
           type: array
           description: >-
-            The permissions asked. w_member_social to publish as the person; w_organization_social, r_organization_social
-            and rw_organization_admin for the pages they administer (Community Management API); r_basicprofile to know
-            who the person is.
+            The permissions asked. w_member_social to publish as the person; openid and profile to know who the person
+            is, with an ordinary application; with the Community Management API, r_basicprofile instead, and
+            w_organization_social, r_organization_social and rw_organization_admin for the pages they administer.
           uniqueItems: true
+          default: [openid, profile, w_member_social]
           items:
             enum:
+              - openid
+              - profile
               - r_basicprofile
               - w_member_social
               - w_organization_social
               - r_organization_social
               - rw_organization_admin
           allOf:
-            - contains: {const: r_basicprofile}
             - contains: {const: w_member_social}
+            - anyOf:
+              - contains: {const: r_basicprofile}
+              - allOf:
+                - contains: {const: openid}
+                - contains: {const: profile}
+        pkce:
+          description: >-
+            Always false. LinkedIn answers invalid_client to a web application that sends a PKCE verifier with its
+            client secret; the secret and the signed state protect the exchange.
+          const: false
       x-env: LINKEDIN_USER_CONSENT
     api_version:
       type: string

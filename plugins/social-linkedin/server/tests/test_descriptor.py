@@ -25,6 +25,7 @@ CONFIG: dict[str, Any] = {
         "client_id": "86abcdefghijkl",
         "client_secret_ref": "env:CONNECTOR_SOCIAL_LINKEDIN_CLIENT_SECRET",
         "scopes": ["r_basicprofile", "w_member_social", "w_organization_social"],
+        "pkce": False,
     },
 }
 WRITES = {"publish_post", "delete_post"}
@@ -98,6 +99,18 @@ def test_a_complete_configuration_is_accepted() -> None:
     assert errors(CONFIG) == []
 
 
+def test_the_scopes_of_an_ordinary_application_are_enough() -> None:
+    config = copy.deepcopy(CONFIG)
+    config["user_consent"]["scopes"] = ["openid", "profile", "w_member_social"]
+    assert errors(config) == []
+    fields = descriptor()["config_schema"]["properties"]["user_consent"]["properties"]
+    assert fields["scopes"]["default"] == config["user_consent"]["scopes"], "what the console proposes"
+    config["user_consent"]["client_secret_ref"] = fields["client_secret_ref"]["default"]
+    assert errors(config) == []
+    del config["user_consent"]["pkce"]
+    assert errors(config), "left out, the platform would send a verifier LinkedIn refuses"
+
+
 @pytest.mark.parametrize(
     ("path", "value"),
     [
@@ -106,6 +119,10 @@ def test_a_complete_configuration_is_accepted() -> None:
         (("user_consent", "token_endpoint"), "https://www.linkedin.com.evil.example/oauth/v2/accessToken"),
         (("user_consent", "scopes"), ["r_basicprofile", "w_member_social", "r_emailaddress"]),
         (("user_consent", "scopes"), ["w_organization_social"]),
+        (("user_consent", "scopes"), ["openid", "w_member_social"]),
+        (("user_consent", "scopes"), ["openid", "profile"]),
+        (("user_consent", "scopes"), ["openid", "profile", "email", "w_member_social"]),
+        (("user_consent", "pkce"), True),
         (("user_consent", "client_secret_ref"), "the-secret-itself"),
         (("daily_post_limit",), 1000),
     ],

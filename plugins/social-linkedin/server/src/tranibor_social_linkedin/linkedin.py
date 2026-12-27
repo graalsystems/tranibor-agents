@@ -2,8 +2,9 @@
 """LinkedIn's REST API, as the person the call is made for.
 
 Every request carries the person's own token and nothing else: the server has no identity of its own. The paths are
-LinkedIn's versioned API (`/rest/...`, `LinkedIn-Version`, Rest.li 2.0) and, for who the person is, `/v2/me` (then
-`/v2/userinfo` when the application has only the OpenID Connect product).
+LinkedIn's versioned API (`/rest/...`, `LinkedIn-Version`, Rest.li 2.0); for who the person is, `/v2/me` (then
+`/v2/userinfo` when the application has only the OpenID Connect product); and `/v2/ugcPosts`, the share API LinkedIn
+documents for an application with the self-serve "Share on LinkedIn" product alone. The `/v2` paths carry no version.
 
 What each status means for the caller:
 
@@ -69,10 +70,11 @@ class LinkedIn:
             url = f"{url}?{query}"
         headers = {
             "Authorization": f"Bearer {token}",
-            "LinkedIn-Version": self.api_version,
             "X-Restli-Protocol-Version": "2.0.0",
             "Accept": "application/json",
         }
+        if path.startswith("/rest/"):
+            headers["LinkedIn-Version"] = self.api_version
         try:
             async with httpx.AsyncClient(transport=self.transport, timeout=TIMEOUT) as http:
                 response = await http.request(method, url, headers=headers, json=body)

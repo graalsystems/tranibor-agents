@@ -3,9 +3,9 @@
 
     TRANIBOR_LIVE_SOCIAL_LINKEDIN_TOKEN=<a member's access token> uv run pytest tests/live -q
 
-- The token is the member's, from the organisation's LinkedIn application with the Community Management product
-  (the only one that gives the refresh token the platform keeps). Without a write variable the suite only READS:
-  who the member is and which pages they administer (`list_authors`), and the provider's description.
+- The token is the member's, from the organisation's LinkedIn application: the two self-serve products are enough to
+  publish as the member, the Community Management product adds their pages. Without a write variable the suite only
+  READS: who the member is and which pages they administer (`list_authors`), and the provider's description.
 - `TRANIBOR_LIVE_SOCIAL_LINKEDIN_WRITE_AUTHOR=<an author_id from list_authors>` also publishes ONE post as that
   author, saying it is an automated check, then deletes it (in a `finally`). Prefer a page you administer: a page's
   post is read back (text, figures, comments) and a replay from a fresh process finds it on the page; a member's post

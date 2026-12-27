@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-linkedin
-  version: 0.1.3
+  version: 0.2.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -24,8 +24,13 @@ metadata:
   # 0.1.2: the README says how server/tests/live reads the member and their pages, and writes only on an explicit
   # author.
   # 0.1.3: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
-  # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
-  core: ">=0.34.3,<1.0.0"
+  # 0.2.0: an ordinary LinkedIn application is enough for a person to publish as themselves ("Share on LinkedIn" and
+  # "Sign In with LinkedIn using OpenID Connect", both self-serve): the scopes `openid` and `profile` are accepted in
+  # place of `r_basicprofile`, `user_consent.pkce: false` is required, and a post LinkedIn refuses on its versioned
+  # Posts API goes through the share API documented for such an application. A page still needs the Community
+  # Management API. The floor moves to core 0.34.9, the first release that keeps a person connected to a source that
+  # sends no refresh token and that leaves PKCE out when the connector says so (core ADR 0388).
+  core: ">=0.34.9,<1.0.0"
 requires:
   plugins:
     - {name: social, version: ">=0.1.0,<1.0.0"}

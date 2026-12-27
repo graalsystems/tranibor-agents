@@ -6,6 +6,10 @@ What LinkedIn gives, and so what this provider proves:
 - **Authors.** The person (`urn:li:person:<id>`, from `/v2/me`, else `/v2/userinfo`) and the pages they administer
   (`organizationAcls`, the roles `ADMINISTRATOR` and `CONTENT_ADMINISTRATOR`, approved). Without the page permission
   the person alone is listed.
+- **A person's post without the Community Management API.** It is sent to the versioned Posts API first. When LinkedIn
+  refuses it there as forbidden (nothing was created), it goes once to the share API documented for the self-serve
+  "Share on LinkedIn" product (`/v2/ugcPosts`), which takes the text as it is written. A deletion does the same.
+  Never for a page, and never after any other answer: a post whose fate is unknown is not sent twice.
 - **Idempotence of `publish_post`.** LinkedIn takes no idempotency key. The server remembers each `action_key` it
   published in its process, and, for a page, also reads the page's latest posts and finds one with the same text
   published in the last 24 hours: a replay after a restart publishes nothing on a page. For a member, LinkedIn lets
@@ -24,6 +28,8 @@ from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
+import httpx
 
 from .config import Settings
 from .errors import Failure, refused
@@ -344,7 +350,7 @@ class Social:
         }
         if article is not None:
             body["content"] = {"article": article}
-        response = await self.linkedin.request(token, "POST", "/rest/posts", body=body)
+        response = await self._send_post(token, author, text, article, body)
         urn = response.headers.get("x-restli-id") or response.headers.get("x-linkedin-id") or ""
         if not urn.startswith(("urn:li:share:", "urn:li:ugcPost:")):
             raise Failure("backend_error", "LinkedIn published but did not say the post's id: check the page")
@@ -354,6 +360,43 @@ class Social:
         post["published_at"] = self.clock().strftime("%Y-%m-%dT%H:%M:%SZ")
         self._remember(action_key, post)
         return {"post_id": urn, "created": True, "post": post}
+
+    async def _send_post(
+        self, token: str, author: str, text: str, article: dict[str, Any] | None, body: dict[str, Any]
+    ) -> httpx.Response:
+        try:
+            return await self.linkedin.request(token, "POST", "/rest/posts", body=body)
+        except Failure as failure:
+            if not (author.startswith("urn:li:person:") and str(failure).startswith("refused: forbidden")):
+                raise
+        share: dict[str, Any] = {
+            "shareCommentary": {"text": text},
+            "shareMediaCategory": "NONE" if article is None else "ARTICLE",
+        }
+        if article is not None:
+            card = {"status": "READY", "originalUrl": article["source"], "title": {"text": article["title"]}}
+            if "description" in article:
+                card["description"] = {"text": article["description"]}
+            share["media"] = [card]
+        return await self.linkedin.request(
+            token,
+            "POST",
+            "/v2/ugcPosts",
+            body={
+                "author": author,
+                "lifecycleState": "PUBLISHED",
+                "specificContent": {"com.linkedin.ugc.ShareContent": share},
+                "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"},
+            },
+        )
+
+    async def _send_deletion(self, token: str, urn: str, author: str) -> None:
+        try:
+            await self.linkedin.request(token, "DELETE", f"/rest/posts/{urn_path(urn)}")
+        except Failure as failure:
+            if author.startswith("urn:li:organization:") or not str(failure).startswith("refused: forbidden"):
+                raise
+            await self.linkedin.request(token, "DELETE", f"/v2/ugcPosts/{urn_path(urn)}")
 
     def _remember(self, action_key: str, post: dict[str, Any]) -> None:
         self.published[action_key] = post
@@ -382,7 +425,7 @@ class Social:
         if author and author not in authors:
             raise refused("not_an_author", "the post's author is not one the person may publish as")
         try:
-            await self.linkedin.request(token, "DELETE", f"/rest/posts/{urn_path(urn)}")
+            await self._send_deletion(token, urn, author)
         except Failure as failure:
             if failure.code == "not_found":
                 return {"post_id": urn, "deleted": False}

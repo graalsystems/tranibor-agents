@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from tranibor_social_linkedin.fake import MEMBER_ONLY, OTHER_PAGE, PAGE, PERSON, SEEDED_POST
+from tranibor_social_linkedin.fake import MEMBER_ONLY, OTHER_PAGE, PAGE, PERSON, SEEDED_POST, SELF_SERVE
 
 from .conftest import Mcp, client
 
@@ -239,6 +239,40 @@ def test_every_call_carries_the_person_s_token_and_the_api_version(mcp: Mcp) -> 
     mcp.call("publish_post", action_key="k11", author_id=PAGE, text="x")
     for request in mcp.fake.requests:
         assert request.headers["Authorization"] == "Bearer a-persons-linkedin-token"
-        assert request.headers["LinkedIn-Version"] == "202606"
+        versioned = request.url.path.startswith("/rest/")
+        assert request.headers.get("LinkedIn-Version") == ("202606" if versioned else None)
         assert request.headers["X-Restli-Protocol-Version"] == "2.0.0"
         assert request.url.host == "api.linkedin.com"
+
+
+# ─── an ordinary application: "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect" ───
+
+
+def sent(mcp: Mcp, method: str) -> list[str]:
+    return [r.url.path for r in mcp.fake.requests if r.method == method and r.url.host == "api.linkedin.com"]
+
+
+def test_an_ordinary_application_publishes_and_deletes_as_the_person(mcp: Mcp) -> None:
+    authors = mcp.call("list_authors", person=SELF_SERVE)["authors"]
+    assert authors == [{"author_id": PERSON, "kind": "person", "name": "Camille Martin"}]
+    arguments = {"action_key": "k-self", "author_id": PERSON, "text": "1.4 is out (finally) #opensource", "link": CARD}
+    result = mcp.call("publish_post", person=SELF_SERVE, **arguments)
+    assert result["created"] is True and result["post"]["link_url"] == CARD["url"]
+    assert sent(mcp, "POST")[-2:] == ["/rest/posts", "/v2/ugcPosts"]
+    share = json.loads(mcp.fake.requests[-1].content)["specificContent"]["com.linkedin.ugc.ShareContent"]
+    assert share["shareCommentary"] == {"text": "1.4 is out (finally) #opensource"}, "as approved, nothing escaped"
+    assert share["shareMediaCategory"] == "ARTICLE" and share["media"][0]["originalUrl"] == CARD["url"]
+    assert "LinkedIn-Version" not in mcp.fake.requests[-1].headers
+
+    before = len(mcp.fake.requests)
+    assert mcp.call("publish_post", person=SELF_SERVE, **arguments)["created"] is False
+    assert len(mcp.fake.requests) == before, "a replay sends nothing"
+
+    gone = mcp.call("delete_post", person=SELF_SERVE, action_key="k-del", post_id=result["post_id"])
+    assert gone["deleted"] is True and result["post_id"] not in mcp.fake.posts
+
+
+def test_a_refusal_other_than_forbidden_is_never_sent_a_second_time(mcp: Mcp) -> None:
+    mcp.fake.rate_limit_next = True
+    assert mcp.error("publish_post", action_key="k-429", author_id=PERSON, text="Once.").startswith("rate_limited")
+    assert sent(mcp, "POST")[-1] == "/rest/posts" and "/v2/ugcPosts" not in sent(mcp, "POST")

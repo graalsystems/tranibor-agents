@@ -5,7 +5,9 @@ Camille Martin administers the page of Boréal Conseil (a fictional consultancy)
 comments and its figures. Any token reads as Camille, except:
 
 - `expired-token`: 401, as LinkedIn answers a token that is no longer good;
-- `member-only-token`: the application has no page permission (`organizationAcls` answers 403).
+- `member-only-token`: the application has no page permission (`organizationAcls` answers 403);
+- `self-serve-token`: the application has the two self-serve products only: no `/v2/me`, no page, and a versioned
+  Posts API that refuses it, so that the share API (`/v2/ugcPosts`) is what publishes and deletes.
 
 A member's post cannot be read back (403), as LinkedIn answers an application without the member-read permission.
 `rate_limit_next` makes the next publication answer 429. `requests` records every call, for the tests.
@@ -29,6 +31,7 @@ SEEDED_POST = "urn:li:share:7000000000000000001"
 #: The tokens the fake answers differently (names of test tokens, not secrets).
 EXPIRED = "expired-token"
 MEMBER_ONLY = "member-only-token"
+SELF_SERVE = "self-serve-token"
 
 
 def _ms(when: datetime) -> int:
@@ -96,6 +99,20 @@ class FakeLinkedIn:
             return httpx.Response(426, json={"code": "VERSION_MISSING"})
         query = {k: v[0] for k, v in parse_qs(urlsplit(str(request.url)).query).items()}
         method = request.method
+        if token == SELF_SERVE and (path == "/v2/me" or path.startswith("/rest/")):
+            return httpx.Response(403, json={"code": "ACCESS_DENIED", "serviceErrorCode": 100})
+        if method == "GET" and path == "/v2/userinfo":
+            return httpx.Response(200, json={"sub": PERSON.rsplit(":", 1)[1], "name": "Camille Martin"})
+        if path == "/v2/ugcPosts" and method == "POST":
+            return self._share(json.loads(request.content))
+        if path.startswith("/v2/ugcPosts/") and method == "DELETE":
+            urn = unquote(path.removeprefix("/v2/ugcPosts/"))
+            if urn not in self.posts:
+                return httpx.Response(404, json={"code": "NOT_FOUND"})
+            if self.posts[urn]["author"] != PERSON:
+                return httpx.Response(403, json={"code": "ACCESS_DENIED"})
+            del self.posts[urn]
+            return httpx.Response(204)
         if method == "GET" and path == "/v2/me":
             return httpx.Response(
                 200,
@@ -157,6 +174,22 @@ class FakeLinkedIn:
             elements = [{"totalShareStatistics": figures}] if figures else []
             return httpx.Response(200, json={"elements": elements})
         return httpx.Response(404, json={"code": "NO_SUCH_PATH"})
+
+    def _share(self, body: dict[str, Any]) -> httpx.Response:
+        if body.get("author") != PERSON:
+            return httpx.Response(403, json={"code": "ACCESS_DENIED"})
+        if set(body) != {"author", "lifecycleState", "specificContent", "visibility"}:
+            return httpx.Response(422, json={"code": "UNPROCESSABLE"})
+        share = body["specificContent"]["com.linkedin.ugc.ShareContent"]
+        urn, now = f"urn:li:share:{next(self.ids)}", _ms(self.clock())
+        self.posts[urn] = {
+            "id": urn,
+            "author": PERSON,
+            "commentary": share["shareCommentary"]["text"],
+            "createdAt": now,
+            "publishedAt": now,
+        }
+        return httpx.Response(201, headers={"x-restli-id": urn})
 
     def _publish(self, body: dict[str, Any], token: str) -> httpx.Response:
         if self.rate_limit_next:

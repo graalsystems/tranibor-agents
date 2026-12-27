@@ -26,6 +26,8 @@ WRITTEN = (
     "create_record",
     "update_records",
     "delete_record",
+    "bulk_update_records",
+    "bulk_delete_records",
     "decide_reports",
     "set_flag",
     "attach_document",
@@ -61,7 +63,7 @@ async def test_every_served_tool_is_declared_and_is_the_profiles(world: World) -
     assert set(served) - RECORD_OPERATIONS == set(operations()) == set(OPERATIONS) == every_tool
     # time-billing 19, hr-admin 5 (two shared with time-billing), crm 11, expenses 3 and purchases 5 (`get_provider`
     # shared)
-    assert len(served) - 22 == 38 == 19 + 5 - len(SHARED) + 11 - 1 + 3 - 1 + 5 - 1
+    assert len(served) - 26 == 38 == 19 + 5 - len(SHARED) + 11 - 1 + 3 - 1 + 5 - 1
     for name, op in operations().items():
         for owner in declared_by(name):
             assert op["access"] == tool(name, owner)["access"] == ("read" if name in READS else "write"), name

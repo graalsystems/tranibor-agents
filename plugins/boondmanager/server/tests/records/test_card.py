@@ -193,6 +193,8 @@ async def test_a_write_not_confirmed_says_what_it_would_do_and_writes_nothing(op
         ("create_record", {"record_type": "company", "fields": {"name": "New"}}),
         ("update_records", {"record_type": "company", "changes": changes}),
         ("delete_record", {"record_type": "company", "id": "2", "name": "Contoso"}),
+        ("bulk_update_records", {"record_type": "company", "ids": ["2"], "set": {"town": "Lyon"}}),
+        ("bulk_delete_records", {"record_type": "company", "records": [{"id": "2", "name": "Contoso"}]}),
         ("decide_reports", {"record_type": "times_report", "decision": "validate", "ids": ["1"]}),
         ("set_flag", {"flag_id": "1", "record_type": "company", "ids": ["2"]}),
         ("attach_document", {"record_type": "company", "id": "1", "file_name": "a.md", "text": "x"}),

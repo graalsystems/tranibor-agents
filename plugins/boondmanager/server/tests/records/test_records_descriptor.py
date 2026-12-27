@@ -14,7 +14,7 @@ from tranibor_boondmanager.records.registry import FAMILIES, FORBIDDEN, WRITABLE
 
 PLUGIN = Path(__file__).resolve().parents[3]
 DESCRIPTOR = PLUGIN / "servers" / "boondmanager.yaml"
-RESENT = {"update_records", "decide_reports", "set_flag"}
+RESENT = {"update_records", "bulk_update_records", "bulk_delete_records", "decide_reports", "set_flag"}
 WRITES = {"create_record", "delete_record", "attach_document", "delete_document", *RESENT}
 
 
@@ -50,6 +50,7 @@ def test_every_write_waits_for_a_person_and_has_its_preview() -> None:
         assert preview["input_schema"]["required"] == listed[name]["input_schema"]["required"]
     assert {n for n, op in listed.items() if "destructive" in op.get("effects", [])} == {
         "delete_record",
+        "bulk_delete_records",
         "delete_document",
     }
     assert {name for name, op in listed.items() if "platform_arguments" in op} == RESENT

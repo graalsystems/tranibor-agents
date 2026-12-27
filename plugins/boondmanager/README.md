@@ -7,7 +7,7 @@ The BoondManager provider of five profiles: [`time-billing`](../time-billing) (`
 the eleven of the third (nine reads, two governed writes, `get_provider` shared), the three of the fourth
 (`list_expense_types` and the governed write `record_card_expenses`, `get_provider` shared) and the five of the fifth
 (three reads and the governed writes `open_card_purchase` and `record_card_month`, `get_provider` shared):
-thirty-eight tools, for a services company's BoondManager. Since 0.11.0 it also serves twenty-two generic tools over any
+thirty-eight tools, for a services company's BoondManager. Since 0.11.0 it also serves twenty-six generic tools over any
 record ([below](#any-record-as-a-person)). It brings no agent and no workflow; agents name a profile, never the product.
 
 - **Reads and writes go through BoondManager's REST API**, signed with the token of the member the call is made for, so
@@ -39,7 +39,7 @@ record ([below](#any-record-as-a-person)). It brings no agent and no workflow; a
 
 ## Any record, as a person
 
-For a person and their assistant, not for a workflow: search, read, create, change up to fifty at a time, delete. Each
+For a person and their assistant, not for a workflow: search, read, create, change, delete, one by one or by lists. Each
 call is signed with that person's own token, so BoondManager applies their rights: two people of the same connector see
 and do different things. It opens writes only once an administrator lists the types.
 
@@ -55,7 +55,9 @@ and do different things. It opens writes only once an administrator lists the ty
 | `read_document` 🔒 `documents` | The text of an attached file: PDF with a text layer, Word, text |
 | `create_record` ✋ | One record |
 | `update_records` ✋ | One to fifty records of one type, under one approval |
+| `bulk_update_records` ✋ | The same new values (a state, a manager, an agency) on up to a hundred records, under one approval |
 | `delete_record` ✋ | One record, under its exact name |
+| `bulk_delete_records` ✋ | Up to a hundred records, each under its exact name, under one approval |
 | `decide_reports` ✋ 🔒 | Validate, reject or reopen up to fifty timesheets, expense reports or leave requests |
 | `set_flag` ✋ | Put a flag on up to fifty records, or take it off |
 | `attach_document` ✋ 🔒 `documents` | One file of at most 1 MB |
@@ -69,7 +71,12 @@ card, what would change in words (`state: Client (1) → Archived (2)`). 🔒 re
   the same check runs again before the write. In a batch, one record that cannot be changed stops the card, and the
   answer says which to leave out. This needs `confirm_argument` set to `confirm`: the server does not start with types
   open to writing and without it.
-- **Closed by default.** `writable_record_types` lists the types to open; `allow_delete` is separate.
+- **A long list is one card.** The card of a bulk change counts the records and tells once, for all those it is true of,
+  what changes (`state: Client (1) → Archived (2), for these 90:`), then names them. The card of a bulk deletion counts
+  the records and names every one; names too long for a hundred of them mean fewer records, never a shorter card. One
+  that fails, or no longer has the approved name, is left alone and stops no other. A hundred records are about three
+  hundred BoondManager calls: a batch the day's budget cannot finish is refused before its card.
+- **Closed by default.** `writable_record_types` lists the types to open; `allow_delete` opens deletions, separately.
 - **A change states what it replaces.** Each record is read again just before it is written. One whose value is no longer
   the one stated in `was` is left alone and reported. The answer gives `before` and `after`: sending them back swapped
   undoes the change, lines added or removed included.
@@ -129,6 +136,9 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.12.0** - long lists. `bulk_update_records` gives the same new values to up to a hundred records, and
+  `bulk_delete_records` deletes up to a hundred, each under its exact name. One approval per call, on a card that names
+  every record. Deletions stay closed until `allow_delete` is true. Nothing else changes.
 - **0.11.0** - the `boondmanager-records` plugin joins this one: one connector, one token per person, one budget. Its
   twenty-two generic tools are served beside the profiles', unchanged, and only read until `writable_record_types` lists
   types. Opening types needs `confirm_argument` and `verify_member_identity`: the server does not start without them. New

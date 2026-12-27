@@ -141,7 +141,7 @@ flowchart LR
 
 | Plugin | What it does |
 | :-- | :-- |
-| [`boondmanager`](plugins/boondmanager) | Beside the five profiles, BoondManager's records as each person, with their own token: search, read, create, change up to fifty at a time, delete, decide on reports, attach files; every write approved on a card that shows what changes, sensitive data closed until opened 🧪 |
+| [`boondmanager`](plugins/boondmanager) | Beside the five profiles, BoondManager's records as each person, with their own token: search, read, create, change, delete, one by one or by lists of up to a hundred, decide on reports, attach files; every write approved on a card that shows what changes, sensitive data closed until opened 🧪 |
 | [`month-end-close`](plugins/month-end-close) | A data platform job reconciles invoices, ledger and bank lines; each exception above a materiality threshold goes to its owner; a person accepts the close |
 | [`procurement`](plugins/procurement) | Compare supplier offers without trusting a model with arithmetic: a job computes every number, the memo quotes only measured amounts, a buyer or a committee awards |
 | [`procurement-operations`](plugins/procurement-operations) | A purchasing department's governed writes (supplier onboarding approved by two people, purchase requests, contract renewals), over a fake backend and Odoo |

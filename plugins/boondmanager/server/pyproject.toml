@@ -1,6 +1,6 @@
 [project]
 name = "tranibor-boondmanager"
-version = "0.11.0"
+version = "0.12.0"
 description = "MCP server for BoondManager (time, orders, invoices, expenses, HR administration, CRM), implementing the time-billing, hr-admin, crm, expenses and purchases profiles, and any record read and written as a person, governed by Tranibor."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

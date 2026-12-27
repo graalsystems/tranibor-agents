@@ -19,6 +19,7 @@ from pydantic import SecretStr
 from tranibor_boondmanager.counter import CallCounter
 from tranibor_boondmanager.errors import BackendError, Conflict, NotFound
 from tranibor_boondmanager.member import acting_with
+from tranibor_boondmanager.records.bulk import Bulk
 from tranibor_boondmanager.records.client import BoondClient
 from tranibor_boondmanager.records.records import Records
 from tranibor_boondmanager.records.registry import FAMILIES, TYPES, WRITABLE
@@ -89,6 +90,20 @@ async def test_a_batch_of_companies_and_a_missing_one(records: Records) -> None:
     done = await records.update("company", [*changes, {"id": "999999", "set": {"website": "x"}}])
     assert done["failed"] == 1 and done["updated"] + done["unchanged"] == len(ids)
     assert "not_found" in done["records"][-1]["problem"]
+
+
+async def test_a_list_takes_one_value_and_is_deleted(records: Records) -> None:
+    bulk = Bulk(records)
+    made = [await records.create("company", {"name": f"Example {n}", "state": 1}) for n in range(3)]
+    ids = [record["id"] for record in made]
+    other = next(code["code"] for code in (await records.words("state.company"))["codes"] if code["code"] != 1)
+    await bulk.preview_update("company", ids, {"state": other}, {"state": [1]})
+    assert (await bulk.update("company", ids, {"state": other}, {"state": [1]}))["updated"] == 3
+    assert (await records.get("company", ids[0]))["fields"]["state"] == other
+    listed = [{"id": record["id"], "name": record["name"]} for record in made]
+    await bulk.preview_delete("company", listed)
+    assert (await bulk.delete("company", listed))["deleted"] == 3
+    assert (await bulk.delete("company", listed))["already_gone"] == 3
 
 
 @pytest.mark.parametrize("record_type", [n for n, e in TYPES.items() if e.searchable and n != "action"])

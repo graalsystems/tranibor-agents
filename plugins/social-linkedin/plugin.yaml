@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # The social-linkedin plugin: the LinkedIn provider of the `social/social@1` profile (plugin `social`). It brings one MCP
-# server, `social-linkedin`, that serves the profile's seven operations on LinkedIn's Posts API, as each person with
+# server, `social-linkedin`, that serves the profile's seven operations and a post over files on LinkedIn, as each person with
 # their own consent (the person, and the pages they administer), and the procedure that connects it. It brings no
 # agent and no template: the agents that publish name the profile, never this network, so another network is another
 # provider without changing a workflow.
@@ -10,13 +10,13 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-linkedin
-  version: 0.2.0
+  version: 0.3.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
     LinkedIn as a social network an organisation publishes on, as each person with their own consent: the authors they
     may publish as (themselves, the pages they administer), a page's posts, comments and figures, and, each under a
-    person's approval, publishing a post and deleting it. Implements social@1. No engagement, no message.
+    person's approval, publishing a post (a text, a link, images, a PDF carousel or a video) and deleting it. Implements social@1. No engagement, no message.
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.33.4: `user_consent` connected accounts with a revocation endpoint, and the floor of the `social` profile.
   # 0.1.1: the help of user_consent.client_id ends with the page where the value is found (LinkedIn developer portal); a console that links an https address
@@ -30,6 +30,10 @@ metadata:
   # Posts API goes through the share API documented for such an application. A page still needs the Community
   # Management API. The floor moves to core 0.34.9, the first release that keeps a person connected to a source that
   # sends no refresh token and that leaves PKCE out when the connector says so (core ADR 0388).
+  # 0.3.0: `publish_media_post`, a post over images, a PDF carousel or an MP4 video, a tool of this provider beside the
+  # profile's. The file is an output of the workflow, which a core that carries files in an action (core ADR 0397)
+  # puts in the call; an older core refuses the action and everything else works as before. The server also reaches
+  # www.linkedin.com, where LinkedIn has files sent.
   core: ">=0.34.9,<1.0.0"
 requires:
   plugins:

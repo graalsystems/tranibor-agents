@@ -20,14 +20,15 @@ What each status means for the caller:
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
-from .config import API_URL
+from .config import API_URL, UPLOAD_HOSTS
 from .errors import Failure, refused
 
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+UPLOAD_TIMEOUT = httpx.Timeout(120.0, connect=5.0)
 
 
 def urn_path(urn: str) -> str:
@@ -44,6 +45,32 @@ def _error_code(response: httpx.Response) -> str:
         return ""
     code = body.get("code") or body.get("serviceErrorCode") or ""
     return str(code)[:60]
+
+
+def _checked(response: httpx.Response) -> httpx.Response:
+    """The answer, or what its status means for the caller (the module's list)."""
+    status = response.status_code
+    if status < 400:
+        return response
+    code = _error_code(response)
+    detail = f" ({code})" if code else ""
+    if status == 401:
+        raise Failure(
+            "identity_unavailable",
+            "LinkedIn refused the person's token: they reconnect their LinkedIn account in Tranibor",
+            status,
+        )
+    if status == 403:
+        raise refused("forbidden", f"LinkedIn refused this for the person or the application{detail}")
+    if status in (404, 410):
+        raise Failure("not_found", f"LinkedIn has no such object{detail}", status)
+    if status == 409:
+        raise Failure("conflict", f"LinkedIn refused it as a conflict{detail}", status)
+    if status == 429:
+        raise Failure("rate_limited", "LinkedIn asked to wait: try again later, not at once", status)
+    if status < 500:
+        raise refused("rejected", f"LinkedIn rejected the request with {status}{detail}")
+    raise Failure("backend_error", f"LinkedIn answered {status}", status)
 
 
 class LinkedIn:
@@ -80,37 +107,40 @@ class LinkedIn:
                 response = await http.request(method, url, headers=headers, json=body)
         except httpx.HTTPError:
             raise Failure("backend_error", "LinkedIn could not be reached") from None
-        status = response.status_code
-        if status < 400:
-            return response
-        code = _error_code(response)
-        detail = f" ({code})" if code else ""
-        if status == 401:
-            raise Failure(
-                "identity_unavailable",
-                "LinkedIn refused the person's token: they reconnect their LinkedIn account in Tranibor",
-                status,
-            )
-        if status == 403:
-            raise refused("forbidden", f"LinkedIn refused this for the person or the application{detail}")
-        if status in (404, 410):
-            raise Failure("not_found", f"LinkedIn has no such object{detail}", status)
-        if status == 409:
-            raise Failure("conflict", f"LinkedIn refused it as a conflict{detail}", status)
-        if status == 429:
-            raise Failure("rate_limited", "LinkedIn asked to wait: try again later, not at once", status)
-        if status < 500:
-            raise refused("rejected", f"LinkedIn rejected the request with {status}{detail}")
-        raise Failure("backend_error", f"LinkedIn answered {status}", status)
+        return _checked(response)
+
+    async def upload(self, address: Any, content: bytes, token: str | None) -> str:
+        """Puts a file at the address LinkedIn gave for it, and answers its `ETag` ("" without one). The address
+        comes in an answer: it is followed at LinkedIn's own hosts only, and never redirected."""
+        parts = urlsplit(address) if isinstance(address, str) else None
+        if parts is None or parts.scheme != "https" or parts.netloc not in UPLOAD_HOSTS:
+            raise Failure("backend_error", "LinkedIn gave no address of its own for the file: it was not sent")
+        headers = {"Content-Type": "application/octet-stream"}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            async with httpx.AsyncClient(transport=self.transport, timeout=UPLOAD_TIMEOUT) as http:
+                response = await http.put(str(address), headers=headers, content=content)
+        except httpx.HTTPError:
+            raise Failure("backend_error", "LinkedIn could not be reached") from None
+        if response.is_redirect:
+            raise Failure("backend_error", "LinkedIn sent the file elsewhere: it was not followed")
+        return str(_checked(response).headers.get("etag") or "").strip('"')
 
     async def json(
-        self, token: str, method: str, path: str, *, query: dict[str, str] | str | None = None
+        self,
+        token: str,
+        method: str,
+        path: str,
+        *,
+        query: dict[str, str] | str | None = None,
+        body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        response = await self.request(token, method, path, query=query)
+        response = await self.request(token, method, path, query=query, body=body)
         try:
-            body = response.json()
+            answer = response.json()
         except ValueError:
             raise Failure("backend_error", "LinkedIn answered something that is not JSON") from None
-        if not isinstance(body, dict):
+        if not isinstance(answer, dict):
             raise Failure("backend_error", "LinkedIn answered something that is not an object")
-        return body
+        return answer

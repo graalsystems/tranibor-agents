@@ -23,9 +23,11 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 TOKEN_ENVS = ("TRANIBOR_SERVER_TOKEN", "CHOREGOS_SERVER_TOKEN")
 INSECURE_DEV_ENVS = ("TRANIBOR_SERVER_INSECURE_DEV", "CHOREGOS_SERVER_INSECURE_DEV")
 
-#: The only host the server calls. Fixed, not configurable: an administrator cannot point a person's token at another
-#: host.
+#: The API every call goes to. Fixed, not configurable: an administrator cannot point a person's token at another host.
 API_URL = "https://api.linkedin.com"
+#: Where LinkedIn has a file sent: `www.linkedin.com/dms-uploads` for the versioned API, `api.linkedin.com/mediaUpload`
+#: for the share API. An address anywhere else is refused.
+UPLOAD_HOSTS = frozenset({"api.linkedin.com", "www.linkedin.com"})
 #: LinkedIn's versioned API (`LinkedIn-Version: YYYYMM`). LinkedIn supports a version for at least a year after it
 #: ships; the connector's `api_version` moves it without a new image.
 DEFAULT_API_VERSION = "202606"

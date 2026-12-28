@@ -10,8 +10,9 @@ Two tokens, two jobs:
   sends to LinkedIn. A tool call without it fails with `identity_unavailable` before anything is sent: the server has
   no identity of its own. `get_provider` and listing the tools need no person.
 
-The seven tools are the `social/social@1` profile's, declared in `servers/social-linkedin.yaml`; the two writes are
-under `human_approval`, and the platform refuses a tool not declared there.
+Seven tools are the `social/social@1` profile's and `publish_media_post` is this provider's own, all declared in
+`servers/social-linkedin.yaml`. The three writes are under `human_approval`, and the platform refuses a tool not
+declared there.
 """
 
 from __future__ import annotations
@@ -39,11 +40,15 @@ from .config import Settings
 from .errors import Failure
 from .fake import FakeLinkedIn
 from .linkedin import LinkedIn
+from .media import FILE_PATTERN, MAX_IMAGES
 from .tools import DEFAULT_PAGE, Social
 
 HEALTH_PATH = "/healthz"
 USER_TOKEN_HEADER = "X-Tranibor-User-Token"  # noqa: S105 - a header name
 MAX_USER_TOKEN = 16 * 1024
+#: The platform sends at most 32 MiB of files in one call (core ADR 0397), a third more in base64, and the texts. The
+#: SDK's own ceiling is 4 MiB: a short video would not pass.
+MAX_BODY = 48 * 1024 * 1024
 
 log = structlog.get_logger("tranibor_social_linkedin")
 
@@ -66,6 +71,16 @@ class Link(BaseModel):
     url: str = Field(description="An https address, for example the article on the organisation's own site.")
     title: str | None = Field(default=None, description="The card's title; LinkedIn needs one.")
     description: str | None = None
+
+
+class MediaFile(BaseModel):
+    """One file under the post."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    file: str = Field(pattern=FILE_PATTERN, description="A PNG, JPEG or GIF image, a PDF or an MP4 video.")
+    alt_text: str | None = Field(default=None, description="What an image shows, for who cannot see it.")
+    title: str | None = Field(default=None, description="The title over a document or a video; a document needs one.")
 
 
 def configure_logging() -> None:
@@ -227,6 +242,23 @@ def build_server(runtime: Runtime) -> MCPServer:
         )
 
     @server.tool()
+    async def publish_media_post(
+        ctx: Context,
+        action_key: str,
+        author_id: str,
+        text: str,
+        media: Annotated[list[MediaFile], Field(min_length=1, max_length=MAX_IMAGES)],
+    ) -> dict[str, Any]:
+        """Publishes a post over 1 to 20 images, or one PDF (a carousel of its pages, `title` required), or one MP4
+        video, public at once, as one of `list_authors`. A person approves it first. `action_key` is the platform's
+        idempotency key: the same key never publishes twice."""
+        files = [entry.model_dump(exclude_none=True) for entry in media]
+        return await _run(
+            "publish_media_post",
+            lambda: social.publish_media_post(user_token(ctx.headers), action_key, author_id, text, files),
+        )
+
+    @server.tool()
     async def delete_post(ctx: Context, action_key: str, post_id: str, reason: str | None = None) -> dict[str, Any]:
         """Deletes a post of an author the person may publish as (the compensation of `publish_post`). A person
         approves it first. A post already gone answers `deleted: false`. `reason` is never sent to LinkedIn."""
@@ -249,6 +281,7 @@ def build_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
+        max_request_body_size=MAX_BODY,
         host="0.0.0.0",  # noqa: S104 - in a pod; the platform's NetworkPolicy admits only the API
     )
 

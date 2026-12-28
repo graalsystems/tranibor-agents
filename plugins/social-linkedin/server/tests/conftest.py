@@ -36,7 +36,9 @@ def profile() -> dict[str, Any]:
 def conforms(tool: str, result: dict[str, Any]) -> None:
     """The result is valid under the profile's own output schema for `tool`."""
     doc = profile()
-    output = next(t["output"] for t in doc["tools"] if t["name"] == tool)
+    # This provider's own publication returns what the profile's does.
+    named = "publish_post" if tool == "publish_media_post" else tool
+    output = next(t["output"] for t in doc["tools"] if t["name"] == named)
     jsonschema.Draft202012Validator(
         {**output, "$defs": doc["$defs"]}, format_checker=jsonschema.FormatChecker()
     ).validate(result)

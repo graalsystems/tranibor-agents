@@ -12,13 +12,14 @@ from tranibor_social_linkedin.config import Settings
 
 from .conftest import BASE, MCP_HEADERS, TOKEN, Mcp
 
-PROFILE_TOOLS = {
+TOOLS = {
     "get_provider",
     "list_authors",
     "get_post",
     "list_comments",
     "get_post_stats",
     "publish_post",
+    "publish_media_post",
     "delete_post",
 }
 
@@ -49,7 +50,7 @@ def test_a_persons_token_does_not_replace_the_platforms(http: TestClient) -> Non
 
 
 def test_the_tools_are_listed_without_a_person(mcp: Mcp) -> None:
-    assert {t["name"] for t in mcp.rpc("tools/list", {})["tools"]} == PROFILE_TOOLS
+    assert {t["name"] for t in mcp.rpc("tools/list", {})["tools"]} == TOOLS
 
 
 def test_the_server_refuses_to_start_without_a_token() -> None:

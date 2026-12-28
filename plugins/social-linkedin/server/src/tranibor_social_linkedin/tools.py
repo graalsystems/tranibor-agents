@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The seven operations of `social/social@1`, on LinkedIn.
+"""The seven operations of `social/social@1`, on LinkedIn, and one of its own: `publish_media_post`.
 
 What LinkedIn gives, and so what this provider proves:
 
@@ -10,7 +10,9 @@ What LinkedIn gives, and so what this provider proves:
   refuses it there as forbidden (nothing was created), it goes once to the share API documented for the self-serve
   "Share on LinkedIn" product (`/v2/ugcPosts`), which takes the text as it is written. A deletion does the same.
   Never for a page, and never after any other answer: a post whose fate is unknown is not sent twice.
-- **Idempotence of `publish_post`.** LinkedIn takes no idempotency key. The server remembers each `action_key` it
+- **Files.** `publish_media_post` sends images, a document or a video first and the post after (`media.py`), by the
+  same two ways. It is a tool of this provider, not of the profile: other networks take other files.
+- **Idempotence of a publication.** LinkedIn takes no idempotency key. The server remembers each `action_key` it
   published in its process, and, for a page, also reads the page's latest posts and finds one with the same text
   published in the last 24 hours: a replay after a restart publishes nothing on a page. For a member, LinkedIn lets
   no ordinary application read the member's posts, so a replay after a restart of the server can publish twice:
@@ -25,7 +27,7 @@ from __future__ import annotations
 import base64
 import binascii
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -35,6 +37,7 @@ from .config import Settings
 from .errors import Failure, refused
 from .linkedin import LinkedIn, urn_path
 from .little_text import from_little_text, to_little_text
+from .media import Uploads, read_media
 
 PAGE_ROLES = frozenset({"ADMINISTRATOR", "CONTENT_ADMINISTRATOR"})
 MAX_TEXT = 3000
@@ -82,6 +85,7 @@ class Social:
     def __init__(self, settings: Settings, linkedin: LinkedIn, clock: Callable[[], datetime] | None = None) -> None:
         self.settings = settings
         self.linkedin = linkedin
+        self.uploads = Uploads(linkedin)
         self.clock = clock or (lambda: datetime.now(UTC))
         #: action_key -> the post it published (this process only).
         self.published: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -275,8 +279,11 @@ class Social:
             )
         self.posts_today += 1
 
-    async def _same_post_on_the_page(self, token: str, author: str, commentary: str) -> dict[str, Any] | None:
-        """A post of `author` with this exact commentary in the last 24 hours, when LinkedIn lets us read them."""
+    async def _same_post_on_the_page(
+        self, token: str, author: str, commentary: str, shows: str | None
+    ) -> dict[str, Any] | None:
+        """A post of `author` with this exact commentary and the same kind of content (`shows`: `article`, `media`,
+        `multiImage` or nothing) in the last 24 hours, when LinkedIn lets us read them."""
         if not author.startswith("urn:li:organization:"):
             return None
         try:
@@ -294,6 +301,9 @@ class Social:
         for element in latest.get("elements") or []:
             if not isinstance(element, dict) or element.get("commentary") != commentary:
                 continue
+            content = element.get("content")
+            if (next(iter(content), None) if isinstance(content, dict) else None) != shows:
+                continue  # the same words over something else: another post
             created = element.get("createdAt")
             if isinstance(created, int) and datetime.fromtimestamp(created / 1000, tz=UTC) >= since:
                 return element
@@ -302,19 +312,9 @@ class Social:
     async def publish_post(
         self, token: str, action_key: str, author_id: str, text: str, link: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        if not action_key or not action_key.strip():
-            raise refused("invalid", "`action_key` is the platform's idempotency key and is required")
-        if action_key in self.published:
-            return {
-                "post_id": self.published[action_key]["post_id"],
-                "created": False,
-                "post": self.published[action_key],
-            }
-        author = _check_urn(author_id, "author_id", ("person", "organization"))
-        if not text or not text.strip():
-            raise refused("invalid", "`text` is required")
-        if len(text) > MAX_TEXT:
-            raise refused("too_long", f"LinkedIn takes at most {MAX_TEXT} characters; this text has {len(text)}")
+        if (already := self._already(action_key)) is not None:
+            return already
+        author = self._readable(author_id, text)
         article: dict[str, Any] | None = None
         if link is not None:
             url = str(link.get("url") or "")
@@ -326,16 +326,96 @@ class Social:
             article = {"source": url, "title": title[:200]}
             if link.get("description"):
                 article["description"] = str(link["description"])[:300]
+
+        async def versioned() -> dict[str, Any] | None:
+            return None if article is None else {"article": article}
+
+        async def share() -> dict[str, Any]:
+            if article is None:
+                return {"shareMediaCategory": "NONE"}
+            card = {"status": "READY", "originalUrl": article["source"], "title": {"text": article["title"]}}
+            if "description" in article:
+                card["description"] = {"text": article["description"]}
+            return {"shareMediaCategory": "ARTICLE", "media": [card]}
+
+        shows = None if article is None else "article"
+        return await self._publish(token, action_key, author, text, shows, versioned, share, article)
+
+    async def publish_media_post(
+        self, token: str, action_key: str, author_id: str, text: str, media: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """A post over images, a document or a video. The files go first: a post that fails leaves nothing public."""
+        if (already := self._already(action_key)) is not None:
+            return already
+        author = self._readable(author_id, text)
+        files = read_media(media)
+        return await self._publish(
+            token,
+            action_key,
+            author,
+            text,
+            "multiImage" if len(files) > 1 else "media",
+            lambda: self.uploads.versioned(token, author, files),
+            lambda: self.uploads.share(token, author, files),
+        )
+
+    def _already(self, action_key: str) -> dict[str, Any] | None:
+        if not action_key or not action_key.strip():
+            raise refused("invalid", "`action_key` is the platform's idempotency key and is required")
+        post = self.published.get(action_key)
+        return None if post is None else {"post_id": post["post_id"], "created": False, "post": post}
+
+    @staticmethod
+    def _readable(author_id: str, text: str) -> str:
+        """The author, once it and the text are ones LinkedIn could take."""
+        author = _check_urn(author_id, "author_id", ("person", "organization"))
+        if not text or not text.strip():
+            raise refused("invalid", "`text` is required")
+        if len(text) > MAX_TEXT:
+            raise refused("too_long", f"LinkedIn takes at most {MAX_TEXT} characters; this text has {len(text)}")
+        return author
+
+    async def _publish(
+        self,
+        token: str,
+        action_key: str,
+        author: str,
+        text: str,
+        shows: str | None,
+        versioned: Callable[[], Awaitable[dict[str, Any] | None]],
+        share: Callable[[], Awaitable[dict[str, Any]]],
+        article: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         authors = {a["author_id"] for a in (await self.list_authors(token))["authors"]}
         if author not in authors:
             raise refused("not_an_author", "the person may not publish as this author on LinkedIn (see `list_authors`)")
         commentary = to_little_text(text)
-        existing = await self._same_post_on_the_page(token, author, commentary)
+        existing = await self._same_post_on_the_page(token, author, commentary, shows)
         if existing is not None:
             post = self._post(existing)
             self._remember(action_key, post)
             return {"post_id": post["post_id"], "created": False, "post": post}
         self._count_a_post()
+        response = await self._send_post(token, author, text, commentary, versioned, share)
+        urn = response.headers.get("x-restli-id") or response.headers.get("x-linkedin-id") or ""
+        if not urn.startswith(("urn:li:share:", "urn:li:ugcPost:")):
+            raise Failure("backend_error", "LinkedIn published but did not say the post's id: check the page")
+        post = {"post_id": urn, "author_id": author, "text": text, "url": post_url(urn)}
+        if article is not None:
+            post["link_url"] = article["source"]
+        post["published_at"] = self.clock().strftime("%Y-%m-%dT%H:%M:%SZ")
+        self._remember(action_key, post)
+        return {"post_id": urn, "created": True, "post": post}
+
+    async def _send_post(
+        self,
+        token: str,
+        author: str,
+        text: str,
+        commentary: str,
+        versioned: Callable[[], Awaitable[dict[str, Any] | None]],
+        share: Callable[[], Awaitable[dict[str, Any]]],
+    ) -> httpx.Response:
         body: dict[str, Any] = {
             "author": author,
             "commentary": commentary,
@@ -348,36 +428,14 @@ class Social:
             "lifecycleState": "PUBLISHED",
             "isReshareDisabledByAuthor": False,
         }
-        if article is not None:
-            body["content"] = {"article": article}
-        response = await self._send_post(token, author, text, article, body)
-        urn = response.headers.get("x-restli-id") or response.headers.get("x-linkedin-id") or ""
-        if not urn.startswith(("urn:li:share:", "urn:li:ugcPost:")):
-            raise Failure("backend_error", "LinkedIn published but did not say the post's id: check the page")
-        post = {"post_id": urn, "author_id": author, "text": text, "url": post_url(urn)}
-        if article is not None:
-            post["link_url"] = article["source"]
-        post["published_at"] = self.clock().strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._remember(action_key, post)
-        return {"post_id": urn, "created": True, "post": post}
-
-    async def _send_post(
-        self, token: str, author: str, text: str, article: dict[str, Any] | None, body: dict[str, Any]
-    ) -> httpx.Response:
         try:
+            if (content := await versioned()) is not None:
+                body["content"] = content
             return await self.linkedin.request(token, "POST", "/rest/posts", body=body)
         except Failure as failure:
             if not (author.startswith("urn:li:person:") and str(failure).startswith("refused: forbidden")):
                 raise
-        share: dict[str, Any] = {
-            "shareCommentary": {"text": text},
-            "shareMediaCategory": "NONE" if article is None else "ARTICLE",
-        }
-        if article is not None:
-            card = {"status": "READY", "originalUrl": article["source"], "title": {"text": article["title"]}}
-            if "description" in article:
-                card["description"] = {"text": article["description"]}
-            share["media"] = [card]
+        shared = {"shareCommentary": {"text": text}, **await share()}
         return await self.linkedin.request(
             token,
             "POST",
@@ -385,7 +443,7 @@ class Social:
             body={
                 "author": author,
                 "lifecycleState": "PUBLISHED",
-                "specificContent": {"com.linkedin.ugc.ShareContent": share},
+                "specificContent": {"com.linkedin.ugc.ShareContent": shared},
                 "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"},
             },
         )

@@ -119,11 +119,11 @@ config_schema:
       description: The organisation this instance publishes for, reported by `get_provider`.
       x-env: LINKEDIN_ENTITY
 
-# The only host the server may reach. The platform, not the server, calls www.linkedin.com for the consent.
+# The hosts the server may reach: LinkedIn's API, and www.linkedin.com, where the API has a post's files sent.
 egress:
-  hosts: [api.linkedin.com]
+  hosts: [api.linkedin.com, www.linkedin.com]
 
-# The profile's seven operations, with its schemas (`tranibor plugin validate --profiles-from` proves they keep it).
+# The profile's seven operations and `publish_media_post`, this provider's own, with the profile's schemas (`tranibor plugin validate --profiles-from` proves they keep it).
 # Every write is `human_approval: true`, a floor no organisation lowers, and takes the platform's `action_key` (filled by
 # the platform, never by the agent). `compensation` undoes a publication, its arguments rendered from its own result.
 operations:
@@ -407,6 +407,104 @@ operations:
           description:
             type: string
             maxLength: 300
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - created
+    - post
+    properties:
+      post_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action had already published it.
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+# Images, a document or a video under a post: not in the profile, whose networks take different files. `file` is a
+# `data:` URI the PLATFORM fills when the approved action leaves (core ADR 0397): the action holds the name, the
+# version and the digest of a step's output, and its page shows the file.
+- name: publish_media_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  compensation:
+    operation: delete_post
+    arguments:
+      post_id: '{{ result.post_id }}'
+      reason: Publication undone.
+  timeout_s: 300
+  description: 'Publishes a post over 1 to 20 images, or one PDF shown as a carousel of its pages, or one MP4 video, public
+    at once, as one of `list_authors`. A replay with the same `action_key` returns the first post and publishes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - text
+    - media
+    properties:
+      author_id:
+        type: string
+        description: One of `list_authors`.
+      text:
+        type: string
+        minLength: 1
+        maxLength: 3000
+        description: The post's text, at most 3,000 characters.
+      media:
+        type: array
+        minItems: 1
+        maxItems: 20
+        description: Images, or one document, or one video, never a mix.
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - file
+          properties:
+            file:
+              type: string
+              pattern: ^data:(image/(png|jpeg|gif)|application/pdf|video/mp4);base64,
+              description: 'A file a step of the workflow wrote, given whole: `{{ outputs.<name> }}` in the action''s parameters.'
+            alt_text:
+              type: string
+              maxLength: 4086
+              description: What an image shows, for who cannot see it. Images only.
+            title:
+              type: string
+              maxLength: 200
+              description: 'The title over a document or a video; a document without one is refused with `refused: title_required`.'
   output_schema:
     type: object
     additionalProperties: false

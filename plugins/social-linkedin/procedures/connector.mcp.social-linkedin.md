@@ -3,14 +3,17 @@ id: connector.mcp.social-linkedin
 title: Connect LinkedIn, as each person
 applies_to: {connector: mcp/social-linkedin}
 audience: org_admin
-version: 2
-reviewed: 2026-12-27
+version: 3
+reviewed: 2026-12-29
 vendor_docs:
   - {title: "Share on LinkedIn", url: "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin"}
   - {title: "Sign In with LinkedIn using OpenID Connect", url: "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2"}
   - {title: "Authorization Code Flow (3-legged OAuth)", url: "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow"}
   - {title: "Programmatic refresh tokens", url: "https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens"}
   - {title: "Posts API", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api"}
+  - {title: "Images API", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api"}
+  - {title: "Documents API", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/documents-api"}
+  - {title: "Videos API", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api"}
   - {title: "Organization access control by role", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-access-control-by-role"}
   - {title: "Little text format", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format"}
   - {title: "LinkedIn Marketing API versioning", url: "https://learn.microsoft.com/en-us/linkedin/marketing/versioning"}
@@ -80,6 +83,13 @@ host. A plugin that brings a server needs a second person's approval.
   nothing. For a post as a person, a replay after a restart of the server can publish twice; delete the duplicate.
 - **Text.** At most 3,000 characters. `#word` becomes a LinkedIn hashtag; every other character LinkedIn reserves is
   escaped, so the post shows what was approved, and nobody can be mentioned.
+- **Images, a carousel or a video.** `publish_media_post` publishes 1 to 20 images (PNG, JPEG, GIF), or one PDF shown
+  as a carousel of its pages, or one MP4 video, at most 32 MiB in all. The file is an output of the workflow: the
+  approver sees it on the action's page, and that version is the one that leaves. It needs a core that carries files
+  in an action (core ADR 0397). The tool is this provider's own: a workflow that uses it names this connector.
+- **A carousel and an ordinary application.** LinkedIn's pages do not say whether an application with "Share on
+  LinkedIn" alone may send a PDF. The server tries; when LinkedIn refuses, it answers `not_supported` and publishes
+  nothing: send the pages as images, which LinkedIn documents for such an application.
 - **No PKCE.** LinkedIn answers `invalid_client` to a web application that sends a PKCE verifier with its secret, so
   `pkce` is `false`: the client secret and the signed state protect the sign-in.
 - The client secret stays with the platform, which redeems each person's code and keeps their token sealed; the server
@@ -111,7 +121,23 @@ host. A plugin that brings a server needs a second person's approval.
    other scope.
 3. **Bind it.** An assistant or a workflow that publishes binds its need of the `social/social@1` profile to this
    connector with the `user_consent` identity. Its tools are `<need>__list_authors`, `<need>__publish_post` and the
-   others of the profile.
+   others of the profile. A post over a file goes from a workflow's action, for example:
+
+   ```yaml
+   action:
+     kind: content.publish
+     title: "Publish the carousel on LinkedIn"
+     params: { author: "{{ fields.author }}", text: "{{ outputs.post }}", deck: "{{ outputs.carousel }}" }
+     effects:
+       - effect: connector.call
+         with:
+           connector: social-linkedin
+           operation: publish_media_post
+           arguments:
+             author_id: "{{ params.author }}"
+             text: "{{ params.text }}"
+             media: [{ file: "{{ params.deck }}", title: "Five questions" }]
+   ```
 4. **Each person who publishes connects their account** once, at `{{public_url}}/me/connected-accounts`: **Connect**
    next to `social-linkedin`, then LinkedIn's sign-in. Until they do, a tool answers `account_not_connected` with that
    page's address.
@@ -143,6 +169,12 @@ host. A plugin that brings a server needs a second person's approval.
 - **`refused: forbidden`**: the application lacks the scope the call needs; check the **Auth** tab and the connector's
   `scopes`.
 - **`refused: rejected` with `VERSION_...`**: LinkedIn ended the API version in use; set `api_version` to a current one.
+- **`not_supported` for a PDF**: LinkedIn refuses documents to this application. Nothing was published; send the pages
+  as images, or use an application with the Community Management API.
+- **`refused: media_rejected`**: LinkedIn could not read the file (a damaged video, an image over 36 million pixels).
+  Nothing was published.
+- **`backend_error: LinkedIn is still reading`**: a long video takes more than 90 seconds to prepare. Nothing was
+  published; propose the action again.
 - **`rate_limited`**: LinkedIn asked to wait, or the server's `daily_post_limit` is reached. Never retry at once: a
   burst after LinkedIn's 429 is what restricts an account.
 - **The sign-in page answers "redirect_uri does not match"**: the address on the **Auth** tab is not exactly

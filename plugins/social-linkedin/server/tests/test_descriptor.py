@@ -9,9 +9,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+import httpx
 import jsonschema
 import pytest
 import yaml
+
+from tranibor_social_linkedin.config import API_URL, UPLOAD_HOSTS
+from tranibor_social_linkedin.media import FILE_PATTERN
 
 from .conftest import Mcp, profile
 
@@ -28,7 +32,8 @@ CONFIG: dict[str, Any] = {
         "pkce": False,
     },
 }
-WRITES = {"publish_post", "delete_post"}
+WRITES = {"publish_post", "publish_media_post", "delete_post"}
+OWN = {"publish_media_post"}
 
 
 def descriptor() -> dict[str, Any]:
@@ -48,7 +53,7 @@ def errors(config: dict[str, Any]) -> list[str]:
 
 def test_the_server_serves_the_profile_and_declares_every_tool(mcp: Mcp) -> None:
     served = {tool["name"] for tool in mcp.rpc("tools/list", {})["tools"]}
-    assert served == set(operations()) == {t["name"] for t in profile()["tools"]}
+    assert served == set(operations()) == {t["name"] for t in profile()["tools"]} | OWN
     assert descriptor()["implements"] == ["social/social@1"]
 
 
@@ -79,11 +84,21 @@ def test_every_write_is_under_the_human_approval_floor_and_takes_the_platform_s_
 
 
 def test_the_compensation_of_a_publication_reads_what_it_returns() -> None:
-    compensation = operations()["publish_post"]["compensation"]
-    assert compensation["operation"] == "delete_post"
-    for value in compensation["arguments"].values():
-        for field in re.findall(r"\{\{\s*result\.(\w+)\s*\}\}", value):
-            assert field in operations()["publish_post"]["output_schema"]["required"], field
+    for name in ("publish_post", "publish_media_post"):
+        compensation = operations()[name]["compensation"]
+        assert compensation["operation"] == "delete_post"
+        for value in compensation["arguments"].values():
+            for field in re.findall(r"\{\{\s*result\.(\w+)\s*\}\}", value):
+                assert field in operations()[name]["output_schema"]["required"], field
+
+
+def test_a_file_is_asked_for_in_the_words_the_platform_and_the_server_read(mcp: Mcp) -> None:
+    """The platform puts a file only where a `pattern` starts with `^data:` (core ADR 0397)."""
+    own = operations()["publish_media_post"]
+    assert own["output_schema"] == operations()["publish_post"]["output_schema"]
+    declared = own["input_schema"]["properties"]["media"]["items"]["properties"]["file"]["pattern"]
+    [tool] = [t for t in mcp.rpc("tools/list", {})["tools"] if t["name"] == "publish_media_post"]
+    assert declared == FILE_PATTERN == tool["inputSchema"]["$defs"]["MediaFile"]["properties"]["file"]["pattern"]
 
 
 def test_no_tool_engages_on_someone_else_s_content() -> None:
@@ -91,8 +106,8 @@ def test_no_tool_engages_on_someone_else_s_content() -> None:
     assert not [name for name in operations() if engaging.search(name) and name != "list_comments"]
 
 
-def test_the_only_host_is_linkedin_s_api() -> None:
-    assert descriptor()["egress"] == {"hosts": ["api.linkedin.com"]}
+def test_the_only_hosts_are_linkedin_s() -> None:
+    assert set(descriptor()["egress"]["hosts"]) == {httpx.URL(API_URL).host} | UPLOAD_HOSTS
 
 
 def test_a_complete_configuration_is_accepted() -> None:

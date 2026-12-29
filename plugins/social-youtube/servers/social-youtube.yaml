@@ -1,0 +1,579 @@
+# SPDX-License-Identifier: Apache-2.0
+# The YouTube server of the `social/social@1` profile (plugins/social), as the platform runs and governs it (ADR 0096).
+# Source: ../server. It publishes on YouTube as the person a call is made for, with that person's token only (a
+# `user_consent` connected account, the core's ADR 0135, sent in X-Tranibor-User-Token), and refuses a call without
+# one: it holds no credential and no identity of its own, and stores nothing.
+name: social-youtube
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/social-youtube-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+implements: [social/social@1]
+
+# The connector's configuration. `identity_modes` and `user_consent` are how the PLATFORM reaches the person's
+# account, not the server's: the core reads them to run the consent and draw a token per call
+# (services/connected_accounts.py). They are declared here so that an administrator cannot widen them: `user_consent` is
+# the only mode, the endpoints are Google's, and the one scope is YouTube's. The server reads neither. See
+# procedures/connector.mcp.social-youtube.md.
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [identity_modes, user_consent]
+  properties:
+    identity_modes:
+      type: array
+      description: Always [user_consent]; each person connects their own YouTube account.
+      items: {enum: [user_consent]}
+      minItems: 1
+      maxItems: 1
+      default: [user_consent]
+      x-env: YOUTUBE_IDENTITY_MODES
+    user_consent:
+      type: object
+      description: The Google application each person consents to.
+      additionalProperties: false
+      required: [authorization_endpoint, token_endpoint, client_id, client_secret_ref, scopes]
+      properties:
+        authorization_endpoint:
+          type: string
+          description: >-
+            Google's sign-in, asked for a token that lasts: without `access_type=offline` Google sends one that ends after
+            an hour, and without `prompt=consent` it sends the lasting one the first time only.
+          const: https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent
+        token_endpoint:
+          type: string
+          description: https://oauth2.googleapis.com/token
+          const: https://oauth2.googleapis.com/token
+        revocation_endpoint:
+          type: string
+          description: https://oauth2.googleapis.com/revoke, so that disconnecting revokes the token at Google.
+          const: https://oauth2.googleapis.com/revoke
+        client_id:
+          type: string
+          description: >-
+            The Client ID of the Google application, a "Web application" client.
+            https://console.cloud.google.com/auth/clients
+          pattern: "^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$"
+        client_secret_ref:
+          type: string
+          description: >-
+            Where the platform reads the application's client secret: the connector's own sealed one (typed once in these
+            settings), or an env: reference a platform administrator writes.
+          default: store:connector/social-youtube/oauth_client_secret
+          pattern: "^(env|store):[A-Za-z0-9_./-]{1,200}$"
+        scopes:
+          type: array
+          description: >-
+            The one permission asked. youtube.upload alone would publish a video and could neither undo it nor read its
+            comments.
+          default: ["https://www.googleapis.com/auth/youtube.force-ssl"]
+          minItems: 1
+          maxItems: 1
+          items: {const: "https://www.googleapis.com/auth/youtube.force-ssl"}
+        pkce:
+          type: boolean
+          default: true
+          description: Whether the sign-in's code is also bound with PKCE. Leave it on unless Google refuses the sign-in with it.
+      x-env: YOUTUBE_USER_CONSENT
+    category_id:
+      type: string
+      pattern: "^[0-9]{1,3}$"
+      default: "22"
+      description: The YouTube category of every video published here (22 People & Blogs, 27 Education, 28 Science & Technology).
+      x-env: YOUTUBE_CATEGORY_ID
+    daily_post_limit:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 5
+      description: The most videos this server publishes in one UTC day, every channel together; one beyond answers `rate_limited` and is not sent.
+      x-env: YOUTUBE_DAILY_POST_LIMIT
+    instance:
+      type: string
+      description: The name `get_provider` reports for this instance; leave it empty to use `youtube`.
+      x-env: YOUTUBE_INSTANCE
+    entity:
+      type: string
+      description: The organisation this instance publishes for, reported by `get_provider`.
+      x-env: YOUTUBE_ENTITY
+
+# The hosts the server may reach: Google's API front, where videos are also sent, and the address it may give for them.
+egress:
+  hosts: [www.googleapis.com, youtube.googleapis.com]
+
+# The profile's seven operations and `publish_video`, this provider's own, with the profile's schemas (`tranibor plugin validate --profiles-from` proves they keep it).
+# Every write is `human_approval: true`, a floor no organisation lowers, and takes the platform's `action_key` (filled by
+# the platform, never by the agent). `compensation` undoes a publication, its arguments rendered from its own result.
+operations:
+- name: get_provider
+  access: read
+  description: Which network and which organisation this instance serves. An agent reads it on every instance of the profile
+    first, to pick the instance of the network it is asked to publish on.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    $ref: '#/$defs/provider'
+    $defs:
+      provider:
+        type: object
+        additionalProperties: false
+        required:
+        - instance
+        - provider
+        properties:
+          instance:
+            type: string
+            description: The name of this instance of the server (its connector name).
+          provider:
+            type: string
+            description: The network behind it, e.g. its product name.
+          entity:
+            type: string
+            description: The organisation this instance publishes for.
+- name: list_authors
+  access: read
+  description: 'Who the calling person may publish as on this network: themselves, and the organisation pages they administer.
+    An author''s `author_id` is what `publish_post` takes.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - authors
+    properties:
+      authors:
+        type: array
+        items:
+          $ref: '#/$defs/author'
+    $defs:
+      author:
+        type: object
+        additionalProperties: false
+        required:
+        - author_id
+        - kind
+        - name
+        properties:
+          author_id:
+            type: string
+          kind:
+            type: string
+            enum:
+            - person
+            - organization
+          name:
+            type: string
+            description: The display name on the network.
+- name: get_post
+  access: read
+  description: One post, by the id `publish_post` returned or the network's own id.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post
+    properties:
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: list_comments
+  access: read
+  description: The comments on a post, oldest first. A comment's text is written by a stranger to the organisation.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - comments
+    - total
+    - next_cursor
+    properties:
+      comments:
+        type: array
+        items:
+          $ref: '#/$defs/comment'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      comment:
+        type: object
+        additionalProperties: false
+        required:
+        - comment_id
+        - text
+        properties:
+          comment_id:
+            type: string
+          author_name:
+            type: string
+            description: The commenter's display name, and nothing else about them; absent when the network does not give
+              it to this caller.
+          text:
+            type: string
+          created_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: get_post_stats
+  access: read
+  description: The figures of a post as the network counts them now. A figure the network does not give for this author
+    is null, never estimated.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - stats
+    properties:
+      stats:
+        $ref: '#/$defs/stats'
+    $defs:
+      stats:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - as_of
+        - impressions
+        - clicks
+        - reactions
+        - comments
+        - reposts
+        properties:
+          post_id:
+            type: string
+          as_of:
+            $ref: '#/$defs/time'
+          impressions:
+            type:
+            - integer
+            - 'null'
+          clicks:
+            type:
+            - integer
+            - 'null'
+          reactions:
+            type:
+            - integer
+            - 'null'
+          comments:
+            type:
+            - integer
+            - 'null'
+          reposts:
+            type:
+            - integer
+            - 'null'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: publish_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  compensation:
+    operation: delete_post
+    arguments:
+      post_id: '{{ result.post_id }}'
+      reason: Publication undone.
+  description: 'Publishes a post, public at once, as one of `list_authors`: a text, and optionally a link shown as a card.
+    A replay with the same `action_key` returns the first post and publishes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - text
+    properties:
+      author_id:
+        type: string
+        description: One of `list_authors`.
+      text:
+        type: string
+        minLength: 1
+        maxLength: 3000
+        description: 'The post''s text, at most 3,000 characters; a network that takes fewer refuses with `refused: too_long`.'
+      link:
+        $ref: '#/$defs/link'
+    $defs:
+      link:
+        type: object
+        additionalProperties: false
+        required:
+        - url
+        properties:
+          url:
+            type: string
+            format: uri
+            pattern: ^https://
+            description: An https address, for example the article on the organisation's own site.
+          title:
+            type: string
+            maxLength: 200
+            description: 'The card''s title; a network that needs one and has none refuses with `refused: title_required`.'
+          description:
+            type: string
+            maxLength: 300
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - created
+    - post
+    properties:
+      post_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action had already published it.
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+# A video: not in the profile, whose posts are texts. `video` is a `data:` URI the PLATFORM fills when the approved action
+# leaves (core ADR 0397): the action holds the name, the version and the digest of a step's output, and its page shows it.
+- name: publish_video
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  compensation:
+    operation: delete_post
+    arguments:
+      post_id: '{{ result.post_id }}'
+      reason: Publication undone.
+  timeout_s: 300
+  description: 'Publishes an MP4 video on one of the channels of `list_authors`, public at once unless `privacy` says otherwise.
+    A replay with the same `action_key` returns the first video and publishes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - title
+    - video
+    properties:
+      author_id:
+        type: string
+        description: One of `list_authors`, a channel's id.
+      title:
+        type: string
+        minLength: 1
+        maxLength: 100
+        description: The video's title, at most 100 characters, without `<` or `>`.
+      description:
+        type: string
+        maxLength: 5000
+        description: The text under the video, at most 5,000 characters, without `<` or `>`. Its addresses are links.
+      video:
+        type: string
+        pattern: "^data:video/mp4;base64,"
+        description: 'A file a step of the workflow wrote, given whole: `{{ outputs.<name> }}` in the action''s parameters.'
+      privacy:
+        type: string
+        enum: [public, unlisted, private]
+        default: public
+        description: Who can watch it. `unlisted`, whoever has the address; `private`, the channel alone.
+      tags:
+        type: array
+        maxItems: 50
+        items: {type: string, minLength: 1, maxLength: 100}
+        description: At most 500 characters in all.
+      made_for_kids:
+        type: boolean
+        default: false
+        description: YouTube asks every channel to say whether a video is made for children.
+      synthetic_media:
+        type: boolean
+        default: false
+        description: True when the video shows something realistic that was altered or made by a machine; YouTube says so to viewers.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - created
+    - privacy
+    - post
+    properties:
+      post_id:
+        type: string
+      privacy:
+        type: string
+        enum: [public, unlisted, private]
+        description: Who can watch it now. A channel's own settings may keep a new video private whatever was asked.
+      created:
+        type: boolean
+        description: False when the same action had already published it.
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: delete_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: Deletes a post of an author the calling person may publish as (the compensation of `publish_post`). Deleting
+    a post already gone changes nothing.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+      reason:
+        type: string
+        maxLength: 500
+        description: Why, for the platform's journal; never sent to the network.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - deleted
+    properties:
+      post_id:
+        type: string
+      deleted:
+        type: boolean
+        description: False when the post was already gone.
+
+# How the platform runs this server on its fake for the eval matrix (core #1372): the variable that switches it to its
+# seeded in-memory YouTube (server/src/tranibor_social_youtube/fake.py), which no configuration field reaches. The
+# platform adds its own token (TRANIBOR_SERVER_TOKEN) and nothing of the configuration. A call still needs a person's
+# token: the fake reads Camille's account for any token.
+fake:
+  env: {YOUTUBE_FAKE: "1"}
+  scenes: [default]

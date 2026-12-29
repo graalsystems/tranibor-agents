@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 from ..errors import Conflict, NotFound, Refused
-from . import card
+from . import card, wording
 from .records import (
     FAILED,
     UNCHANGED,
@@ -126,7 +126,8 @@ class Bulk:
             if len(lines) <= card.ROOM:
                 break
         counted = {"changes_in_all": f"{len(rows)} {entry.name} record(s)"}
-        return cleaned({**counted, **card.fits(lines, card.ROOM, _FEWER)}, entry)
+        lines = card.fits(lines, card.ROOM, _FEWER)
+        return cleaned({**counted, **lines, "card": wording.changed(entry, rows)}, entry)
 
     @staticmethod
     def _grouped(entry: RecordType, rows: list[Row], short: bool) -> list[str]:
@@ -174,8 +175,10 @@ class Bulk:
             shown = record.shown(words, _TELLING)
             links = {name: link.get("name") for name, link in shown.get("links", {}).items() if isinstance(link, dict)}
             said = {**shown.get("labels", {}), **links}
-            more = "; ".join(f"{name}: {said[name]}" for name in _TELLING if not is_empty(said.get(name)))
-            return {"id": record.id, "record": record.title, "more": more}
+            tells = {name: str(said[name]) for name in _TELLING if not is_empty(said.get(name))}
+            more = "; ".join(f"{name}: {told}" for name, told in tells.items())
+            row = {"id": record.id, "record": record.title, "name": record.name}
+            return {**row, "more": more, "tells": list(tells.values())}
 
         rows = await each(listed, one, _failed)
         stop_on_problems(entry, rows)
@@ -183,7 +186,8 @@ class Bulk:
         if len(lines) > card.ROOM:
             lines = card.packed("records", (row["record"] for row in rows))
         counted = {"deletes": f"{len(rows)} {entry.name} record(s), for good"}
-        return cleaned({**counted, **card.fits(lines, card.ROOM, _FEWER)}, entry)
+        lines = card.fits(lines, card.ROOM, _FEWER)
+        return cleaned({**counted, **lines, "card": wording.deleted_list(entry, rows)}, entry)
 
     async def delete(self, record_type: str, records: list[dict[str, str]]) -> Row:
         entry, listed = self._listed(record_type, records)

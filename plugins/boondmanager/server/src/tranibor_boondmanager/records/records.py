@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, Final
 
 from ..errors import BackendError, BoondError, Conflict, NotFound, RateLimited, Refused, Unanswered
-from . import card, registry
+from . import card, registry, wording
 from .client import caller
 from .dictionary import Dictionary, DictionaryCache
 from .registry import TYPES, RecordType, Rows
@@ -748,6 +748,7 @@ class Records:
             lines = card.laid(self._bare(entry, values), card.ROOM)
         out: dict[str, Any] = {"creates": entry.name, **card.fits(lines, card.ROOM, _LESS)}
         title = _words(entry, values)
+        alike: list[str] | None = None
         if title and entry.searchable and entry.worded and not entry.monthly and entry.name != "action":
             asked: dict[str, Any] = {"keywords": title, "page": 1, "maxResults": MAX_PAGE_SIZE}
             if entry.alike:
@@ -757,7 +758,12 @@ class Records:
             alike = [r.title for r in self._records(entry, body) if r.name.casefold() == title.casefold()]
             more = [f"and {len(alike) - 5} more"] if len(alike) > 5 else []
             out["already_there_under_this_name"] = [name[:80] for name in alike[:5]] + more or "none found"
-        return cleaned(out, entry)
+            alike = [name[:80] for name in alike[:5]] + more
+        said = [
+            (name, value if isinstance(value, bool) else _spoken(words, entry, name, value, names))
+            for name, value in values.items()
+        ]
+        return cleaned({**out, "card": wording.created(entry, title, said, alike)}, entry)
 
     @staticmethod
     def _bare(entry: RecordType, values: dict[str, Any]) -> list[card.Entry]:
@@ -804,7 +810,7 @@ class Records:
 
         rows = await each(planned, one, lambda change, error: {"id": change["id"], **error})
         out = self.lines_of(entry, rows, card.ROOM)
-        return cleaned(out, entry)
+        return cleaned({**out, "card": wording.changed(entry, rows)}, entry)
 
     def told(
         self, words: Dictionary, record: Record, change: dict[str, Any], targets: dict[tuple[str, str], str]
@@ -812,8 +818,8 @@ class Records:
         """What a change does to one record, for the card: in words, and with bare codes and ids."""
         entry = record.entry
         before = self._difference(record, change)
-        row: dict[str, Any] = {"record": record.title, "id": record.id}
-        full, bare_ones = [], []
+        row: dict[str, Any] = {"record": record.title, "id": record.id, "name": record.name}
+        full, bare_ones, said = [], [], []
         for name, wanted in change["set"].items():
             kind = entry.fields.get(name)
             if name not in before:  # it is written if somebody changes it back before the approval
@@ -827,13 +833,18 @@ class Records:
                     told = written(entry, name, wanted)
                     long = _readable(words, entry, name, wanted, targets)
                     full.append((name, f"{long} {ALREADY}"))
+                    said.append((name, f"{_spoken(words, entry, name, wanted, targets)} {ALREADY}"))
                     bare_ones.append((name, told))
                     continue
                 full.append((name, f"{told} {ALREADY}"))
+                said.append(
+                    (name, f"{_spoken(words, entry, name, wanted, targets)} {ALREADY}" if kept else full[-1][1])
+                )
                 bare_ones.append((name, told))
                 continue
             was = before[name]
             short = long = _bare_change(entry, name, was, wanted)
+            spoken = None
             if isinstance(kind, Rows) and (unserved := _unserved(record, name)):  # the documented body has no place
                 short = long = f"{short}; held and not sent: " + ", ".join(
                     f"{key} of {count} line(s)" for key, count in sorted(unserved.items())
@@ -841,9 +852,12 @@ class Records:
             elif not isinstance(kind, Rows):
                 old = _readable(words, entry, name, was, record.names)
                 long = card.arrow(old, _readable(words, entry, name, wanted, targets))
+                pair = [_spoken(words, entry, name, *one) for one in ((was, record.names), (wanted, targets))]
+                spoken = card.arrow(*pair) if pair[0] != pair[1] else None  # two codes under one label
             full.append((name, long))
+            said.append((name, spoken or long))
             bare_ones.append((name, short))
-        return {**row, "full": full, "bare": bare_ones}
+        return {**row, "full": full, "bare": bare_ones, "said": said}
 
     @staticmethod
     def lines_of(entry: RecordType, rows: list[dict[str, Any]], room: int) -> dict[str, Any]:
@@ -1018,7 +1032,16 @@ class Records:
         held = [(name, card.in_words(value)) for name, value in {**shown["fields"], **links}.items()]
         lines = card.laid(held, card.ROOM)
         kept = dict(list(lines.items())[: card.ROOM])
-        return {"deletes": record.title, **kept, **({"and": "more it holds"} if len(kept) < len(lines) else {})}
+        out: dict[str, Any] = {
+            "deletes": record.title,
+            **kept,
+            **({"and": "more it holds"} if len(kept) < len(lines) else {}),
+        }
+        labels = shown.get("labels", {})
+        told = [(name, labels.get(name, held_as)) for name, held_as in held if name not in record.entry.titles]
+        most = wording.LINES - 1
+        out["card"] = wording.deleted(record.entry, record.name, told[:most], len(told) > most)
+        return cleaned(out, record.entry)
 
     async def delete(self, record_type: str, record_id: str, name: str) -> dict[str, Any]:
         entry = self.deletable(record_type)
@@ -1169,6 +1192,17 @@ def _readable(
     if (label := words.label(entry.name, name, value)) is not None:
         return f"{label} ({value})"
     return written(entry, name, value)
+
+
+def _spoken(words: Dictionary, entry: RecordType, name: str, value: Any, names: dict[tuple[str, str], str]) -> str:
+    """A value as it is said: a code by its label alone, a link by its name and number. The call holds the code."""
+    if not is_empty(value) and name in entry.links:
+        kind, _, record_id = str(value).rpartition("/")
+        known = names.get((kind or entry.links[name][0], record_id))
+        return f"{known} ({record_id})" if known else _readable(words, entry, name, value, names)
+    if not is_empty(value) and (label := words.label(entry.name, name, value)) is not None:
+        return label
+    return _readable(words, entry, name, value, names)
 
 
 def cleaned(out: dict[str, Any], entry: RecordType) -> dict[str, Any]:

@@ -17,7 +17,7 @@ import sys
 from typing import Any, Final
 
 from ..errors import NotFound, Refused, Unanswered
-from . import card, extract
+from . import card, extract, wording
 from .extract import DOCX, MAX_CHARACTERS
 from .extract import TEXTS as _TEXTS
 from .records import Record, Records, bare, bare_id
@@ -147,6 +147,8 @@ class Documents:
                 out["and"] = f"{len(text) - 400} more characters, not shown here"
         if same := [d["id"] for d in record.documents() if d["name"].casefold() == name.casefold()]:
             out["already_there_under_this_name"] = same
+        begins = text and "\n".join(out[key] for key in ("begins", "and") if key in out)
+        out["card"] = wording.attached(name, wording.one(entry, record.name), len(data), begins, bool(same))
         return out
 
     async def attach(
@@ -188,7 +190,9 @@ class Documents:
     async def preview_delete(self, record_type: str, record_id: str, document_id: str) -> dict[str, Any]:
         entry, record, document = await self._held(record_type, record_id, document_id)
         record = await self.records.whose(entry, record)
-        return {"deletes": document["name"] or f"document {document['id']}", "from": record.title}
+        name = document["name"] or f"document {document['id']}"
+        told = wording.file_deleted(name, wording.one(entry, record.name))
+        return {"deletes": name, "from": record.title, "card": told}
 
     async def delete(self, record_type: str, record_id: str, document_id: str) -> dict[str, Any]:
         _, _, document = await self._held(record_type, record_id, document_id)

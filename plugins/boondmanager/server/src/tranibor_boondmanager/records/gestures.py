@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Final
 
 from ..errors import BackendError, Conflict, Refused
-from . import card, registry
+from . import card, registry, wording
 from .records import (
     ALREADY,
     FAILED,
@@ -44,7 +44,13 @@ class Gestures:
         self.client = records.client
 
     async def _batch(
-        self, entry: RecordType, ids: list[str], one: Callable[[Row], Awaitable[Row]], *, room: int = 0
+        self,
+        entry: RecordType,
+        ids: list[str],
+        one: Callable[[Row], Awaitable[Row]],
+        *,
+        room: int = 0,
+        worded: Callable[[list[Row]], Row] | None = None,
     ) -> Row:
         """`one` for each record: the card's lines when it has room for some, or the outcome of the write."""
 
@@ -53,7 +59,8 @@ class Gestures:
 
         rows = await each([{"id": record_id} for record_id in ids], one, failed)
         if room:
-            return cleaned(self.records.lines_of(entry, rows, room), entry)
+            lines = self.records.lines_of(entry, rows, room)
+            return cleaned({**lines, **({"card": worded(rows)} if worded else {})}, entry)
         bad = [row for row in rows if row["status"] == FAILED]
         if bad and len(bad) == len(rows):
             raise_all(entry, bad)
@@ -114,10 +121,15 @@ class Gestures:
             state = self._state(record, decision)
             told = f"{state} {ALREADY}" if state == _ALREADY[decision] else state
             full, short = [("state", f"{told} → {decision}")], [("state", decision)]
-            return {"record": record.title, "id": record.id, "full": full, "bare": short}
+            row = {"record": record.title, "id": record.id, "name": record.name, "state": state}
+            return {**row, "full": full, "bare": short}
+
+        def worded(rows: list[Row]) -> Row:
+            corrects = reject_as if decision == REJECT else None
+            return wording.decided(entry, decision, rows, person.name, reason, corrects)
 
         # the decision and its reason are arguments, which the card shows already; who corrects it may be left out
-        out = await self._batch(entry, listed, one, room=card.ROOM_DECISION)
+        out = await self._batch(entry, listed, one, room=card.ROOM_DECISION, worded=worded)
         return {"decided_as": person.title, **({"rejected_as": reject_as} if decision == REJECT else {}), **out}
 
     async def decide(
@@ -169,9 +181,13 @@ class Gestures:
             )
             told = "put on" if attached else "taken off"
             full = [("flag", f"{told} {ALREADY}" if on == attached else told)]
-            return {"record": record.title, "id": record.id, "full": full, "bare": [("flag", told)]}
+            row = {"record": record.title, "id": record.id, "name": record.name, "already": on == attached}
+            return {**row, "full": full, "bare": [("flag", told)]}
 
-        out = await self._batch(entry, listed, one, room=card.ROOM_FLAG)
+        def worded(rows: list[Row]) -> Row:
+            return wording.flagged(entry, rows, flag.name, attached)
+
+        out = await self._batch(entry, listed, one, room=card.ROOM_FLAG, worded=worded)
         return {"puts on" if attached else "takes off": flag.title, **out}
 
     async def flag(self, flag_id: str, record_type: str, ids: list[str], attached: bool) -> Row:

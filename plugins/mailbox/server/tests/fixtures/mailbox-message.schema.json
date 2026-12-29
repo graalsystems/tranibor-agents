@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tranibor.dev/schemas/mailbox-message.schema.json",
+  "title": "MailboxMessage",
+  "description": "What a server whose descriptor declares `messages` answers (ADR 0395). `list` gives `messages` without `text` or `attachments`, or, asked for the latest, none and the cursor alone. `read` gives one message whole. Every text here was written by a stranger.",
+  "type": "object",
+  "required": [
+    "uid_validity",
+    "latest_uid",
+    "messages"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "uid_validity": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "changes when the mailbox numbers its messages again: the cursor kept is then worth nothing"
+    },
+    "latest_uid": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "messages": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    }
+  },
+  "$defs": {
+    "attachment_content": {
+      "type": "object",
+      "description": "what the operation named by `messages.attachment` answers: one attachment's bytes",
+      "required": ["name", "media_type", "content_base64"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "media_type": { "type": "string", "maxLength": 127 },
+        "content_base64": { "type": "string", "maxLength": 13981016, "description": "the bytes, in base64: 10 MiB at most before encoding" }
+      }
+    },
+    "address": {
+      "type": "object",
+      "required": [
+        "email"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": [
+        "uid",
+        "message_id",
+        "thread_id",
+        "from",
+        "at",
+        "automatic"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message_id": {
+          "type": "string",
+          "maxLength": 998,
+          "description": "the delivery: one message opens or completes a work item once"
+        },
+        "thread_id": {
+          "type": "string",
+          "maxLength": 998,
+          "description": "the first identifier of `References`, or the message's own"
+        },
+        "from": {
+          "$ref": "#/$defs/address"
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/address"
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 998
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "automatic": {
+          "type": "boolean",
+          "description": "an automatic answer, a list, or the mailbox's own address: never a request"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200000,
+          "description": "plain text; quoted history cut"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "part",
+              "name",
+              "media_type",
+              "bytes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "part": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "media_type": {
+                "type": "string",
+                "maxLength": 127
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

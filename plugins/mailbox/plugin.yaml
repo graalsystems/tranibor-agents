@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# A mailbox of any provider, by IMAP and SMTP (core ADR 0395): the platform reads it to open and complete work
+# items, and a governed action sends from it.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: mailbox
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    A mailbox at any provider, by IMAP and SMTP with an application password: messages read as plain text,
+    attachments by part, a message sent once from a governed action with its file and its thread, and moved
+    between folders. One connector is one mailbox, reserved to one project.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.34.13: the first core with mail ports (`egress.mail_fields`), `messages`, file arguments and doubt
+  # (ADR 0395); an older one refuses the server file.
+  core: ">=0.34.13,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  agents:
+    - agents/mail-reader.yaml
+  evals:
+    - evals/mail-reader.yaml
+  procedures: ["procedures/*.md"]
+  servers: [servers/mailbox.yaml]

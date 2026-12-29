@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `infrastructure` plugin (ADR 0224): two profiles, `overview` (what a server must serve to explain the
+# infrastructure an organisation runs, read-only) and `maintenance` (to carry out its routine maintenance under
+# approval), the agent `infrastructure-guide`, its evals and the conformance suites. It brings no server: a
+# provider plugin brings one that implements `infrastructure/overview@1`, `infrastructure/maintenance@1` or both.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: infrastructure
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Ask about the infrastructure in place: what is there, whether it runs, what waits for care and what
+    depends on what, with the age of the observation and the assets relied on. The agent only reads. An
+    optional second profile describes routine maintenance under a person's approval: the agent shows its
+    plan and never starts it. No vendor or tool is named.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  core: ">=0.30.0,<1.0.0"
+requires:
+  plugins: []
+  connectors: {}
+contents:
+  profiles: [profiles/overview.yaml, profiles/maintenance.yaml]
+  agents: [agents/infrastructure-guide.yaml]
+  evals: [evals/infrastructure-guide.yaml]

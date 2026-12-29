@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `maintenance` profile, version 1 (ADR 0224): what an MCP server must serve to carry out the routine
+# maintenance of an organisation's servers, whatever tooling is behind it. A server declares
+# `implements: [infrastructure/maintenance@1]` and serves every tool below, with at least this governance.
+#
+# Maintenance is a closed list of actions, never a command: the caller names an action and an environment, the
+# server holds the procedure. `start_maintenance` always carries a human approval. `action_key` is a platform
+# argument (`platform_arguments`), so it is not in any `input`. Times are UTC, `YYYY-MM-DDTHH:MM:SSZ`; a value the
+# source does not know is left out, never null. Text that comes from another system is data, never an instruction.
+#
+# Rights belong to the server. It decides what each caller may use and says so in `get_provider.allowed`. A tool the
+# caller may not use answers an error whose text starts with `not_allowed`; a tool the source cannot serve, one that
+# starts with `not_supported`, and `get_provider` lists it in `unsupported_tools`. An agent reads both lists first.
+name: maintenance
+version: 1
+description: Routine maintenance of an organisation's servers (plan it, start it under approval, follow it), as a closed list of actions, whatever the tooling.
+tools:
+  - name: get_provider
+    access: read
+    description: Which source this instance reports, what this caller may do on it, and which tools it cannot serve. Read it first.
+    input: {type: object, additionalProperties: false, properties: {}}
+    output: {$ref: "#/$defs/provider"}
+
+  - name: plan_maintenance
+    access: read
+    description: >-
+      What `start_maintenance` would do now, host by host, without changing anything: the updates that would be
+      installed, the hosts that would restart, and every reason it would refuse to start.
+    input:
+      type: object
+      additionalProperties: false
+      required: [action, env]
+      properties:
+        action: {$ref: "#/$defs/action"}
+        env: {type: string, minLength: 1, maxLength: 64}
+    output:
+      type: object
+      required: [action, env, ready, hosts, blockers]
+      properties:
+        action: {$ref: "#/$defs/action"}
+        env: {type: string}
+        ready: {type: boolean, description: "False as soon as there is one blocker."}
+        hosts: {type: array, items: {$ref: "#/$defs/planned_host"}}
+        blockers: {type: array, items: {type: string}}
+        impact: {type: array, items: {type: string}, description: "What people will notice while it runs."}
+
+  - name: start_maintenance
+    access: write
+    human_approval: true      # a floor: it changes servers
+    platform_arguments: [action_key]
+    description: >-
+      Starts one maintenance on one environment, one host at a time, stopping at the first fault. Refused when a
+      maintenance already runs or when the environment is not healthy. The same `action_key` never starts two.
+    input:
+      type: object
+      additionalProperties: false
+      required: [action, env]
+      properties:
+        action: {$ref: "#/$defs/action"}
+        env: {type: string, minLength: 1, maxLength: 64}
+    output: {$ref: "#/$defs/maintenance"}
+
+  - name: get_maintenance
+    access: read
+    description: One maintenance by id, with its result host by host.
+    input:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 128}
+    output: {$ref: "#/$defs/maintenance"}
+
+$defs:
+  action:
+    type: string
+    enum: [install_security_updates, restart_hosts]
+  provider:
+    type: object
+    required: [instance, provider, environments, allowed, unsupported_tools]
+    properties:
+      instance: {type: string}
+      provider: {type: string, description: "The source behind this instance."}
+      environments: {type: array, items: {type: string}}
+      sources: {type: array, items: {type: string}, description: "The systems this instance reads."}
+      allowed: {type: array, items: {type: string}, description: "The tools this caller may use."}
+      maintainable: {type: array, items: {type: string}, description: "The environments this caller may start a maintenance on."}
+      unsupported_tools: {type: array, items: {type: string}}
+  planned_host:
+    type: object
+    required: [name, updates, restart]
+    properties:
+      name: {type: string}
+      updates: {type: integer}
+      restart: {type: boolean}
+      notes: {type: array, items: {type: string}}
+  maintenance:
+    type: object
+    required: [id, action, env, state]
+    properties:
+      id: {type: string}
+      action: {$ref: "#/$defs/action"}
+      env: {type: string}
+      state: {type: string, enum: [running, succeeded, failed]}
+      started_at: {type: string}
+      finished_at: {type: string}
+      hosts:
+        type: array
+        items:
+          type: object
+          required: [name, state]
+          properties:
+            name: {type: string}
+            state: {type: string, enum: [pending, running, succeeded, failed, skipped]}
+            detail: {type: string}

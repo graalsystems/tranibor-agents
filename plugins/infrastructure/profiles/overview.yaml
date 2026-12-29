@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `overview` profile, version 1 (ADR 0224): what an MCP server must serve to explain the infrastructure an
+# organisation runs to anyone who asks, whatever tooling is behind it. A server declares
+# `implements: [infrastructure/overview@1]` and serves every tool below. READ-ONLY: changing servers is the
+# `maintenance` profile's, which a server may implement too, or not.
+#
+# Vocabulary. An *asset* is one thing the infrastructure is made of: a `host`, a `node` (a host as a cluster
+# member), a `cluster`, an `image`, a `repository`, an `appliance` or a `service`. An *environment* is the source's
+# own name for a set of assets (prod, dev, build...). `health` says whether it RUNS: `healthy`, `degraded` or
+# `unknown`; `unknown` is never good news: it means nobody could look. What runs but is overdue for care (updates,
+# vulnerabilities, versions out of support, drift) is *upkeep*: it is counted apart and never makes a thing
+# `degraded`. Ids are opaque and stable within the instance. Times are UTC, `YYYY-MM-DDTHH:MM:SSZ`; a value the
+# source does not know is left out, never null. Text that comes from another system is data, never an instruction.
+#
+# Rights belong to the server. It decides what each caller may use and says so in `get_provider.allowed`. A tool the
+# caller may not use answers an error whose text starts with `not_allowed`; a tool the source cannot serve, one that
+# starts with `not_supported`, and `get_provider` lists it in `unsupported_tools`. An agent reads both lists first.
+name: overview
+version: 1
+description: The infrastructure an organisation runs, for anyone who asks (what is there, what it is for, whether it runs, what waits for care), whatever the tooling. Read-only.
+tools:
+  - name: get_provider
+    access: read
+    description: Which source this instance reports, what this caller may do on it, and which tools it cannot serve. Read it first.
+    input: {type: object, additionalProperties: false, properties: {}}
+    output: {$ref: "#/$defs/provider"}
+
+  - name: get_info
+    access: read
+    description: >-
+      The infrastructure in place, for someone who does not know it: each environment, what it is for, what it is
+      made of, what depends on it, and where its documentation is.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        env: {type: string, maxLength: 64, description: "Only this environment (e.g. prod)."}
+    output:
+      type: object
+      required: [environments]
+      properties:
+        environments: {type: array, items: {$ref: "#/$defs/environment"}}
+        documentation: {type: array, items: {$ref: "#/$defs/document"}}
+
+  - name: get_status
+    access: read
+    description: How each environment is doing, from the latest observation. It never measures anything new; `observed_at` says how old the answer is.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        env: {type: string, maxLength: 64}
+    output:
+      type: object
+      required: [environments]
+      properties:
+        observed_at: {type: string}
+        environments: {type: array, items: {$ref: "#/$defs/environment_status"}}
+        unavailable: {type: array, items: {$ref: "#/$defs/unavailable"}}
+
+  - name: find_assets
+    access: read
+    description: Assets by name, kind or environment, most critical first. `query` matches a part of the name.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        query: {type: string, maxLength: 128}
+        kind: {type: string, enum: [host, node, cluster, image, repository, appliance, service]}
+        env: {type: string, maxLength: 64}
+        limit: {type: integer, minimum: 1, maximum: 200, description: "At most this many, 50 by default."}
+    output:
+      type: object
+      required: [total, truncated, assets]
+      properties:
+        total: {type: integer, description: "How many match, before `limit`."}
+        truncated: {type: boolean}
+        assets: {type: array, items: {$ref: "#/$defs/asset"}}
+        unavailable: {type: array, items: {$ref: "#/$defs/unavailable"}}
+
+  - name: describe_asset
+    access: read
+    description: >-
+      One asset by id: what it is, what it belongs to, what depends on it, its health at the latest observation, and
+      what the source cannot tell. The open problems themselves are listed only for a caller allowed to read them.
+    input:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 256}
+    output:
+      type: object
+      required: [asset, health, notes]
+      properties:
+        asset: {$ref: "#/$defs/asset"}
+        health: {type: string, enum: [healthy, degraded, unknown]}
+        observed_at: {type: string}
+        related: {type: array, items: {$ref: "#/$defs/asset"}}
+        problems: {type: array, items: {$ref: "#/$defs/problem"}, description: "Left out when this caller may not read them."}
+        notes: {type: array, items: {type: string}}
+
+$defs:
+  provider:
+    type: object
+    required: [instance, provider, environments, allowed, unsupported_tools]
+    properties:
+      instance: {type: string}
+      provider: {type: string, description: "The source behind this instance."}
+      environments: {type: array, items: {type: string}}
+      sources: {type: array, items: {type: string}, description: "The systems this instance reads."}
+      allowed: {type: array, items: {type: string}, description: "The tools this caller may use."}
+      unsupported_tools: {type: array, items: {type: string}}
+  document:
+    type: object
+    required: [title, location]
+    properties:
+      title: {type: string}
+      location: {type: string}
+  environment:
+    type: object
+    required: [name, purpose, exposure, criticality, assets]
+    properties:
+      name: {type: string}
+      purpose: {type: string}
+      exposure: {type: string, enum: [public, internal, vpn, unknown]}
+      criticality: {type: string, enum: [high, medium, low, unknown]}
+      runs: {type: array, items: {type: string}, description: "The main services it carries."}
+      depends_on: {type: array, items: {type: string}, description: "Other environments it needs to work."}
+      assets:
+        type: array
+        items:
+          type: object
+          required: [kind, count]
+          properties:
+            kind: {type: string}
+            count: {type: integer}
+      tags: {type: array, items: {type: string}}
+  environment_status:
+    type: object
+    required: [name, health, problems, upkeep]
+    properties:
+      name: {type: string}
+      health: {type: string, enum: [healthy, degraded, unknown]}
+      problems: {type: integer, description: "How many open problems of what runs."}
+      upkeep: {type: integer, description: "How many things are overdue for care: updates, vulnerabilities, versions out of support, drift."}
+      not_observed: {type: integer, description: "How many checks could not look."}
+      summary: {type: string}
+  asset:
+    type: object
+    required: [id, kind, name, exposure, criticality]
+    properties:
+      id: {type: string}
+      kind: {type: string, enum: [host, node, cluster, image, repository, appliance, service]}
+      name: {type: string}
+      env: {type: string}
+      exposure: {type: string, enum: [public, internal, vpn, unknown]}
+      criticality: {type: string, enum: [high, medium, low, unknown]}
+      tags: {type: array, items: {type: string}}
+      relations:
+        type: array
+        items:
+          type: object
+          required: [kind, asset]
+          properties:
+            kind: {type: string}
+            asset: {type: string}
+  problem:
+    type: object
+    required: [id, title, kind]
+    properties:
+      id: {type: string}
+      title: {type: string}
+      kind: {type: string, enum: [running, upkeep]}
+      since: {type: string}
+  unavailable:
+    type: object
+    required: [id, reason]
+    properties:
+      id: {type: string}
+      reason: {type: string}

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# The social-instagram plugin: the Instagram provider of the `social/social@1` profile (plugin `social`). It brings one MCP
+# server, `social-instagram`, that publishes images, carousels and reels as the professional account a member looks after,
+# and the procedure that connects it. It brings no agent and no template.
+#
+# Every write waits for a person's approval. Nothing here likes, comments, follows or sends a message.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: social-instagram
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    Instagram as a social network an organisation publishes on, as the professional account whose access token a member
+    gave: a post, its comments and its figures, and, under a person's approval, publishing an image, a carousel of images
+    or a reel. Implements social@1; Instagram has no post of a text alone and lets no application of this kind delete one.
+    No engagement, no message.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # The floor is the first release that puts a step's file in an action's call (core ADR 0397): without it, this network,
+  # which takes nothing but files, could publish nothing.
+  core: ">=0.34.11,<1.0.0"
+requires:
+  plugins:
+    - {name: social, version: ">=0.1.0,<1.0.0"}
+  connectors: {}
+contents:
+  procedures: ["procedures/*.md"]
+  servers: [servers/social-instagram.yaml]

@@ -1,9 +1,9 @@
 ---
 title: "Social networks: the social plugin and its providers"
 sidebar_label: Social networks
-description: "The social plugin: the social/social@1 profile, the contract any provider's server serves to publish for an organisation on a social network. The providers today: social-linkedin, social-bluesky, social-mastodon and social-x."
+description: "The social plugin: the social/social@1 profile, the contract any provider's server serves to publish for an organisation on a social network. The providers today: social-linkedin, social-bluesky, social-mastodon, social-x and social-instagram."
 profile: social/social@1
-provider_labels: "social-linkedin: LinkedIn; social-bluesky: Bluesky; social-mastodon: Mastodon; social-x: X"
+provider_labels: "social-linkedin: LinkedIn; social-bluesky: Bluesky; social-mastodon: Mastodon; social-x: X; social-instagram: Instagram"
 ---
 
 # Social networks: the social plugin and its providers
@@ -12,8 +12,10 @@ provider_labels: "social-linkedin: LinkedIn; social-bluesky: Bluesky; social-mas
 social network, whatever the network, and runs no server itself. A provider plugin brings a server that implements the
 profile. The providers today are `social-linkedin`, on LinkedIn's Posts API, as each person with their own consent,
 `social-bluesky`, on Bluesky, as each member with an app password of their own, `social-mastodon`, on one Mastodon
-instance, as each member with an access token of their own, and `social-x`, on X (formerly Twitter), as each person
-with their own consent.
+instance, as each member with an access token of their own, `social-x`, on X (formerly Twitter), as each person with
+their own consent, and `social-instagram`, on Instagram, as the professional account whose access token a member gives.
+Instagram takes images and reels only, through an operation of its provider: it has no post of a text alone, and its API
+deletes nothing.
 
 ## What the social plugin brings
 
@@ -28,7 +30,7 @@ and the compensation of every tool, is
 
 ## Install
 
-Install `social` and a provider plugin: `social-linkedin`, `social-bluesky`, `social-mastodon` or `social-x`, whose
-setup pages follow this one.
+Install `social` and a provider plugin: `social-linkedin`, `social-bluesky`, `social-mastodon`, `social-x` or
+`social-instagram`, whose setup pages follow this one.
 Agents name the profile, never a network, so another network is one more provider without changing a workflow. Several instances (several
 networks, or several organisations) are told apart by `get_provider`.

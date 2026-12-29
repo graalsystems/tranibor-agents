@@ -1,0 +1,554 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Instagram server of the `social/social@1` profile (plugins/social), as the platform runs and governs it (ADR 0096).
+# Source: ../server. It publishes on Instagram as the professional account whose access token the member typed in My
+# account (`member_secret_fields`, the core's ADR 0278), and refuses a call without it: it has no identity of its own.
+#
+# Why not `user_consent`: Instagram's exchange answers a token in a shape of its own (a list under `data`), short-lived,
+# which a second call turns into one of 60 days, and it issues no refresh token. The token of Meta's own dashboard lasts
+# 60 days, is generated in a click for an account one looks after, and needs no review of the application.
+name: social-instagram
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: public
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/social-instagram-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+implements: [social/social@1]
+
+# Instagram takes no file: it fetches each one at an address. `media_*` is the organisation's own bucket, on any
+# S3-compatible store Instagram can reach, where a file waits for the time of its publication. The bucket stays private:
+# Instagram gets an address signed for an hour, and the file is deleted when the publication ends.
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [api_url, media_endpoint, media_bucket, media_access_key, media_secret_key]
+  properties:
+    api_url:
+      type: string
+      const: https://graph.instagram.com
+      description: Instagram's API. Always https://graph.instagram.com, where the members' tokens go and nowhere else; the server reads no other.
+      x-env: INSTAGRAM_API_URL
+    media_endpoint:
+      type: string
+      format: uri
+      pattern: "^https://[a-z0-9.-]+(:[0-9]{1,5})?/?$"
+      description: >-
+        The S3-compatible store a post's files wait in, reachable from the internet, for example
+        https://s3.eu-west-3.amazonaws.com.
+      x-env: INSTAGRAM_MEDIA_ENDPOINT
+    media_bucket:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+      description: A bucket for this use alone, private, whose objects expire after one day.
+      x-env: INSTAGRAM_MEDIA_BUCKET
+    media_region:
+      type: string
+      pattern: "^[a-z0-9-]{1,40}$"
+      default: us-east-1
+      description: The bucket's region, as the store names it; it is part of the signature.
+      x-env: INSTAGRAM_MEDIA_REGION
+    media_access_key:
+      type: string
+      minLength: 3
+      description: The access key of an identity that may write, read and delete in this bucket only. A sealed secret.
+      x-env: INSTAGRAM_MEDIA_ACCESS_KEY
+    media_secret_key:
+      type: string
+      minLength: 8
+      description: The secret of that access key. A sealed secret, never sent anywhere; it signs the addresses.
+      x-env: INSTAGRAM_MEDIA_SECRET_KEY
+    api_version:
+      type: string
+      pattern: "^v[0-9]{2}\\.[0-9]$"
+      default: v27.0
+      description: The version of Meta's Graph API. Move it when Meta announces the end of the one in use.
+      x-env: INSTAGRAM_API_VERSION
+    daily_post_limit:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 10
+      description: The most posts this server publishes in one UTC day, every account together; one beyond answers `rate_limited` and is not sent.
+      x-env: INSTAGRAM_DAILY_POST_LIMIT
+    instance:
+      type: string
+      description: The name `get_provider` reports for this instance; leave it empty to use `instagram`.
+      x-env: INSTAGRAM_INSTANCE
+    entity:
+      type: string
+      description: The organisation this instance publishes for, reported by `get_provider`.
+      x-env: INSTAGRAM_ENTITY
+secret_fields: [media_access_key, media_secret_key]
+# What each member types for themself in My account, sent for a call made for them only, never to the pod.
+member_secret_fields:
+  - name: access_token
+    title: Instagram access token
+    description: >-
+      The token of the professional account you look after, generated in the application's dashboard at Meta (Instagram,
+      API setup with Instagram login, Generate token). It lasts 60 days. https://developers.facebook.com/apps
+    required: true
+
+# The two hosts the server may reach: Instagram's API, fixed above, and the media store.
+egress:
+  from_fields: [api_url, media_endpoint]
+
+# The profile's seven operations and `publish_media_post`, this provider's own, with the profile's schemas (`tranibor
+# plugin validate --profiles-from` proves they keep it). Every write is `human_approval: true`, a floor no organisation
+# lowers, and takes the platform's `action_key` (filled by the platform, never by the agent). `publish_media_post` has no
+# compensation: this API deletes nothing.
+operations:
+- name: get_provider
+  access: read
+  description: Which network and which organisation this instance serves. An agent reads it on every instance of the profile
+    first, to pick the instance of the network it is asked to publish on.
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    $ref: '#/$defs/provider'
+    $defs:
+      provider:
+        type: object
+        additionalProperties: false
+        required:
+        - instance
+        - provider
+        properties:
+          instance:
+            type: string
+            description: The name of this instance of the server (its connector name).
+          provider:
+            type: string
+            description: The network behind it, e.g. its product name.
+          entity:
+            type: string
+            description: The organisation this instance publishes for.
+- name: list_authors
+  access: read
+  description: 'Who the calling person may publish as on this network: themselves, and the organisation pages they administer.
+    An author''s `author_id` is what `publish_post` takes.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    properties: {}
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - authors
+    properties:
+      authors:
+        type: array
+        items:
+          $ref: '#/$defs/author'
+    $defs:
+      author:
+        type: object
+        additionalProperties: false
+        required:
+        - author_id
+        - kind
+        - name
+        properties:
+          author_id:
+            type: string
+          kind:
+            type: string
+            enum:
+            - person
+            - organization
+          name:
+            type: string
+            description: The display name on the network.
+- name: get_post
+  access: read
+  description: One post, by the id `publish_post` returned or the network's own id.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post
+    properties:
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: list_comments
+  access: read
+  description: The comments on a post, oldest first. A comment's text is written by a stranger to the organisation.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        description: Page size, 1 to 100; 100 when absent.
+      cursor:
+        type: string
+        description: The previous page's `next_cursor`, handed back as it came.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - comments
+    - total
+    - next_cursor
+    properties:
+      comments:
+        type: array
+        items:
+          $ref: '#/$defs/comment'
+      total:
+        type: integer
+      next_cursor:
+        type:
+        - string
+        - 'null'
+        description: Null on the last page.
+    $defs:
+      comment:
+        type: object
+        additionalProperties: false
+        required:
+        - comment_id
+        - text
+        properties:
+          comment_id:
+            type: string
+          author_name:
+            type: string
+            description: The commenter's display name, and nothing else about them; absent when the network does not give
+              it to this caller.
+          text:
+            type: string
+          created_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: get_post_stats
+  access: read
+  description: The figures of a post as the network counts them now. A figure the network does not give for this author
+    is null, never estimated.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - stats
+    properties:
+      stats:
+        $ref: '#/$defs/stats'
+    $defs:
+      stats:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - as_of
+        - impressions
+        - clicks
+        - reactions
+        - comments
+        - reposts
+        properties:
+          post_id:
+            type: string
+          as_of:
+            $ref: '#/$defs/time'
+          impressions:
+            type:
+            - integer
+            - 'null'
+          clicks:
+            type:
+            - integer
+            - 'null'
+          reactions:
+            type:
+            - integer
+            - 'null'
+          comments:
+            type:
+            - integer
+            - 'null'
+          reposts:
+            type:
+            - integer
+            - 'null'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: publish_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  compensation:
+    operation: delete_post
+    arguments:
+      post_id: '{{ result.post_id }}'
+      reason: Publication undone.
+  description: 'Publishes a post, public at once, as one of `list_authors`: a text, and optionally a link shown as a card.
+    A replay with the same `action_key` returns the first post and publishes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - text
+    properties:
+      author_id:
+        type: string
+        description: One of `list_authors`.
+      text:
+        type: string
+        minLength: 1
+        maxLength: 3000
+        description: 'The post''s text, at most 3,000 characters; a network that takes fewer refuses with `refused: too_long`.'
+      link:
+        $ref: '#/$defs/link'
+    $defs:
+      link:
+        type: object
+        additionalProperties: false
+        required:
+        - url
+        properties:
+          url:
+            type: string
+            format: uri
+            pattern: ^https://
+            description: An https address, for example the article on the organisation's own site.
+          title:
+            type: string
+            maxLength: 200
+            description: 'The card''s title; a network that needs one and has none refuses with `refused: title_required`.'
+          description:
+            type: string
+            maxLength: 300
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - created
+    - post
+    properties:
+      post_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action had already published it.
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+# Images or a reel: not in the profile, whose networks take different files. `file` is a
+# `data:` URI the PLATFORM fills when the approved action leaves (core ADR 0397): the action holds the name, the
+# version and the digest of a step's output, and its page shows the file.
+- name: publish_media_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  timeout_s: 300
+  description: 'Publishes one JPEG image, or 2 to 20 as a carousel, or one MP4 video as a reel, public at once, as one of
+    `list_authors`. Instagram lets nobody undo it from here. A replay with the same `action_key` returns the first post and
+    publishes nothing.'
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - author_id
+    - text
+    - media
+    properties:
+      author_id:
+        type: string
+        description: One of `list_authors`.
+      text:
+        type: string
+        minLength: 1
+        maxLength: 2200
+        description: The caption, at most 2,200 characters, 30 hashtags and 20 mentions. A link in it is not one to press.
+      media:
+        type: array
+        minItems: 1
+        maxItems: 20
+        description: Images from 4:5 to 1.91:1, in the order they are shown, or one vertical video, never a mix.
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - file
+          properties:
+            file:
+              type: string
+              pattern: ^data:(image/jpeg|video/mp4);base64,
+              description: 'A file a step of the workflow wrote, given whole: `{{ outputs.<name> }}` in the action''s parameters.'
+            alt_text:
+              type: string
+              maxLength: 1000
+              description: What an image shows, for who cannot see it. Images only.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - created
+    - post
+    properties:
+      post_id:
+        type: string
+      created:
+        type: boolean
+        description: False when the same action had already published it.
+      post:
+        $ref: '#/$defs/post'
+    $defs:
+      post:
+        type: object
+        additionalProperties: false
+        required:
+        - post_id
+        - author_id
+        - text
+        - url
+        properties:
+          post_id:
+            type: string
+          author_id:
+            type: string
+          text:
+            type: string
+          url:
+            type: string
+            description: The post's public address on the network.
+          link_url:
+            type: string
+            description: The link of its card, when it has one.
+          published_at:
+            $ref: '#/$defs/time'
+      time:
+        type: string
+        format: date-time
+        description: RFC 3339, UTC.
+- name: delete_post
+  access: write
+  human_approval: true
+  platform_arguments:
+  - action_key
+  description: Deletes a post of an author the calling person may publish as (the compensation of `publish_post`). Deleting
+    a post already gone changes nothing.
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    properties:
+      post_id:
+        type: string
+      reason:
+        type: string
+        maxLength: 500
+        description: Why, for the platform's journal; never sent to the network.
+  output_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - post_id
+    - deleted
+    properties:
+      post_id:
+        type: string
+      deleted:
+        type: boolean
+        description: False when the post was already gone.
+
+# How the platform runs this server on its fake for the eval matrix (core #1372): the variable that switches it to its
+# seeded in-memory Instagram and media store (server/src/tranibor_social_instagram/fake.py), which no configuration field reaches. The
+# platform adds its own token (TRANIBOR_SERVER_TOKEN) and nothing of the configuration. A call still needs a member's
+# token: the fake reads one account for any token.
+fake:
+  env: {INSTAGRAM_FAKE: "1"}
+  scenes: [default]

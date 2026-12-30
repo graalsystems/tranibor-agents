@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""One decision on a long list: the same new values on many records, or many records deleted.
+"""One decision on a long list: many records created, the same new values on many, or many deleted.
 
 Up to a hundred records under one approval. The card names every one of them and counts them; the records in the same
 case are told together. Each record is read again just before it is written, the one that no longer is what the call
-says is left alone and reported, and one that fails stops no other. The same call sent again changes nothing.
+says is left alone and reported, and one that fails stops no other. The same call sent again changes nothing, but for a
+creation: BoondManager takes a record twice.
 """
 
 from __future__ import annotations
 
 from typing import Any, Final
 
-from ..errors import Conflict, NotFound, Refused
+from ..errors import BackendError, Conflict, NotFound, Refused
 from . import card, wording
 from .records import (
     FAILED,
@@ -18,9 +19,11 @@ from .records import (
     UPDATED,
     Record,
     Records,
+    bare,
     bare_id,
     cleaned,
     each,
+    entry_name,
     raise_all,
     stop_on_problems,
     written,
@@ -32,6 +35,9 @@ from .values import clean, is_empty, same
 MAX_BULK: Final = 100
 #: The characters the shared values may take, old and new together: each record's outcome repeats some of them.
 MAX_SHARED: Final = 240
+#: The characters of one value of a new record in a list; the card says it in words, a little longer.
+MAX_CELL: Final = 400
+CREATED: Final = "created"
 DELETED: Final = "deleted"
 GONE: Final = "already_gone"
 _FEWER: Final = "fewer records in one call"
@@ -73,6 +79,78 @@ class Bulk:
         if twice := sorted({record_id for record_id in found if found.count(record_id) > 1}):
             raise Refused(f"`{what}` holds {', '.join(twice[:5])} twice")
         return found
+
+    # ─────────────────────────── many records created ───────────────────────────
+
+    async def _new(self, record_type: str, records: list[Row]) -> tuple[RecordType, list[Row]]:
+        """The type and the checked values of each new record: one bad record refuses them all, before any call."""
+        entry = self.records.opened(record_type, "created")
+        if not 1 <= len(records) <= MAX_BULK:
+            raise Refused(f"`records` is a list of 1 to {MAX_BULK} records")
+        words = await self.records.dictionary.get()
+        listed: list[Row] = []
+        for index, given in enumerate(records):
+            try:
+                values = self.records.checked(words, entry, given, creating=True)
+                for name, value in values.items():
+                    if isinstance(entry.fields.get(name), Rows) or len(written(entry, name, value)) > MAX_CELL:
+                        raise Refused(f"`{name}` is too long for a list: create this record alone, with create_record")
+            except Refused as error:
+                raise Refused(f"records[{index}]: {bare(error)}") from error
+            if values in listed:
+                raise Refused(f"records[{index}] is the same as records[{listed.index(values)}]")
+            listed.append(values)
+        if len({name for values in listed for name in values}) >= wording.COLUMNS:
+            raise Refused(f"the records of one call take at most {wording.COLUMNS - 1} different fields")
+        card.fits(self._told(entry, listed), card.ROOM, _FEWER)
+        return entry, listed
+
+    @staticmethod
+    def _told(entry: RecordType, listed: list[Row]) -> dict[str, str]:
+        texts = ("; ".join(f"{name}: {written(entry, name, one)}" for name, one in values.items()) for values in listed)
+        return card.packed("records", texts)
+
+    async def preview_create(self, record_type: str, records: list[Row]) -> Row:
+        entry, listed = await self._new(record_type, records)
+        self.records.affordable(2 * len(listed))  # who bears the name already, then the creation
+        words = await self.records.dictionary.get()
+        names = await self.records.names_of(entry, listed)
+
+        async def one(values: Row) -> Row:
+            return {
+                "name": entry_name(entry, values),
+                "said": self.records.said(words, entry, values, names),
+                "alike": await self.records.alike(entry, values),
+            }
+
+        rows = await each(listed, one, lambda _, error: error)
+        if stopped := [row["problem"] for row in rows if "problem" in row]:
+            raise Conflict(f"no card is made: {stopped[0]}")
+        out: Row = {"creates": f"{len(rows)} {entry.name} record(s)", **self._told(entry, listed)}
+        if twice := [row["name"] for row in rows if row["alike"]]:
+            more = f" and {len(twice) - 5} more" if len(twice) > 5 else ""
+            out["already_there_under_this_name"] = ", ".join(name[:80] for name in twice[:5]) + more
+        return cleaned({**out, "card": wording.created_list(entry, rows)}, entry)
+
+    async def create(self, record_type: str, records: list[Row]) -> Row:
+        entry, listed = await self._new(record_type, records)
+        self.records.affordable(len(listed))
+
+        async def one(values: Row) -> Row:
+            row = await self.records.post(entry, values)
+            return {key: value for key, value in row.items() if key != "record_type"}
+
+        def failed(values: Row, error: Row) -> Row:
+            return {"id": "", "name": entry_name(entry, values), "status": FAILED, **error}
+
+        rows = await each(listed, one, failed)
+        lost = [row for row in rows if row["status"] == FAILED]
+        if len(lost) == len(rows):
+            unsure = any("search for it" in row["problem"] for row in lost)
+            raise (BackendError if unsure else Conflict)(
+                f"{'no creation is confirmed' if unsure else 'nothing was created'}. {lost[0]['problem']}"
+            )
+        return {"record_type": entry.name, CREATED: len(rows) - len(lost), FAILED: len(lost), "records": rows}
 
     # ─────────────────────────── the same values on many records ───────────────────────────
 
@@ -178,7 +256,7 @@ class Bulk:
             tells = {name: str(said[name]) for name in _TELLING if not is_empty(said.get(name))}
             more = "; ".join(f"{name}: {told}" for name, told in tells.items())
             row = {"id": record.id, "record": record.title, "name": record.name}
-            return {**row, "more": more, "tells": list(tells.values())}
+            return {**row, "more": more, "tells": tells}
 
         rows = await each(listed, one, _failed)
         stop_on_problems(entry, rows)

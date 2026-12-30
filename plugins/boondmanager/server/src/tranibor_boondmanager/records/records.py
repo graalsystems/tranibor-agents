@@ -93,7 +93,7 @@ def _link_value(entry: RecordType, name: str, reference: tuple[RecordType, str] 
     return record_id if len(entry.links.get(name, ())) == 1 else f"{target.name}/{record_id}"
 
 
-def _words(entry: RecordType, attributes: dict[str, Any]) -> str:
+def entry_name(entry: RecordType, attributes: dict[str, Any]) -> str:
     return mask(" ".join(str(attributes[t]).strip() for t in entry.titles if attributes.get(t)))[:200]
 
 
@@ -110,7 +110,7 @@ class Record:
         self.names = names
         owner = self.link(entry.named_by) if entry.named_by else None
         of = names.get((owner[0].name, owner[1]), "") if owner else ""
-        self.name = " ".join(part for part in (_words(entry, self.attributes), of) if part)
+        self.name = " ".join(part for part in (entry_name(entry, self.attributes), of) if part)
 
     @property
     def title(self) -> str:
@@ -200,7 +200,7 @@ def _included(body: dict[str, Any]) -> dict[tuple[str, str], str]:
     for item in body.get("included") or []:
         found = _reference(item)
         if found and isinstance(item.get("attributes"), dict):
-            names[(found[0].name, found[1])] = _words(found[0], item["attributes"])
+            names[(found[0].name, found[1])] = entry_name(found[0], item["attributes"])
         elif isinstance(item, dict) and item.get("type") == "document" and isinstance(item.get("attributes"), dict):
             names[("document", str(item.get("id")))] = mask(str(item["attributes"].get("name") or ""))
     return names
@@ -747,23 +747,35 @@ class Records:
         if len(lines) > card.ROOM:
             lines = card.laid(self._bare(entry, values), card.ROOM)
         out: dict[str, Any] = {"creates": entry.name, **card.fits(lines, card.ROOM, _LESS)}
-        title = _words(entry, values)
-        alike: list[str] | None = None
-        if title and entry.searchable and entry.worded and not entry.monthly and entry.name != "action":
-            asked: dict[str, Any] = {"keywords": title, "page": 1, "maxResults": MAX_PAGE_SIZE}
-            if entry.alike:
-                where, name = entry.alike
-                asked.update(keywords=str(values[name]), keywordsType=entry.words_in[where])
-            body = await self.client.get(f"/{entry.path}", asked)
-            alike = [r.title for r in self._records(entry, body) if r.name.casefold() == title.casefold()]
-            more = [f"and {len(alike) - 5} more"] if len(alike) > 5 else []
-            out["already_there_under_this_name"] = [name[:80] for name in alike[:5]] + more or "none found"
-            alike = [name[:80] for name in alike[:5]] + more
-        said = [
+        alike = await self.alike(entry, values)
+        if alike is not None:
+            out["already_there_under_this_name"] = alike or "none found"
+        said = self.said(words, entry, values, names)
+        return cleaned({**out, "card": wording.created(entry, entry_name(entry, values), said, alike)}, entry)
+
+    async def alike(self, entry: RecordType, values: dict[str, Any]) -> list[str] | None:
+        """The records already there under the name of a new one, five of them; `None` when a type has no name to look
+        for."""
+        title = entry_name(entry, values)
+        if not (title and entry.searchable and entry.worded) or entry.monthly or entry.name == "action":
+            return None
+        asked: dict[str, Any] = {"keywords": title, "page": 1, "maxResults": MAX_PAGE_SIZE}
+        if entry.alike:
+            where, name = entry.alike
+            asked.update(keywords=str(values[name]), keywordsType=entry.words_in[where])
+        body = await self.client.get(f"/{entry.path}", asked)
+        found = [r.title for r in self._records(entry, body) if r.name.casefold() == title.casefold()]
+        return [name[:80] for name in found[:5]] + ([f"and {len(found) - 5} more"] if len(found) > 5 else [])
+
+    @staticmethod
+    def said(
+        words: Dictionary, entry: RecordType, values: dict[str, Any], names: dict[tuple[str, str], str]
+    ) -> list[tuple[str, Any]]:
+        """The fields of a new record as they are said to a person."""
+        return [
             (name, value if isinstance(value, bool) else _spoken(words, entry, name, value, names))
             for name, value in values.items()
         ]
-        return cleaned({**out, "card": wording.created(entry, title, said, alike)}, entry)
 
     @staticmethod
     def _bare(entry: RecordType, values: dict[str, Any]) -> list[card.Entry]:
@@ -778,6 +790,10 @@ class Records:
         entry = self.opened(record_type, "created")
         values = self.checked(await self.dictionary.get(), entry, fields, creating=True)
         self._shown_whole(entry, values)
+        return await self.post(entry, values)
+
+    async def post(self, entry: RecordType, values: dict[str, Any]) -> dict[str, Any]:
+        """One checked record, created; its row of the answer."""
         try:
             body = await self.client.request("POST", f"/{entry.path}", json_body=self._body(entry, values))
         except Unanswered as error:
@@ -820,6 +836,7 @@ class Records:
         before = self._difference(record, change)
         row: dict[str, Any] = {"record": record.title, "id": record.id, "name": record.name}
         full, bare_ones, said = [], [], []
+        pairs: dict[str, tuple[str, str]] = {}  # the two values of a change, when a person can read both whole
         for name, wanted in change["set"].items():
             kind = entry.fields.get(name)
             if name not in before:  # it is written if somebody changes it back before the approval
@@ -854,10 +871,12 @@ class Records:
                 long = card.arrow(old, _readable(words, entry, name, wanted, targets))
                 pair = [_spoken(words, entry, name, *one) for one in ((was, record.names), (wanted, targets))]
                 spoken = card.arrow(*pair) if pair[0] != pair[1] else None  # two codes under one label
+                if spoken == " → ".join(pair):
+                    pairs[name] = (pair[0], pair[1])
             full.append((name, long))
             said.append((name, spoken or long))
             bare_ones.append((name, short))
-        return {**row, "full": full, "bare": bare_ones, "said": said}
+        return {**row, "full": full, "bare": bare_ones, "said": said, "pairs": pairs}
 
     @staticmethod
     def lines_of(entry: RecordType, rows: list[dict[str, Any]], room: int) -> dict[str, Any]:

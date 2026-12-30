@@ -69,6 +69,7 @@ GOVERNANCE: dict[str, dict[str, Any]] = {
     "create_record_preview": {"access": "read", "timeout_s": LONG},
     "update_records_preview": {"access": "read", "timeout_s": LONG},
     "delete_record_preview": {"access": "read"},
+    "bulk_create_records_preview": {"access": "read", "timeout_s": LONG},
     "bulk_update_records_preview": {"access": "read", "timeout_s": LONG},
     "bulk_delete_records_preview": {"access": "read", "timeout_s": LONG},
     "decide_reports_preview": {"access": "read", "timeout_s": LONG},
@@ -85,6 +86,7 @@ GOVERNANCE: dict[str, dict[str, Any]] = {
         "timeout_s": LONG,
     },
     "delete_record": {"access": "write", "human_approval": True, "effects": ["destructive"]},
+    "bulk_create_records": {"access": "write", "human_approval": True, "timeout_s": LONG},
     "bulk_update_records": {
         "access": "write",
         "human_approval": True,

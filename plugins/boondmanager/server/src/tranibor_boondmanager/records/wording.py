@@ -21,6 +21,9 @@ Card = dict[str, Any]
 EMPTY: Final = "—"
 #: The lines the platform takes on a card; past them it would show the fields instead.
 LINES: Final = 40
+#: The columns and the characters of a cell it takes in a table.
+COLUMNS: Final = 12
+CELL: Final = 500
 #: One record, and several of them: (English, English plural, French with its article, French plural).
 _TYPES: Final[dict[str, tuple[str, str, str, str]]] = {
     "company": ("company", "companies", "la société", "sociétés"),
@@ -93,6 +96,7 @@ _ENGLISH: Final = {
 _MARKS: Final = {
     "(already so)": "(déjà le cas)",
     "(empty)": "(vide)",
+    "(no change)": "(inchangé)",
     "(nothing)": "(rien)",
     "(none)": "(aucun)",
     "(the rest of the text stays)": "(le reste du texte ne change pas)",
@@ -173,19 +177,48 @@ def created(entry: RecordType, name: str, values: Iterable[tuple[str, Any]], ali
         lines.append(line(text("Already there under this name", "Existe déjà sous ce nom"), "\n".join(alike)))
     elif alike is not None:
         lines.append(line(text("Same name", "Homonyme"), text("none found", "aucun trouvé")))
-    return {"title": _title("Create", "Créer", one(entry, name)), "lines": lines}
+    return {"title": _title("Create", "Créer", one(entry, name)), "lines": lines, "effect": "create"}
 
 
+_NONE_ALIKE: Final = line(text("Same name", "Homonyme"), text("none found", "aucun trouvé"))
+_ALREADY: Final = text("Already there under this name", "Existe déjà sous ce nom")
+
+
+def created_list(entry: RecordType, rows: list[dict[str, Any]]) -> Card:
+    """A row for each record, a column for each field one of them is given."""
+    names = list(dict.fromkeys(name for row in rows for name, _ in row["said"]))
+    looked = [row["alike"] for row in rows if row["alike"] is not None]
+    columns: list[Text] = [label(name) for name in names]
+    if any(looked):
+        columns.append(_ALREADY)
+    table = []
+    for row in rows:
+        given = dict(row["said"])
+        cells = [_bare(value(given.get(name))) for name in names]
+        table.append([*cells, "\n".join(row["alike"] or []) or EMPTY] if any(looked) else cells)
+    card = {
+        "title": _title("Create", "Créer", several(entry, rows)),
+        "table": {"columns": columns, "rows": table},
+        "effect": "create",
+    }
+    return {**card, "lines": [_NONE_ALIKE]} if looked and not any(looked) else card
+
+
+_RECORD: Final = text("Record", "Fiche")
 #: One field of a change: its name, and what becomes of it in words ("Client → Archived").
 Said = tuple[str, str]
 
 
 def changed(entry: RecordType, rows: list[dict[str, Any]]) -> Card:
-    """One record: a line for each field. Several: those that change alike under one heading, or, when each has its
-    own values, those whose same fields change."""
+    """One record: a line for each field. Several: a row for each record, the old value beside the new. What no table
+    holds (too many fields, a long text) is told under headings: the records that change alike, or those whose same
+    fields change."""
     title = _title("Change", "Modifier", several(entry, rows))
     if len(rows) == 1:
-        return {"title": title, "lines": [line(name, words(told)) for name, told in rows[0]["said"]]}
+        lines = [{"label": label(name), **_difference(rows[0], name, told)} for name, told in rows[0]["said"]]
+        return {"title": title, "lines": lines, "effect": "change"}
+    if table := _changes(rows):
+        return {"title": title, "table": table, "effect": "change"}
     alike: dict[tuple[Said, ...], list[str]] = {}
     for row in rows:
         alike.setdefault(tuple(row["said"]), []).append(_item(row))
@@ -196,6 +229,30 @@ def changed(entry: RecordType, rows: list[dict[str, Any]]) -> Card:
         told = " · ".join(told.replace("(empty)", EMPTY) for _, told in row["said"])
         fields.setdefault(tuple(name for name, _ in row["said"]), []).append(f"{_item(row)}: {told}")
     return {"title": title, "groups": [{"title": _joined(names), "items": ones} for names, ones in fields.items()]}
+
+
+def _bare(said: str | Text) -> str | Text:
+    """A text that is the same in both languages is sent once: a long table has to fit an answer."""
+    return said["en"] if isinstance(said, dict) and said["en"] == said["fr"] else said
+
+
+def _difference(row: dict[str, Any], name: str, told: str) -> dict[str, Any]:
+    if name not in row["pairs"]:
+        return {"value": words(told)}
+    before, after = row["pairs"][name]
+    return {"value": _bare(words(after)), "before": _bare(words(before))}
+
+
+def _changes(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    names = list(dict.fromkeys(name for row in rows for name, _ in row["said"]))
+    if len(names) >= COLUMNS or any(len(told) > CELL - 100 for row in rows for _, told in row["said"]):
+        return None
+    table = []
+    for row in rows:
+        said = dict(row["said"])
+        cells = [_difference(row, name, said.get(name, "(no change)")) for name in names]
+        table.append([_item(row), *(cell if "before" in cell else _bare(cell["value"]) for cell in cells)])
+    return {"columns": [_RECORD, *(label(name) for name in names)], "rows": table}
 
 
 def _item(row: dict[str, Any]) -> str:
@@ -220,15 +277,18 @@ def deleted(entry: RecordType, name: str, held: Iterable[tuple[str, Any]], more:
     lines = [line(field, said) for field, said in held]
     if more:
         lines.append(line(text("And", "Et"), text("more it holds", "d'autres informations")))
-    return {"title": _title("Delete", "Supprimer", one(entry, name)), "lines": lines}
+    return {"title": _title("Delete", "Supprimer", one(entry, name)), "lines": lines, "effect": "delete"}
 
 
 def deleted_list(entry: RecordType, rows: list[dict[str, Any]]) -> Card:
-    items = [f"{_item(row)}{': ' if row['tells'] else ''}{' · '.join(row['tells'])}" for row in rows]
-    heading = text("Deleted for good", "Supprimés définitivement")
+    names = list(dict.fromkeys(name for row in rows for name in row["tells"]))
     return {
         "title": _title("Delete", "Supprimer", several(entry, rows)),
-        "groups": [{"title": heading, "items": items}],
+        "table": {
+            "columns": [_RECORD, *(label(name) for name in names)],
+            "rows": [[_item(row), *(row["tells"].get(name) or EMPTY for name in names)] for row in rows],
+        },
+        "effect": "delete",
     }
 
 

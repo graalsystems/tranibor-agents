@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The generic tools over BoondManager's records, added to the server's own.
 
-Nine writes and, for each, the read that shows what it would do, named `<write>_preview` with the same arguments: the
+Ten writes and, for each, the read that shows what it would do, named `<write>_preview` with the same arguments: the
 platform calls it when a write is proposed and puts its answer on the card the person approves.
 """
 
@@ -37,7 +37,8 @@ INSTRUCTIONS = (
     "first, then call update_records with, for each, the new values in `set` and the values they replace in `was`, up "
     f"to {MAX_CHANGES} records in one call so the person approves them once. A record somebody changed in between is "
     "left alone and reported. To give one same value to a long list (a state, a manager, an agency), call "
-    f"bulk_update_records; for a list of records to delete, bulk_delete_records. Each takes up to {MAX_BULK} records "
+    "bulk_update_records; to create several records, bulk_create_records, never create_record one after the other; for "
+    f"a list of records to delete, bulk_delete_records. Each takes up to {MAX_BULK} records "
     "under one approval; past that, make one call after the other. A write too long for its approval card is refused: "
     "propose it in several calls. A field "
     "that is a list of lines is written whole: read it, change what must change, send "
@@ -111,6 +112,14 @@ class Named(BaseModel):
 NamedArg = Annotated[list[Named], Field(min_length=1, max_length=MAX_BULK, description=f"1 to {MAX_BULK} records.")]
 BulkIdsArg = Annotated[
     list[str], Field(min_length=1, max_length=MAX_BULK, description=f"1 to {MAX_BULK} ids, all of this type.")
+]
+NewArg = Annotated[
+    list[dict[str, Any]],
+    Field(
+        min_length=1,
+        max_length=MAX_BULK,
+        description=f"1 to {MAX_BULK} records, each field or link name to value, as describe_record_types words them.",
+    ),
 ]
 SharedArg = Annotated[
     dict[str, Any],
@@ -321,6 +330,12 @@ def register(server: MCPServer, tools: RecordTools, run: Run) -> None:
         return await run("delete_record_preview", records.preview_delete(record_type, id, name))
 
     @server.tool()
+    async def bulk_create_records_preview(record_type: RecordTypeArg, records: NewArg) -> dict[str, Any]:
+        """The records bulk_create_records would create, a row each, and those already there under the same name.
+        Writes nothing."""
+        return await run("bulk_create_records_preview", bulk.preview_create(record_type, records))
+
+    @server.tool()
     async def bulk_update_records_preview(
         record_type: RecordTypeArg, ids: BulkIdsArg, set: SharedArg, was: AcceptedArg = None
     ) -> dict[str, Any]:
@@ -377,9 +392,9 @@ def register(server: MCPServer, tools: RecordTools, run: Run) -> None:
 
     @server.tool()
     async def create_record(record_type: RecordTypeArg, fields: FieldsArg, confirm: Confirm = True) -> dict[str, Any]:
-        """Create one record. Look for it with search_records first: BoondManager does not refuse a duplicate. Always
-        approved by a person first. Answers `{status, id, name, not_kept}`; `not_kept` names the fields BoondManager
-        answered otherwise than sent."""
+        """Create one record; for several, bulk_create_records. Look for it with search_records first: BoondManager
+        does not refuse a duplicate. Always approved by a person first. Answers `{status, id, name, not_kept}`;
+        `not_kept` names the fields BoondManager answered otherwise than sent."""
         return await _write(
             run,
             "create_record",
@@ -420,6 +435,22 @@ def register(server: MCPServer, tools: RecordTools, run: Run) -> None:
             confirm,
             lambda: records.preview_delete(record_type, id, name),
             lambda: records.delete(record_type, id, name),
+        )
+
+    @server.tool()
+    async def bulk_create_records(
+        record_type: RecordTypeArg, records: NewArg, confirm: Confirm = True
+    ) -> dict[str, Any]:
+        """Create up to 100 records of one type under one approval: always this one for two or more. Look for them with
+        search_records first: BoondManager does not refuse a duplicate, and a call sent again creates them again. One
+        that fails stops no other: propose again only those that failed. Always approved by a person first. Answers
+        `{created, failed, records: [{id, name, status, not_kept, problem}]}`, in the order of the call."""
+        return await _write(
+            run,
+            "bulk_create_records",
+            confirm,
+            lambda: bulk.preview_create(record_type, records),
+            lambda: bulk.create(record_type, records),
         )
 
     @server.tool()

@@ -37,17 +37,30 @@ def assert_a_card(card: Any) -> None:
         assert set(said) <= {"en", "fr"} and said["en"].strip(), said
         assert all(isinstance(one, str) and len(one) <= most for one in said.values()), said
 
-    assert set(card) <= {"title", "lines", "groups"}
+    assert set(card) <= {"title", "lines", "groups", "table", "effect"}
+    assert card.get("effect", "change") in {"create", "change", "delete"}
     texts(card["title"], 200)
     assert len(card.get("lines", [])) <= 40 and len(card.get("groups", [])) <= 20
     for line in card.get("lines", []):
-        assert set(line) == {"label", "value"}
+        assert {"label", "value"} <= set(line) <= {"label", "value", "before"}
+        texts(line.get("before", "x"), 10_000)
         texts(line["label"], 100)
         texts(line["value"], 10_000)
     for group in card.get("groups", []):
         assert set(group) == {"title", "items"} and group["items"]
         texts(group["title"], 10_000)
         assert all(isinstance(item, str) and item.strip() for item in group["items"])
+    if table := card.get("table"):
+        assert 1 <= len(table["columns"]) <= 12 and 1 <= len(table["rows"]) <= 200
+        for column in table["columns"]:
+            texts(column, 100)
+        for row in table["rows"]:
+            assert len(row) == len(table["columns"])
+            for cell in row:
+                cell = cell if isinstance(cell, dict) and "value" in cell else {"value": cell}
+                assert set(cell) <= {"value", "before"}
+                texts(cell["value"], 500)
+                texts(cell.get("before", "x"), 500)
     assert sum(len(group["items"]) for group in card.get("groups", [])) <= 500
 
 

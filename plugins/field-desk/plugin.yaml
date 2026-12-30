@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# The reference app (core ADR 0391): what a small business that visits its customers has to decide, on a phone.
+# A partner's starting point: copy the folder, rename it, change the words (README, "Make it yours").
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: field-desk
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    An app for a small business that visits its customers: unpaid invoices to remind, messages to answer,
+    quotes dictated on the spot and visits to confirm. An agent drafts, the person presses Send, and nothing
+    leaves before that. A starting point to copy and rename.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.35.0: the first core with apps (`contents.apps`, ADR 0391), `phone.message` and file arguments.
+  core: ">=0.35.0,<1.0.0"
+requires:
+  plugins:
+    - { name: accounting, version: "^0" }
+    - { name: mailbox, version: "^0" }
+  connectors: {}
+contents:
+  agents:
+    - agents/invoice-reader.yaml
+    - agents/request-drafter.yaml
+    - agents/quote-writer.yaml
+    - agents/visit-planner.yaml
+  evals:
+    - evals/invoice-reader.yaml
+    - evals/request-drafter.yaml
+    - evals/quote-writer.yaml
+    - evals/visit-planner.yaml
+  templates: [templates/field-desk]
+  apps: [apps/field-desk.yaml]

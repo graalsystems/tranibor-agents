@@ -114,6 +114,7 @@ flowchart LR
 | [`access-requests`](plugins/access-requests) | An IT desk's daily requests, sorted by an agent that only reads: each access grant is a governed write the tool's approvers decide (never the person it grants, nor who asked); bugs are filed in the right project |
 | [`microsoft-365-desk`](plugins/microsoft-365-desk) | A shared mailbox and Teams channels as a tracker: requests become work items, and the requester is answered in the original thread |
 | [`mailbox`](plugins/mailbox) | A mailbox at any provider by IMAP and SMTP, as one project's connector: requests read as plain text, one message with its file sent once by a governed action. It needs core 0.34.13 🧪 |
+| [`field-desk`](plugins/field-desk) | A phone app for a small business that visits its customers: reminders, requests, dictated quotes and visits, each drafted by an agent and sent by a person. The reference app a partner copies. It needs the core release that carries apps 🧪 |
 | [`personal-assistant`](plugins/personal-assistant) | What one person installing Tranibor for themself starts with: a brief they approve, a deliverable they accept. No server, no connector |
 
 ### 📄 Documents and collaboration

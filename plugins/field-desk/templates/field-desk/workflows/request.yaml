@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: Apache-2.0
+# A text message, a missed call or a mail. The agent drafts an answer; the person sends it, by the way it came.
+# The phone gives `name`, `number` and `text` (the app's `phone:`); the mailbox gives `name`, `email`,
+# `subject` and `text` (the project's trigger, see the README). Nothing is required: a missed
+# call has no text, a mail no number.
+# A send that fails lands in `not_sent`: the person decides there, and no send is tried again by itself.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: request
+  version: 1
+  description: A message, a missed call or a mail, answered by a person.
+  inputs:
+    type: object
+    properties:
+      name: { type: string, title: Name }
+      number: { type: string, title: Telephone }
+      email: { type: string, title: E-mail }
+      subject: { type: string, title: Subject }
+      text: { type: string, title: Their message }
+      message: { type: string, title: Your answer }
+  attachments:
+    accept: [jpeg, png, pdf]
+    max: 10
+initial: new
+actors:
+  drafter: { type: agent, role: brief, agent: request-drafter }
+  owner: { type: human, group: owner }
+  platform: { type: system }
+states:
+  new: { display: New }
+  drafted: { display: To answer, kind: wait }
+  unread: { display: To answer without a draft, kind: wait }
+  texting: { display: Sending the text message }
+  mailing: { display: Sending the mail }
+  not_sent: { display: Check before sending again, kind: wait }
+  sent: { display: Answered, terminal: true }
+  left: { display: No answer sent, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-draft
+    from: new
+    to: drafted
+    by: drafter
+    outputs: [draft, channel]
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            draft: { type: string, minLength: 1, maxLength: 1000 }
+            channel: { type: string, enum: [sms, mail] }
+    # No draft after two tries: the card still comes (`unread`), and the person writes the answer. A
+    # state of its own: in `drafted` both ways of sending are hidden until the agent said which one.
+    on_fail: { to: new, max_attempts: 2, escalate_to: unread }
+
+  - id: t-text
+    from: drafted
+    to: texting
+    by: owner
+    when: { channel: sms }
+    timeout_hours: 720
+    on_reject: left
+    task:
+      form:
+        type: object
+        required: [message]
+        properties:
+          message: { type: string, title: Your answer, minLength: 1, maxLength: 1000 }
+  - id: t-mail
+    from: drafted
+    to: mailing
+    by: owner
+    when: { channel: mail }
+    task:
+      form:
+        type: object
+        required: [message]
+        properties:
+          message: { type: string, title: Your answer, minLength: 1, maxLength: 4000 }
+  - { id: t-leave, from: drafted, to: left, by: owner, timeout_hours: 720, on_reject: left }
+
+  - id: t-own-text
+    from: unread
+    to: texting
+    by: owner
+    timeout_hours: 720
+    on_reject: left
+    task:
+      form:
+        type: object
+        required: [message]
+        properties:
+          message: { type: string, title: Your answer, minLength: 1, maxLength: 1000 }
+  - id: t-own-mail
+    from: unread
+    to: mailing
+    by: owner
+    task:
+      form:
+        type: object
+        required: [message]
+        properties:
+          message: { type: string, title: Your answer, minLength: 1, maxLength: 4000 }
+  - { id: t-own-leave, from: unread, to: left, by: owner, timeout_hours: 720, on_reject: left }
+
+  # From the person's own telephone: the number is the one that wrote, never one the agent gave.
+  - id: t-send-text
+    from: texting
+    to: sent
+    by: platform
+    action:
+      kind: phone.answer
+      title: "Text {{ fields.name | default(fields.number) }}"
+      params: { to: "{{ fields.number }}", text: "{{ fields.message }}" }
+      effects:
+        - effect: phone.message
+          with: { to: "{{ params.to }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - id: t-send-mail
+    from: mailing
+    to: sent
+    by: platform
+    action:
+      kind: mail.send
+      title: "Answer {{ fields.email }}"
+      params:
+        to: "{{ fields.email }}"
+        subject: "Re: {{ fields.subject | default('') }}"
+        text: "{{ fields.message }}"
+      effects:
+        - effect: connector.call
+          with:
+            connector: mailbox
+            operation: send_message
+            arguments:
+              to: "{{ params.to }}"
+              subject: "{{ params.subject }}"
+              text: "{{ params.text }}"
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - { id: t-again, from: not_sent, to: drafted, by: owner, timeout_hours: 720, on_reject: left }
+defaults:
+  from_any_agent_state: { on_question: unread, on_budget_exceeded: unread, on_timeout: unread }

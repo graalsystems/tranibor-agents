@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# One customer of the app is one project made from this template.
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: field-desk
+  version: 0.1.0
+  display: Field desk
+  description: The project of one customer of the Field desk app.
+requires:
+  connectors: {}
+defaults:
+  workflows:
+    - workflows/request.yaml
+    - workflows/invoice-check.yaml
+    - workflows/reminder.yaml
+    - workflows/quote.yaml
+    - workflows/visit.yaml
+  default_workflow: request
+inputs:
+  - { name: trade_name, type: string, required: true }
+steps: []

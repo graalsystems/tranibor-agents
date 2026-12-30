@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+# Once a week (the project's schedule, see the README): an agent reads the unpaid invoices and writes one
+# reminder for each, which the platform opens as a `reminder` work item. Nothing is sent here.
+# It stays open while one of its reminders is undecided, so the schedule (`skip_while_open`) never piles a
+# second set on the first: a reminder nobody decides closes by itself after six days.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: invoice-check
+  version: 1
+  description: Read the unpaid invoices and prepare a reminder for each.
+initial: new
+actors:
+  reader: { type: agent, role: brief, agent: invoice-reader }
+  platform: { type: system }
+  owner: { type: human, group: owner }
+states:
+  new: { display: To read }
+  read: { display: Invoices read }
+  done: { display: Reminders decided, terminal: true }
+  stuck: { display: Could not read the invoices, kind: wait }
+  abandoned: { display: Abandoned, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-read
+    from: new
+    to: read
+    by: reader
+    outputs: [plan]
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            plan:
+              type: object
+              required: [reminders]
+              additionalProperties: false
+              properties:
+                reminders:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [client, invoice, amount, due_on, to, message]
+                    additionalProperties: false
+                    properties:
+                      client: { type: string, minLength: 1, maxLength: 200 }
+                      invoice: { type: string, minLength: 1, maxLength: 80 }
+                      amount: { type: number, exclusiveMinimum: 0 }
+                      due_on: { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+                      to: { type: string, maxLength: 254 }
+                      message: { type: string, minLength: 1, maxLength: 4000 }
+    on_fail: { to: new, max_attempts: 2, escalate_to: stuck }
+  - id: t-remind
+    from: read
+    to: done
+    by: platform
+    spawn:
+      workflow: reminder
+      for_each: outputs.plan.reminders
+      title: "{{ item.client }}: {{ item.invoice }}"
+      fields:
+        client: "{{ item.client }}"
+        invoice: "{{ item.invoice }}"
+        amount: "{{ item.amount }}"
+        due_on: "{{ item.due_on }}"
+        to: "{{ item.to }}"
+        message: "{{ item.message }}"
+      max_children: 50
+      succeeded: [sent]
+    on_fail: { to: read, max_attempts: 1, escalate_to: stuck }
+  - { id: t-abandon, from: stuck, to: abandoned, by: owner, timeout_hours: 72, on_reject: abandoned }
+defaults:
+  from_any_agent_state: { on_question: stuck, on_budget_exceeded: stuck, on_timeout: stuck }

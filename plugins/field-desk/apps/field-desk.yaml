@@ -1,0 +1,418 @@
+# SPDX-License-Identifier: Apache-2.0
+# The screens. Change the words here (and in `texts` for French); the README says which names are tied to the
+# workflows.
+apiVersion: tranibor/v1
+kind: App
+metadata:
+  name: field-desk
+  display: Field desk
+  description: Invoices to remind, messages to answer, quotes and visits, for a small business that visits its customers.
+  language: en
+  currency: EUR
+  icon: apps/field-desk/icon.png
+
+template: field-desk
+
+settings:
+  type: object
+  required: [trade_name]
+  properties:
+    trade_name: { type: string, title: Name of the business, maxLength: 80 }
+
+roles:
+  owner:
+    display: Owner
+    answers_for: [owner]
+
+needs:
+  connectors:
+    - name: mailbox
+      server: plugin:mailbox/mailbox
+      operations: [send_message]
+      why: Reads the requests that arrive by mail and sends what you decide
+    - name: books
+      profile: plugin:accounting/accounting
+      why: Reads the unpaid invoices
+  features: [phone, transcription, pages]
+
+phone:
+  messages:
+    workflow: request
+    fields: { number: number, name: name, text: text }
+    when_open: append
+  missed_calls:
+    workflow: request
+    fields: { number: number, name: name }
+    when_open: append
+  sends: true
+
+notifications:
+  summary_at: "07:30"
+
+screens:
+  - id: today
+    title: Today
+    icon: sun
+    blocks:
+      - id: confirm
+        type: decisions
+        title: Visits to confirm
+        empty: No visit to confirm.
+        source: { workflow: visit, states: [proposed, not_sent] }
+        card: &visit
+          title: "{fields.client}"
+          date: fields.visit_on
+          phone: fields.number
+          email: fields.email
+          lines:
+            - { label: Time, value: fields.visit_time }
+            - { label: Asked for, value: fields.wished }
+            - { label: Our message, value: outputs.draft }
+          badges:
+            - { state: not_sent, label: May not have been sent, tone: danger }
+        choices:
+          - id: text
+            label: Confirm by text message
+            transition: t-text
+            tone: primary
+            edit: &confirm
+              - { field: visit_on, from: outputs.day }
+              - { field: visit_time, from: outputs.hour }
+              - { field: message, from: outputs.draft }
+            done: Confirmed
+          - id: mail
+            label: Confirm by e-mail
+            transition: t-mail
+            tone: primary
+            edit: *confirm
+            done: Confirmed
+          - id: cancel
+            label: Call it off
+            transition: t-cancel
+            confirm: Call off this visit?
+          - id: again
+            label: I checked, try again
+            transition: t-again
+      - id: replies
+        type: total
+        title: Messages to answer
+        source: { workflow: request, states: [drafted, unread, not_sent] }
+        value: { count: true }
+        opens: requests
+      - id: money
+        type: total
+        title: Unpaid, to remind
+        source: { workflow: reminder, states: [drafted, not_sent] }
+        value: { count: false, sum: fields.amount, format: money }
+        opens: reminders
+      - id: today-visits
+        type: agenda
+        title: Visits today
+        empty: No visit today.
+        source:
+          workflow: visit
+          states: [planned]
+          where: [{ field: fields.visit_on, is: today }]
+        date: fields.visit_on
+        card: &agenda
+          title: "{fields.client}"
+          phone: fields.number
+          email: fields.email
+          lines:
+            - { label: Time, value: fields.visit_time }
+      - id: next-visits
+        type: agenda
+        title: Coming up
+        empty: Nothing planned yet.
+        source:
+          workflow: visit
+          states: [planned]
+          where: [{ field: fields.visit_on, is: coming }]
+        date: fields.visit_on
+        card: *agenda
+      # No message could be written (no model, no budget): the person writes it.
+      - id: confirm-own
+        type: decisions
+        title: Visits to write yourself
+        empty: Nothing to write yourself.
+        source: { workflow: visit, states: [unwritten] }
+        card:
+          title: "{fields.client}"
+          phone: fields.number
+          email: fields.email
+          lines:
+            - { label: Asked for, value: fields.wished }
+        choices:
+          - id: text
+            label: Confirm by text message
+            transition: t-own-text
+            tone: primary
+            edit: [{ field: visit_on }, { field: visit_time }, { field: message }]
+            done: Confirmed
+          - id: mail
+            label: Confirm by e-mail
+            transition: t-own-mail
+            edit: [{ field: visit_on }, { field: visit_time }, { field: message }]
+            done: Confirmed
+          - id: cancel
+            label: Call it off
+            transition: t-own-cancel
+            confirm: Call off this visit?
+      - id: plan
+        type: start
+        title: Plan a visit
+        start:
+          workflow: visit
+          label: Prepare the confirmation
+          title: "Visit for {fields.client}"
+          fields: [client, number, email, visit_on, wished]
+          dictate: wished
+          done: The confirmation is being written
+
+  - id: reminders
+    title: Reminders
+    icon: euro
+    blocks:
+      - id: to-send
+        type: decisions
+        help: One message for each unpaid invoice. Nothing leaves until you press Send.
+        empty: No invoice to remind.
+        source:
+          workflow: reminder
+          states: [drafted, not_sent]
+          sort: { by: fields.due_on }
+        card:
+          title: "{fields.client}"
+          amount: fields.amount
+          date: fields.due_on
+          text: fields.message
+          lines:
+            - { label: Invoice, value: fields.invoice }
+            - { label: Send to, value: fields.to }
+          badges:
+            - { state: not_sent, label: May not have been sent, tone: danger }
+        choices:
+          - id: send
+            label: Send
+            transition: t-send
+            tone: primary
+            edit:
+              - { field: to }
+              - { field: message }
+            done: On its way
+          - id: leave
+            label: Not this time
+            transition: t-leave
+          - id: again
+            label: I checked, try again
+            transition: t-again
+        all_at_once: true
+
+  - id: requests
+    title: Requests
+    icon: message
+    blocks:
+      - id: to-answer
+        type: decisions
+        help: Read the answer, change it, then send it. Nothing leaves until you press Send.
+        empty: Nobody is waiting for an answer.
+        source:
+          workflow: request
+          states: [drafted, not_sent]
+        card:
+          title: "{item.title}"
+          subtitle: "{fields.subject}"
+          phone: fields.number
+          email: fields.email
+          photos: true
+          # What they wrote first, then the answer to decide on: the order a card draws them in.
+          lines:
+            - { label: They wrote, value: fields.text }
+          text: outputs.draft
+          badges:
+            - { state: not_sent, label: May not have been sent, tone: danger }
+        choices:
+          - id: text
+            label: Send by text message
+            transition: t-text
+            tone: primary
+            edit:
+              - { field: message, from: outputs.draft }
+            done: On its way
+          - id: mail
+            label: Send by e-mail
+            transition: t-mail
+            tone: primary
+            edit:
+              - { field: message, from: outputs.draft }
+            done: On its way
+          - id: leave
+            label: No answer needed
+            transition: t-leave
+          - id: again
+            label: I checked, try again
+            transition: t-again
+
+      - id: to-write
+        type: decisions
+        title: To answer yourself
+        empty: Nothing to write yourself.
+        source: { workflow: request, states: [unread] }
+        card:
+          title: "{item.title}"
+          subtitle: "{fields.subject}"
+          text: fields.text
+          phone: fields.number
+          email: fields.email
+          photos: true
+        choices:
+          - id: text
+            label: Send by text message
+            transition: t-own-text
+            tone: primary
+            edit: [{ field: message }]
+            done: On its way
+          - id: mail
+            label: Send by e-mail
+            transition: t-own-mail
+            edit: [{ field: message }]
+            done: On its way
+          - id: leave
+            label: No answer needed
+            transition: t-own-leave
+
+  # A page of the partner's own, about eighty lines: the example of docs/plugins.md, "Apps". It draws this
+  # screen's blocks; where pages do not run, the platform draws the same blocks itself.
+  - id: new-quote
+    title: New quote
+    icon: mic
+    page: apps/field-desk/new-quote.html
+    blocks:
+      - id: new
+        type: total
+        title: Quotes to check
+        help: Dictate a new quote
+        source: { workflow: quote, states: [drafted, not_sent] }
+        value: { count: true }
+        opens: quote-form
+      - id: to-check
+        type: decisions
+        empty: No quote waits for you.
+        source:
+          workflow: quote
+          states: [drafted, not_sent]
+        card:
+          title: "{fields.client}"
+          amount: outputs.total
+          email: fields.email
+          text: outputs.message
+          photos: true
+          lines:
+            - { label: Prices from your list, value: outputs.basis }
+            - { label: Without a price, value: outputs.missing }
+          badges:
+            - { state: not_sent, label: May not have been sent, tone: danger }
+        choices:
+          - id: send
+            label: Check and send
+            transition: t-send
+            tone: primary
+            edit:
+              - { field: email }
+              - { field: message, from: outputs.message }
+            done: On its way
+          - id: leave
+            label: Drop this quote
+            transition: t-leave
+            confirm: Drop this quote?
+          - id: again
+            label: I checked, try again
+            transition: t-again
+
+  # Not a tab: the platform's own form, which has the microphone and the camera. A page of the partner's can
+  # start work too (`App.start`), without either.
+  - id: quote-form
+    title: Dictate a quote
+    icon: mic
+    tab: false
+    blocks:
+      - id: dictate
+        type: start
+        help: Say what the customer needs, how many and how much of it. Add photos if it helps.
+        start:
+          workflow: quote
+          label: Prepare the quote
+          title: "Quote for {fields.client}"
+          fields: [client, email, notes]
+          dictate: notes
+          photos: 5
+          done: The quote is being prepared
+
+texts:
+  fr:
+    Field desk: Au comptoir
+    Owner: Responsable
+    Today: Aujourd'hui
+    Reminders: Relances
+    Requests: Demandes
+    New quote: Devis
+    Dictate a quote: Dicter un devis
+    Visits to confirm: Visites à confirmer
+    No visit to confirm.: Aucune visite à confirmer.
+    Time: Heure
+    Asked for: Demandé
+    Our message: Notre message
+    May not have been sent: Peut-être pas envoyé
+    Confirm by text message: Confirmer par SMS
+    Confirm by e-mail: Confirmer par e-mail
+    Confirmed: Confirmé
+    Call it off: Annuler la visite
+    Call off this visit?: Annuler cette visite ?
+    I checked, try again: J'ai vérifié, recommencer
+    Messages to answer: Messages à traiter
+    Visits to write yourself: Visites à rédiger vous-même
+    Nothing to write yourself.: Rien à rédiger vous-même.
+    To answer yourself: À répondre vous-même
+    Unpaid, to remind: Impayés à relancer
+    Visits today: Visites du jour
+    No visit today.: Aucune visite aujourd'hui.
+    Coming up: À venir
+    Nothing planned yet.: Rien de prévu.
+    Plan a visit: Prévoir une visite
+    Prepare the confirmation: Préparer la confirmation
+    The confirmation is being written: La confirmation se prépare
+    Customer: Client
+    Their telephone: Son téléphone
+    Their e-mail: Son e-mail
+    Day: Jour
+    "When they would like it, and why": Quand, et pourquoi
+    Message: Message
+    One message for each unpaid invoice. Nothing leaves until you press Send.: Un message par facture impayée. Rien ne part tant que vous n'avez pas appuyé sur Envoyer.
+    No invoice to remind.: Aucune facture à relancer.
+    Invoice: Facture
+    Send to: Destinataire
+    Send to (e-mail): Destinataire (e-mail)
+    Send: Envoyer
+    On its way: C'est parti
+    Not this time: Pas cette fois
+    "Read the answer, change it, then send it. Nothing leaves until you press Send.": Lisez la réponse, corrigez-la, envoyez-la. Rien ne part tant que vous n'avez pas appuyé sur Envoyer.
+    Nobody is waiting for an answer.: Personne n'attend de réponse.
+    They wrote: Son message
+    Your answer: Votre réponse
+    Send by text message: Envoyer par SMS
+    Send by e-mail: Envoyer par e-mail
+    No answer needed: Rien à répondre
+    Quotes to check: Devis à vérifier
+    Dictate a new quote: Dicter un nouveau devis
+    No quote waits for you.: Aucun devis à vérifier.
+    Prices from your list: Prix de votre tarif
+    Without a price: Sans prix
+    Check and send: Vérifier et envoyer
+    Drop this quote: Abandonner ce devis
+    Drop this quote?: Abandonner ce devis ?
+    The quote: Le devis
+    The work to do: Les travaux
+    "Say what the customer needs, how many and how much of it. Add photos if it helps.": Dites ce qu'il faut au client, et en quelle quantité. Ajoutez des photos si elles aident.
+    Prepare the quote: Préparer le devis
+    The quote is being prepared: Le devis se prépare
+    Name of the business: Nom de l'entreprise

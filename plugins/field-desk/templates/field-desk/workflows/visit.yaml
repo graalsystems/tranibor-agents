@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+# A visit: an agent writes the confirmation and may propose the day; a person confirms the day and the hour and
+# sends. The day and the hour are added to the message by the platform, from what the person confirmed: the
+# agent writes neither in its text, so the message can never say another day than the diary.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: visit
+  version: 1
+  description: A visit proposed, confirmed and announced by a person.
+  inputs:
+    type: object
+    required: [client]
+    properties:
+      client: { type: string, title: Customer, minLength: 1 }
+      number: { type: string, title: Their telephone }
+      email: { type: string, title: Their e-mail }
+      wished: { type: string, title: "When they would like it, and why" }
+      visit_on: { type: string, format: date, title: Day }
+      visit_time: { type: string, title: Time }
+      message: { type: string, title: Message }
+initial: new
+actors:
+  planner: { type: agent, role: brief, agent: visit-planner }
+  owner: { type: human, group: owner }
+  platform: { type: system }
+states:
+  new: { display: New }
+  proposed: { display: To confirm, kind: wait }
+  unwritten: { display: To confirm without a draft, kind: wait }
+  texting: { display: Sending the text message }
+  mailing: { display: Sending the mail }
+  not_sent: { display: Check before sending again, kind: wait }
+  planned: { display: Planned, terminal: true }
+  called_off: { display: Called off, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-plan
+    from: new
+    to: proposed
+    by: planner
+    outputs: [draft, channel]
+    optional_outputs: [day, hour]
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            draft: { type: string, minLength: 1, maxLength: 900 }
+            channel: { type: string, enum: [sms, mail] }
+    on_fail: { to: new, max_attempts: 2, escalate_to: unwritten }
+  - id: t-text
+    from: proposed
+    to: texting
+    by: owner
+    when: { channel: sms }
+    timeout_hours: 720
+    on_reject: called_off
+    task: &confirm
+      form:
+        type: object
+        required: [visit_on, visit_time, message]
+        properties:
+          visit_on: { type: string, format: date, title: Day }
+          visit_time: { type: string, title: Time, minLength: 1, maxLength: 20 }
+          message: { type: string, title: Message, minLength: 1, maxLength: 900 }
+  - { id: t-mail, from: proposed, to: mailing, by: owner, when: { channel: mail }, task: *confirm }
+  - { id: t-cancel, from: proposed, to: called_off, by: owner, timeout_hours: 720, on_reject: called_off }
+  # No message was written: the person writes it, and picks the way.
+  - { id: t-own-text, from: unwritten, to: texting, by: owner, task: *confirm }
+  - { id: t-own-mail, from: unwritten, to: mailing, by: owner, task: *confirm }
+  - { id: t-own-cancel, from: unwritten, to: called_off, by: owner, timeout_hours: 720, on_reject: called_off }
+  - id: t-send-text
+    from: texting
+    to: planned
+    by: platform
+    action:
+      kind: phone.visit
+      title: "Visit of {{ fields.client }}"
+      params:
+        to: "{{ fields.number }}"
+        text: "{{ fields.message }}\n{{ fields.visit_on }}, {{ fields.visit_time }}"
+      effects:
+        - effect: phone.message
+          with: { to: "{{ params.to }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - id: t-send-mail
+    from: mailing
+    to: planned
+    by: platform
+    action:
+      kind: mail.send
+      title: "Visit of {{ fields.client }}"
+      params:
+        to: "{{ fields.email }}"
+        subject: "{{ fields.visit_on }}, {{ fields.visit_time }}"
+        text: "{{ fields.message }}\n{{ fields.visit_on }}, {{ fields.visit_time }}"
+      effects:
+        - effect: connector.call
+          with:
+            connector: mailbox
+            operation: send_message
+            arguments: { to: "{{ params.to }}", subject: "{{ params.subject }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - { id: t-again, from: not_sent, to: proposed, by: owner, timeout_hours: 720, on_reject: called_off }
+defaults:
+  from_any_agent_state: { on_question: unwritten, on_budget_exceeded: unwritten, on_timeout: unwritten }

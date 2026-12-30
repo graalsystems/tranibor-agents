@@ -5,8 +5,8 @@ call is made for**, with their delegated permissions only. It is generic: any as
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.4.0, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
-| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | five reads, (stage 4) five writes and (stage 5) a Teams message over Graph, and its `fake` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `microsoft-365` 0.5.0, core `>=0.34.3,<1.0.0` (the first core that accepts `data_class`, ADR 0351; before it: the manifest's `apiVersion: tranibor/v1`; core 0.26.0 was the first to send a plugin's server the person's `user_consent` token, ADR 0135) |
+| Server | [`servers/microsoft-365.yaml`](servers/microsoft-365.yaml), [`server/`](server) | five reads, (stage 4) seven writes and (stage 5) a Teams message over Graph, and its `fake` |
 | Procedure | [`procedures/connector.mcp.microsoft-365.md`](procedures/connector.mcp.microsoft-365.md) | the Entra application, its consent, the connector's `user_consent` settings |
 | Entra check | [`server/entra/`](server/entra), `python -m tranibor_microsoft_365.entra` | the reference application of each stage (2, 3, 4, 5), and the check that an application asks exactly its stage's permissions |
 
@@ -97,6 +97,8 @@ an agent). The server stores nothing: the key lives in Microsoft 365.
 |:--|:--|:--|:--|
 | `create_draft(action_key, subject, body, to, cc?, mailbox?)` | `Mail.ReadWrite`, `.Shared` | a plain-text draft, no attachment, in the person's mailbox or the shared or delegated one named by `mailbox`; **sends nothing** | the key is a named extended property of the message, searched before anything is created |
 | `send_draft(action_key, draft_id, mailbox?)` | `Mail.Send`, `.Shared` | sends one whole draft; the result names the subject and recipients | the send's own key is stamped on the draft first; a replay finds the sent message and sends nothing |
+| `draft_reply(action_key, message_id, to, text)` | `Mail.ReadWrite` | a reply to one message of the person's own mailbox, in its thread, as a draft (`createReply`): plain `text` above the quoted original, to its sender alone; **sends nothing** | the key is a named extended property of the reply |
+| `send_reply(action_key, message_id, to, text)` | `Mail.ReadWrite`, `Mail.Send` | the same reply, sent and kept in the sent items | a replay finds the sent reply, or sends the draft the first call left, never a second one |
 | `create_event(action_key, subject, start, end, attendees?, location?, body?, mailbox?)` | `Calendars.ReadWrite`, `.Shared` | an event of at most 7 days; Graph mails the invitations | the key is Graph's `transactionId` |
 | `update_event(action_key, event_id, subject?, start?+end?, attendees?, location?, body?, mailbox?)` | `Calendars.ReadWrite`, `.Shared` | changes the given fields only | a PATCH of the same values leaves the same event |
 | `save_attachment_to_site(action_key, message_id, attachment_id, site_id, folder_path, file_name?, mailbox?)` | `Sites.Selected` (and the mail read above) | one file attachment (at most 10 MB) into a folder of a site's default library; never replaces | the file's path and size: same size there is `already_saved`, a different file is `conflict` |
@@ -108,6 +110,10 @@ for example `{"camille.martin@example.test": ["desk@example.test"]}`. It is an e
 rights, which still apply (`forbidden` otherwise), and it is empty by default. A draft in a shared or
 delegated mailbox does not need it, since a draft sends nothing. A draft written as another mailbox than the one
 it is sent from is refused too.
+
+**A reply leaves only for where the message came from.** `to` must be the address of the message's `from`
+(case aside), and a `replyTo` that differs from it, a classic fraud, is refused too: `refused`, before anything
+is written. Never reply-all, a copy, an added attachment, nor another mailbox than the person's own.
 
 ## The Teams message (stage 5)
 
@@ -133,7 +139,7 @@ write to; until then the answer is `forbidden`.
 |:--|:--|:--|
 | 2 | `Calendars.Read`, `offline_access` | `list_events_with` (the others answer `forbidden`) |
 | 3 | stage 2, `Mail.Read`, `Chat.Read` | all three, and the two mailbox reads when `mailbox_reads` is `on` |
-| 4 | stage 3, `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`, `Mail.Send.Shared`, `Calendars.ReadWrite`, `Calendars.ReadWrite.Shared`, `Sites.Selected` | the three reads and the five writes |
+| 4 | stage 3, `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`, `Mail.Send.Shared`, `Calendars.ReadWrite`, `Calendars.ReadWrite.Shared`, `Sites.Selected` | the three reads and the seven writes |
 | 5 | stage 4, `Chat.Create`, `ChatMessage.Send` | everything, and `send_chat_message` |
 
 Never an application permission. `python -m tranibor_microsoft_365.entra --stage <2|3|4|5> app.json` checks the

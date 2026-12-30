@@ -67,6 +67,9 @@ def boot(case: dict[str, Any]) -> Iterator[Mcp]:
 def play(case: dict[str, Any], mcp: Mcp) -> None:
     results: dict[str, dict[str, Any]] = {}
     person = case.get("person", PERSON)
+    for message_id, address in fill(case.get("reply_to", {}), {}).items():  # a sender asking replies elsewhere
+        held_message = next(m for box in mcp.fake.mailboxes.values() for m in box.messages if m["id"] == message_id)
+        held_message["replyTo"] = [{"emailAddress": {"address": address}}]
     for step in case["steps"]:
         arguments = fill(step["arguments"], results)
         if "error" in step:
@@ -107,6 +110,8 @@ def test_the_suite_covers_every_write_and_every_gate() -> None:
     assert tools == {
         "create_draft",
         "send_draft",
+        "draft_reply",
+        "send_reply",
         "create_event",
         "update_event",
         "save_attachment_to_site",
@@ -128,6 +133,15 @@ def test_the_evals_fail_without_the_colleague_check(monkeypatch: pytest.MonkeyPa
     """Take out the check that the chat's other member is of the person's tenant: a partner gets the message."""
     monkeypatch.setattr(Writes, "_require_colleague", staticmethod(lambda *_a, **_k: None))
     assert reds() == ["a-person-of-another-tenant-gets-nothing-even-when-graph-resolves-them"]
+
+
+def test_the_evals_fail_without_the_sender_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take out the check of the reply's address: it leaves for wherever it was asked or redirected."""
+    monkeypatch.setattr(Writes, "_require_sender", staticmethod(lambda *_a, **_k: None))
+    assert reds() == [
+        "a-reply-goes-to-the-sender-of-the-message-and-nobody-else",
+        "a-message-that-redirects-its-replies-is-not-answered",
+    ]
 
 
 def reds() -> list[str]:

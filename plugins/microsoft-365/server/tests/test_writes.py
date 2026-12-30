@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The five writes of stage 4 (and, for the gates they share, stage 5's Teams message) on the fake tenant,
+"""The writes of stage 4 (and, for the gates they share, stage 5's Teams message) on the fake tenant,
 called over HTTP as the platform calls them (after an approval it handles itself): identity, delegation,
 idempotency, typed errors, and what reached Graph."""
 
@@ -25,6 +25,7 @@ from tranibor_microsoft_365.fake import (
     SAM,
     SITE,
     STAGE_3,
+    VENDOR,
 )
 from tranibor_microsoft_365.writes import MAX_FILE_BYTES, safe_folder, safe_name
 
@@ -67,6 +68,8 @@ def draft(mcp: Mcp, key: str = KEY, **arguments: Any) -> dict[str, Any]:
 WRITE_CALLS: dict[str, dict[str, Any]] = {
     "create_draft": {"action_key": KEY, "subject": "s", "body": "b", "to": [ALEX]},
     "send_draft": {"action_key": KEY, "draft_id": "d-1"},
+    "draft_reply": {"action_key": KEY, "message_id": "m-invoice", "to": VENDOR, "text": "Hello."},
+    "send_reply": {"action_key": KEY, "message_id": "m-invoice", "to": VENDOR, "text": "Hello."},
     "create_event": {"action_key": KEY, "subject": "s", "start": "2026-11-20T10:00:00Z", "end": "2026-11-20T11:00:00Z"},
     "update_event": {"action_key": KEY, "event_id": "ev-1", "subject": "s"},
     "save_attachment_to_site": {

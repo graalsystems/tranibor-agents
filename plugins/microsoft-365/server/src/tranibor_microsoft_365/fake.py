@@ -17,6 +17,8 @@ Stage 4 adds the writes (drafts, sending, events, a file saved to a site) on the
   of); `alex.durand@example.test`'s mailbox is refused to her (403), whatever the server says.
 - A draft is an unsent message of the mailbox, `from` its owner; `/send` moves it to the sent items under
   a new id, keeping its idempotency key. An event created twice with one `transactionId` is one event.
+- `createReply` makes a reply draft in the thread, addressed to the message's `replyTo` else its sender,
+  quoting it in HTML, and takes the writable properties given in `message`, as Graph documents.
 - One site, `SITE`, is granted to the application (`Sites.Selected`); `OTHER_SITE` is not (403). A file is
   written with `conflictBehavior=fail`: a name already there is a 409.
 - The seeded mail `m-invoice` of Camille carries one file attachment, `att-invoice`.
@@ -136,6 +138,7 @@ def _message(
         "toRecipients": [_who(a) for a in to],
         "ccRecipients": [_who(a) for a in extra.pop("cc", [])],
         "bccRecipients": [],
+        "replyTo": [_who(a) for a in extra.pop("reply_to", [])],
         "bodyPreview": preview,
         "isDraft": extra.pop("draft", False),
         "hasAttachments": True,
@@ -415,11 +418,38 @@ class FakeGraph:
             held = next((m for m in box.messages if m["id"] == segments[1]), None)
             if held is None:
                 return _error(404, "ErrorItemNotFound")
+            held.update({k: v for k, v in body.items() if k != "singleValueExtendedProperties"})
             held["singleValueExtendedProperties"] = [
                 *held.get("singleValueExtendedProperties", []),
                 *body.get("singleValueExtendedProperties", []),
             ]
             return _json(200, held)
+        if len(segments) == 3 and segments[0] == "messages" and segments[2] == "createReply" and method == "POST":
+            original = next((m for m in box.messages + box.sent if m["id"] == segments[1]), None)
+            if original is None:
+                return _error(404, "ErrorItemNotFound")
+            quoted = str(original.get("body", {}).get("content", ""))
+            reply = {
+                **_message(
+                    original["conversationId"],
+                    datetime.now(UTC),
+                    target,
+                    [],
+                    f"RE: {original['subject']}",
+                    "",
+                    id=self.next_id("d"),
+                    draft=True,
+                ),
+                "toRecipients": original.get("replyTo") or [original["from"]],
+                "hasAttachments": False,
+                "body": {
+                    "contentType": "html",
+                    "content": f"<html><body><hr><blockquote>{quoted}</blockquote></body></html>",
+                },
+                **body.get("message", {}),
+            }
+            box.messages.append(reply)
+            return _json(201, reply)
         if len(segments) == 3 and segments[0] == "messages" and segments[2] == "send" and method == "POST":
             draft = next((m for m in box.messages if m["id"] == segments[1] and m.get("isDraft")), None)
             if draft is None:

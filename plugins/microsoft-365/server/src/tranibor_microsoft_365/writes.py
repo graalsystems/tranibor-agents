@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The five writes of stage 4 and the Teams message of stage 5, over Graph with the person's token.
+"""The writes of stage 4 and the Teams message of stage 5, over Graph with the person's token.
 
 Every write is declared `human_approval: true` with the platform's `action_key` in `servers/microsoft-365.yaml`:
 the platform proposes it, a person approves it, and only then does the call reach this server. The rules
 below hold even so, because the server is the last door before Microsoft 365:
 
-- **Nothing is sent but by `send_draft`.** `create_draft` writes a draft and never sends; a draft is sent
-  only as a whole, by its id, and its result names the subject and the recipients that left.
+- **No mail is sent but by `send_draft` and `send_reply`.** `create_draft` and `draft_reply` write a draft
+  and never send; `send_draft` sends a draft only as a whole, by its id, and its result names the subject
+  and the recipients that left.
+- **A reply goes to the sender of the message it answers, and nobody else** (`draft_reply`, `send_reply`):
+  the address given is that message's `from`, or nothing is written (`refused`), so that what the person
+  who approved was shown is where it leaves. A `replyTo` that differs from the sender is refused too. No
+  reply-all, no copy, no attachment added, the person's own mailbox only.
 - **Nobody sends as someone else without an explicit delegation.** A call that names another person's
   mailbox (`mailbox`) to send from, or to write the calendar of (an invitation is a mail), is refused
   with `delegation_required` before any request that could send, unless the connector's `delegations`
@@ -52,6 +57,9 @@ KEY_PROPERTY = "String {7c9a1e52-3b44-4d6b-9a0e-5f1d2c8b6a31} Name tranibor_acti
 #: The same on a draft about to be sent: the key of the send, which survives into the sent items, so that a
 #: replayed send finds what it already sent (the draft itself is gone once sent).
 SEND_KEY_PROPERTY = "String {7c9a1e52-3b44-4d6b-9a0e-5f1d2c8b6a31} Name tranibor_send_key"
+#: The same on a reply draft once its text is written: `createReply` makes the draft without it, so a replay
+#: tells a reply still to be written from one that is complete.
+REPLY_PROPERTY = "String {7c9a1e52-3b44-4d6b-9a0e-5f1d2c8b6a31} Name tranibor_reply_written"
 MAX_RECIPIENTS = 20
 MAX_SUBJECT = 255
 MAX_BODY = 100_000
@@ -220,6 +228,24 @@ def chat_html(text: str) -> str:
     """Plain text as the minimal HTML Teams shows as written: escaped, each line break a `<br>`."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     return "<br>".join(html.escape(line, quote=False) for line in lines)
+
+
+def reply_body(text: str, quoted: Any) -> dict[str, str]:
+    """The person's plain text above what `createReply` quoted of the original: escaped into its HTML when the
+    quote is HTML, plain otherwise."""
+    content = quoted.get("content") if isinstance(quoted, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        return {"contentType": "text", "content": text}
+    if str(quoted.get("contentType", "")).lower() != "html":
+        return {"contentType": "text", "content": f"{text}\n\n{content}"}
+    opening = re.search(r"<body\b[^>]*>", content, re.IGNORECASE)
+    at = opening.end() if opening else 0
+    return {"contentType": "html", "content": f"{content[:at]}<div>{chat_html(text)}</div><br>{content[at:]}"}
+
+
+def _only(address: str) -> dict[str, Any]:
+    """The recipients of a reply: `address` alone, the copies emptied."""
+    return {"toRecipients": [{"emailAddress": {"address": address}}], "ccRecipients": [], "bccRecipients": []}
 
 
 def _bound(user: str) -> dict[str, Any]:
@@ -405,6 +431,128 @@ class Writes:
         )
         await self.graph.write("POST", token, f"{prefix}/messages/{_quote(draft_id)}/send")
         return sent(draft, already=False)
+
+    # ─────────────────────────── replies ───────────────────────────
+
+    @staticmethod
+    def _require_sender(original: dict[str, Any], to: str) -> None:
+        """`to` is the sender of the message and nothing redirects the answer, else nothing is written."""
+        sender = _mail_addresses([original.get("from")])
+        if sender != [to]:
+            raise Failure("refused", f"{to} is not the address the message comes from: nothing was written")
+        reply_to = original.get("replyTo") or []
+        if _mail_addresses(reply_to) != sender * len(reply_to):
+            raise Failure(
+                "refused",
+                "the message asks for replies at another address than its sender's (`replyTo`), a classic "
+                "sign of fraud: nothing was written. Check with the sender by another way.",
+            )
+
+    async def _original(self, token: str, message_id: str, to: str) -> None:
+        original = await self.graph.get(
+            token, f"/me/messages/{_quote(message_id)}", {"$select": "id,from,replyTo,isDraft"}
+        )
+        if original.get("isDraft") is True:
+            raise invalid("`message_id` is a draft: only a message that was sent or received is replied to")
+        self._require_sender(original, to)
+
+    async def _write_reply(
+        self, token: str, key: str, message_id: str, to: str, text: str
+    ) -> tuple[dict[str, Any], bool]:
+        """`(the reply draft of this key, whether this call wrote it)`, written once."""
+        written = await self._with_key(token, "/me", key, REPLY_PROPERTY)
+        if written is not None:
+            return written, False
+        stamp = [{"id": KEY_PROPERTY, "value": key}]
+        made = await self._with_key(token, "/me", key)  # made by an earlier call that died before writing it
+        if made is None:
+            made = await self.graph.write(
+                "POST",
+                token,
+                f"/me/messages/{_quote(message_id)}/createReply",
+                json={"message": {**_only(to), "singleValueExtendedProperties": stamp}},
+            )
+        else:
+            made = await self.graph.get(
+                token, f"/me/messages/{_quote(str(made.get('id')))}", {"$select": "id,subject,body,isDraft"}
+            )
+        draft_id = made.get("id")
+        if not isinstance(draft_id, str) or not draft_id:
+            raise Failure("upstream_error", "Microsoft Graph made a draft without an id")
+        # One PATCH: the text, the one recipient and the keys, so a draft marked written is complete.
+        await self.graph.write(
+            "PATCH",
+            token,
+            f"/me/messages/{_quote(draft_id)}",
+            json={
+                **_only(to),
+                "body": reply_body(text, made.get("body")),
+                "singleValueExtendedProperties": [*stamp, {"id": REPLY_PROPERTY, "value": key}],
+            },
+        )
+        return {"id": draft_id, "subject": made.get("subject"), **_only(to), "isDraft": True}, True
+
+    async def draft_reply(self, token: str, action_key: str, message_id: str, to: str, text: str) -> Draft:
+        key = key_of(action_key)
+        message_id = opaque(message_id, "message_id")
+        recipient = address_of(to, "to")
+        text = _text(text, "text", MAX_BODY)
+        now = iso(self.clock())
+
+        known = await self._with_key(token, "/me", key, REPLY_PROPERTY)
+        if known is None:
+            await self._original(token, message_id, recipient)  # before anything is written
+            known, created = await self._write_reply(token, key, message_id, recipient, text)
+        else:
+            created = False
+        return Draft(
+            as_of=now,
+            draft_id=str(known.get("id")),
+            mailbox="me",
+            subject=known.get("subject"),
+            to=_mail_addresses(known.get("toRecipients")),
+            cc=_mail_addresses(known.get("ccRecipients")),
+            created=created,
+            already_sent=known.get("isDraft") is False,
+            idempotency_key=key,
+        )
+
+    async def send_reply(self, token: str, action_key: str, message_id: str, to: str, text: str) -> Sent:
+        key = key_of(action_key)
+        message_id = opaque(message_id, "message_id")
+        recipient = address_of(to, "to")
+        text = _text(text, "text", MAX_BODY)
+        now = iso(self.clock())
+
+        def sent(message: dict[str, Any], *, already: bool) -> Sent:
+            return Sent(
+                as_of=now,
+                sent=True,
+                already_sent=already,
+                mailbox="me",
+                subject=message.get("subject"),
+                to=_mail_addresses(message.get("toRecipients")),
+                cc=_mail_addresses(message.get("ccRecipients")),
+                idempotency_key=key,
+            )
+
+        gone = await self._with_key(token, "/me", key, SEND_KEY_PROPERTY, "sentitems")
+        if gone is not None:
+            return sent(gone, already=True)
+        await self._original(token, message_id, recipient)  # before anything is written
+        reply, _ = await self._write_reply(token, key, message_id, recipient, text)
+        if reply.get("isDraft") is False:
+            return sent(reply, already=True)
+        path = f"/me/messages/{_quote(str(reply.get('id')))}"
+        # The recipients again, whatever happened to the draft since, and the send's key before the send.
+        await self.graph.write(
+            "PATCH",
+            token,
+            path,
+            json={**_only(recipient), "singleValueExtendedProperties": [{"id": SEND_KEY_PROPERTY, "value": key}]},
+        )
+        await self.graph.write("POST", token, f"{path}/send")
+        return sent({**reply, **_only(recipient)}, already=False)
 
     # ─────────────────────────── calendar ───────────────────────────
 

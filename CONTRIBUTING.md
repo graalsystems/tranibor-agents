@@ -37,7 +37,10 @@ plugins/<name>/
   platform's demo need no account; a server that a matrix case connects to declares that mode in its
   `fake` ([below](#matrix-cases-and-a-servers-fake)).
 - **No secret in the repository.** Configuration reaches a server through the platform's sealed secrets.
-- **Every commit carries `Signed-off-by`** (`git commit -s`): the [DCO](DCO).
+- **Every commit carries `Signed-off-by`** (`git commit -s`): the [DCO](DCO). Tranibor's own agents sign
+  nothing, since a program cannot certify where a change comes from: the person who approves their pull
+  request does. `scripts/check_sign_off.py` lets an unsigned commit through only when the platform's GitHub
+  App opened the pull request and the commit is the platform's.
 - **One identity per person, and no session link.** A known person commits under the single identity
   listed in `scripts/check_commit_identity.py` (`CANONICAL`); an assistant appears only as
   `Co-Authored-By: Claude <noreply@anthropic.com>`, without a model name; no `Claude-Session:` trailer

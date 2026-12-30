@@ -6,7 +6,7 @@ likes, comments, subscribes and sends nothing.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `social-youtube` 0.1.0, requires `social`; core `>=0.34.11,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `social-youtube` 0.1.1, requires `social`; core `>=0.34.12,<1.0.0` |
 | Server | [`servers/social-youtube.yaml`](servers/social-youtube.yaml) | `implements: [social/social@1]`, `user_consent` only, egress to `www.googleapis.com` and `youtube.googleapis.com` only |
 | Source | [`server/`](server) | the server, its fake YouTube (`YOUTUBE_FAKE=1`) and its tests |
 | Procedure | [`procedures/connector.mcp.social-youtube.md`](procedures/connector.mcp.social-youtube.md) | the Google application, the connector |

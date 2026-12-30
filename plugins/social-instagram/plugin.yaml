@@ -8,7 +8,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: social-instagram
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -19,7 +19,7 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # The floor is the first release that puts a step's file in an action's call (core ADR 0397): without it, this network,
   # which takes nothing but files, could publish nothing.
-  core: ">=0.34.11,<1.0.0"
+  core: ">=0.34.12,<1.0.0"
 requires:
   plugins:
     - {name: social, version: ">=0.1.0,<1.0.0"}

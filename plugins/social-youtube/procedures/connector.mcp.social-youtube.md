@@ -6,6 +6,7 @@ audience: org_admin
 version: 1
 reviewed: 2026-12-30
 vendor_docs:
+  - {title: "Google Cloud console", url: "https://console.cloud.google.com/"}
   - {title: "Videos: insert", url: "https://developers.google.com/youtube/v3/docs/videos/insert"}
   - {title: "Resumable uploads", url: "https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol"}
   - {title: "Quota costs", url: "https://developers.google.com/youtube/v3/determine_quota_cost"}
@@ -35,8 +36,8 @@ YouTube channel.
 
 ## At Google
 
-1. **Create a project** at <https://console.cloud.google.com>, and enable the **YouTube Data API v3** in it (**APIs &
-   Services**, **Library**).
+1. **Create a project** in the [Google Cloud console](https://console.cloud.google.com/), and enable the
+   **YouTube Data API v3** in it (**APIs & Services**, **Library**).
 2. **Describe the application** (**Google Auth Platform**, **Branding**, then **Audience**). When everyone who publishes is
    in the same Google Workspace as the project, choose **Internal**. Otherwise choose **External**.
 3. **An External application must be published.** While it is in **Testing**, Google ends each person's connection after

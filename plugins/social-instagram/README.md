@@ -6,7 +6,7 @@ each under a person's approval. It likes, comments, follows and sends nothing.
 
 | Part | Path | What it is |
 |:--|:--|:--|
-| Manifest | [`plugin.yaml`](plugin.yaml) | `social-instagram` 0.1.0, requires `social`; core `>=0.34.11,<1.0.0` |
+| Manifest | [`plugin.yaml`](plugin.yaml) | `social-instagram` 0.1.1, requires `social`; core `>=0.34.12,<1.0.0` |
 | Server | [`servers/social-instagram.yaml`](servers/social-instagram.yaml) | `implements: [social/social@1]`, each member's token, egress to `graph.instagram.com` and the media store only |
 | Source | [`server/`](server) | the server, its fake Instagram and store (`INSTAGRAM_FAKE=1`) and its tests |
 | Procedure | [`procedures/connector.mcp.social-instagram.md`](procedures/connector.mcp.social-instagram.md) | Meta's application, the token, the bucket, the connector |

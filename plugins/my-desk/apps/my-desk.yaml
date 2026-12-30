@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: Apache-2.0
+# The screens. One person, their own account: `as: person` (core ADR 0401).
+apiVersion: tranibor/v1
+kind: App
+metadata:
+  name: my-desk
+  display: My day
+  description: Your next meetings prepared, and your mails with an answer ready to send.
+  language: en
+  icon: apps/my-desk/icon.png
+
+template: my-desk
+
+settings:
+  type: object
+  required: [role_title, signature]
+  properties:
+    role_title: { type: string, title: Your job, maxLength: 80 }
+    signature: { type: string, title: How you sign your mails, maxLength: 300 }
+    matters: { type: string, title: "What matters to you, in a few words", maxLength: 1000 }
+
+roles:
+  owner:
+    display: Me
+    answers_for: [owner]
+
+needs:
+  connectors:
+    - name: microsoft-365
+      server: plugin:microsoft-365/microsoft-365
+      as: person
+      reads: [list_events_with, search_mail_with, list_messages, read_message]
+      operations: [send_reply, draft_reply]
+      # The message answered: an id nobody reads. The connector refuses it when it came from another address
+      # than the one shown.
+      unshown: { send_reply: [message_id], draft_reply: [message_id] }
+      why: Reads your calendar and your mailbox when you ask, and sends what you decide, as you
+  features: [transcription]
+
+screens:
+  - id: today
+    title: Today
+    icon: sun
+    blocks:
+      - id: waiting
+        type: total
+        title: Mails to answer
+        source: { workflow: mail, states: [drafted, not_sent] }
+        value: { count: true }
+        opens: mails
+      - id: now
+        type: decisions
+        title: Today's meetings
+        empty: No meeting left today.
+        source:
+          workflow: meeting
+          states: [ready]
+          where: [{ field: fields.day, is: today }]
+          sort: { by: fields.hours }
+        card: &meeting
+          title: "{fields.subject}"
+          subtitle: "{fields.hours} · {fields.place}"
+          text: fields.brief
+          lines:
+            - { label: With, value: fields.people }
+            - { label: To settle, value: fields.to_settle }
+            - { label: To have at hand, value: fields.to_bring }
+        choices:
+          - { id: read, label: I am ready, transition: t-read, tone: primary, done: Have a good meeting }
+      - id: next
+        type: decisions
+        title: Coming up
+        empty: Nothing prepared for the next days.
+        source:
+          workflow: meeting
+          states: [ready]
+          where: [{ field: fields.day, is: coming }]
+          sort: { by: fields.day }
+        card: { <<: *meeting, date: fields.day }
+        choices:
+          - { id: read, label: I am ready, transition: t-read, done: Have a good meeting }
+      - id: prepare
+        type: start
+        title: Prepare my meetings
+        help: Reads your calendar of the next three days, and your recent mails with the people you meet.
+        start:
+          workflow: meetings
+          label: Prepare my meetings
+          title: Meetings to prepare
+          fields: [focus]
+          dictate: focus
+          done: "Your meetings are being prepared, it takes a few minutes"
+
+  - id: mails
+    title: Mails
+    icon: inbox
+    blocks:
+      - id: to-answer
+        type: decisions
+        help: Read the answer, change it, then send it. Nothing leaves until you press Send.
+        empty: No answer waits for you.
+        source:
+          workflow: mail
+          states: [drafted, not_sent]
+          sort: { by: fields.received }
+        card:
+          title: "{fields.name}"
+          subtitle: "{fields.subject}"
+          email: fields.email
+          text: fields.answer
+          lines:
+            - { label: They ask, value: fields.asks }
+            - { label: Check first, value: fields.check }
+          badges:
+            - { state: not_sent, label: May not have been sent, tone: danger }
+        choices:
+          - id: send
+            label: Send
+            transition: t-send
+            tone: primary
+            edit: [{ field: answer }]
+            done: On its way
+          - id: keep
+            label: Put in my drafts
+            transition: t-keep
+            edit: [{ field: answer }]
+            done: It will be in your drafts
+          - id: leave
+            label: No answer
+            transition: t-leave
+          - id: again
+            label: "I checked, try again"
+            transition: t-again
+      - id: look
+        type: start
+        title: Look at my mails
+        help: Reads your unread mails of the last three days and drafts an answer to those that expect one.
+        start:
+          workflow: inbox
+          label: Draft my answers
+          title: Mails to answer
+          fields: []
+          done: "Your answers are being drafted, it takes a few minutes"
+
+texts:
+  fr:
+    My day: Ma journée
+    Me: Moi
+    Today: Aujourd'hui
+    Mails: Mails
+    Mails to answer: Mails à traiter
+    Today's meetings: Réunions du jour
+    No meeting left today.: Plus de réunion aujourd'hui.
+    Coming up: À venir
+    Nothing prepared for the next days.: Rien de préparé pour les prochains jours.
+    With: Avec
+    To settle: À trancher
+    To have at hand: À avoir sous la main
+    I am ready: Je suis prêt
+    Have a good meeting: Bonne réunion
+    Prepare my meetings: Préparer mes réunions
+    "Reads your calendar of the next three days, and your recent mails with the people you meet.": Lit votre agenda des trois prochains jours et vos échanges récents avec les personnes que vous voyez.
+    "Your meetings are being prepared, it takes a few minutes": "Vos réunions se préparent, cela prend quelques minutes"
+    Something to keep in mind: Un point à garder en tête
+    "Read the answer, change it, then send it. Nothing leaves until you press Send.": "Lisez la réponse, corrigez-la, envoyez-la. Rien ne part tant que vous n'avez pas appuyé sur Envoyer."
+    No answer waits for you.: Aucune réponse à relire.
+    They ask: On vous demande
+    Check first: À vérifier avant
+    May not have been sent: Peut-être pas envoyé
+    Your answer: Votre réponse
+    Send: Envoyer
+    On its way: C'est parti
+    Put in my drafts: Dans mes brouillons
+    It will be in your drafts: Il sera dans vos brouillons
+    No answer: Pas de réponse
+    "I checked, try again": "J'ai vérifié, recommencer"
+    Look at my mails: Regarder mes mails
+    Reads your unread mails of the last three days and drafts an answer to those that expect one.: Lit vos mails non lus des trois derniers jours et rédige une réponse à ceux qui en attendent une.
+    Draft my answers: Préparer mes réponses
+    "Your answers are being drafted, it takes a few minutes": "Vos réponses se préparent, cela prend quelques minutes"
+    Your job: Votre métier
+    How you sign your mails: Votre signature
+    "What matters to you, in a few words": "Ce qui compte pour vous, en quelques mots"

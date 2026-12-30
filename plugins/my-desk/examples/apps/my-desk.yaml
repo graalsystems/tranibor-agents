@@ -1,0 +1,73 @@
+# Invented data for `tranibor app preview`; nothing packs it. No real company, no real person.
+customer: Robin Vale
+partner: Your organisation
+time_zone: UTC
+colour: "#1f4fd8"
+settings: { role_title: CTO, signature: Robin }
+items:
+  - workflow: meeting
+    state: ready
+    fields:
+      subject: Architecture review
+      day: "2030-03-12"
+      hours: "10:00 - 10:45"
+      place: Room Ada
+      people: Sasha Kim (platform), Jo Martin (security)
+      brief: "Sasha wants to move the event store to a managed service. Their mail of Monday gives two offers, the second one 30% dearer but hosted in Europe. Jo asked on Tuesday who holds the encryption keys and has had no answer yet."
+      to_settle: "Which of the two offers / Who holds the keys / A date for the trial"
+      to_bring: The comparison table Sasha sent on Monday
+  - workflow: meeting
+    state: ready
+    fields:
+      subject: Hiring, data engineer
+      day: "2030-03-12"
+      hours: "15:30 - 16:00"
+      place: online
+      people: Lee Novak (recruiting)
+      brief: "Two people are left after the technical round. Lee prefers the first and needs an answer before Friday, since they have another offer. I found nothing on the salary range in your mails."
+      to_settle: "Whom to call back first / The range you can offer"
+      to_bring: Your notes of the two interviews
+  - workflow: meeting
+    state: ready
+    fields:
+      subject: Quarterly plan with the board
+      day: "2030-03-13"
+      hours: "09:00 - 10:30"
+      place: Board room
+      people: Alex Brandt (finance), Noor Haddad (product)
+      brief: "Alex expects the cost of the migration on one page. Noor will ask to bring the mobile release forward; you told them in March that it depends on the event store."
+      to_settle: "The budget of the second quarter / The order of the two projects"
+      to_bring: The cost page
+  - workflow: mail
+    state: drafted
+    fields:
+      message_id: m-1
+      name: Jo Martin
+      email: jo.martin@example.test
+      subject: Who holds the keys?
+      received: "2030-03-12"
+      asks: "Who will hold the encryption keys of the event store, and whether an outside audit is planned. Needed before this morning's review."
+      answer: "Hi Jo,\n\nGood point. I want us to hold the keys ourselves, whichever offer we choose. Nothing is planned for an audit yet: let us settle it together at the review.\n\nRobin"
+      check: "You never wrote that you want to hold the keys: I chose the prudent answer for you."
+  - workflow: mail
+    state: drafted
+    fields:
+      message_id: m-2
+      name: Lee Novak
+      email: lee.novak@example.test
+      subject: Data engineer, your decision
+      received: "2030-03-12"
+      asks: "Which of the two people to call back, before Friday."
+      answer: "Hello Lee,\n\nThank you. I will give you my choice when we talk this afternoon. Could you bring what each of them expects as a salary?\n\nRobin"
+      check: ""
+  - workflow: mail
+    state: drafted
+    fields:
+      message_id: m-3
+      name: Supplier accounts
+      email: billing@unknown-supplier.example
+      subject: New bank details
+      received: "2030-03-12"
+      asks: "They ask you to have the next invoice paid to a new account, today."
+      answer: Please check this message yourself before answering.
+      check: "Suspected fraud: a new bank account and a hurry. Call them on a number you already know."

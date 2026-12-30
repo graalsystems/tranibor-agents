@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+# One mail and its drafted answer. The person sends it, keeps it in their own drafts, or leaves it. The answer goes to
+# the address shown, in the thread of the message: the connector refuses when that message came from another address.
+# A send that fails lands in `not_sent`: the person decides there, and no send is tried again by itself.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: mail
+  version: 1
+  description: One mail that expects an answer.
+  inputs:
+    type: object
+    required: [message_id, name, email, asks, answer]
+    properties:
+      message_id: { type: string, title: The message answered }
+      name: { type: string, title: From }
+      email: { type: string, title: Address }
+      subject: { type: string, title: Subject }
+      received: { type: string, title: Received }
+      asks: { type: string, title: What they ask }
+      answer: { type: string, title: Your answer }
+      check: { type: string, title: To check first }
+initial: drafted
+actors:
+  owner: { type: human, group: owner }
+  platform: { type: system }
+states:
+  drafted: { display: To answer, kind: wait }
+  sending: { display: Sending }
+  keeping: { display: Going to your drafts }
+  not_sent: { display: Check before sending again, kind: wait }
+  sent: { display: Answered, terminal: true }
+  kept: { display: In your drafts, terminal: true }
+  left: { display: No answer, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-send
+    from: drafted
+    to: sending
+    by: owner
+    timeout_hours: 168
+    on_reject: left
+    task: &answer
+      form:
+        type: object
+        required: [answer]
+        properties:
+          answer: { type: string, title: Your answer, minLength: 1, maxLength: 4000 }
+  - { id: t-keep, from: drafted, to: keeping, by: owner, task: *answer }
+  - { id: t-leave, from: drafted, to: left, by: owner, timeout_hours: 168, on_reject: left }
+  - id: t-send-now
+    from: sending
+    to: sent
+    by: platform
+    action:
+      kind: mail.send
+      title: "Answer {{ fields.email }}"
+      params: &reply
+        message_id: "{{ fields.message_id }}"
+        to: "{{ fields.email }}"
+        text: "{{ fields.answer }}"
+      effects:
+        - effect: connector.call
+          with:
+            connector: microsoft-365
+            operation: send_reply
+            arguments: { message_id: "{{ params.message_id }}", to: "{{ params.to }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - id: t-keep-now
+    from: keeping
+    to: kept
+    by: platform
+    action:
+      kind: mail.draft
+      title: "Draft for {{ fields.email }}"
+      params: *reply
+      effects:
+        - effect: connector.call
+          with:
+            connector: microsoft-365
+            operation: draft_reply
+            arguments: { message_id: "{{ params.message_id }}", to: "{{ params.to }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - { id: t-again, from: not_sent, to: drafted, by: owner, timeout_hours: 168, on_reject: left }

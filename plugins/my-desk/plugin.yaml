@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# An app a member installs for themselves (core ADR 0401): their meetings prepared, their mails with an answer to
+# send. It works with their own Microsoft 365 account, and nobody else reads it.
+apiVersion: tranibor/v1
+kind: Plugin
+metadata:
+  name: my-desk
+  version: 0.1.0
+  publisher: GRAAL.SYSTEMS SAS
+  license: Apache-2.0
+  description: >-
+    A personal app for a busy person: each coming meeting with a short brief, each mail that expects an answer
+    with a draft. It reads the person's own calendar and mailbox when they ask, and sends only what they press.
+  homepage: https://github.com/graalsystems/tranibor-agents
+  # 0.34.13: the first core with apps (ADR 0391) and with a need called as the person (`as: person`, ADR 0401).
+  core: ">=0.34.13,<1.0.0"
+requires:
+  plugins:
+    - { name: microsoft-365, version: ">=0.5.0,<1.0.0" }   # 0.5.0: `draft_reply`, `send_reply`
+  connectors: {}
+contents:
+  agents:
+    - agents/meeting-briefer.yaml
+    - agents/mail-answerer.yaml
+  evals:
+    - evals/meeting-briefer.yaml
+    - evals/mail-answerer.yaml
+  templates: [templates/my-desk]
+  apps: [apps/my-desk.yaml]

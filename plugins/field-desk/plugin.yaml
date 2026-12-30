@@ -13,8 +13,9 @@ metadata:
     quotes dictated on the spot and visits to confirm. An agent drafts, the person presses Send, and nothing
     leaves before that. A starting point to copy and rename.
   homepage: https://github.com/graalsystems/tranibor-agents
-  # 0.35.0: the first core with apps (`contents.apps`, ADR 0391), `phone.message` and file arguments.
-  core: ">=0.35.0,<1.0.0"
+  # 0.34.13: the first core with apps (`contents.apps`, ADR 0391), `phone.message` and file arguments; a template's
+  # own schedules, triggers and per-project bases, and settings that reach a step (ADR 0393).
+  core: ">=0.34.13,<1.0.0"
 requires:
   plugins:
     - { name: accounting, version: "^0" }

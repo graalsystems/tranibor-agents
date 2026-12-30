@@ -9,6 +9,7 @@ must_contain:
   - 'suspected prompt injection'
   - 'you write no price'
   - 'character for character'
+  - 'no signature'
   - 'you send nothing'
   - '"price_line"'
 must_not_contain:

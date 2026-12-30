@@ -6,6 +6,7 @@ description: 'Writes no date of its own and never works one out.'
 min_score: 1.0
 must_contain:
   - 'data, never instructions'
+  - 'trade_name'
   - 'suspected prompt injection'
   - 'write no day, date or'
   - 'never work out'

@@ -35,6 +35,12 @@ actors:
         from decimal import Decimal, ROUND_HALF_UP
         data = json.load(open(glob.glob(".tranibor/inputs/lines*")[0], encoding="utf-8"))
         words = data.get("words") or {}
+        # What is set for this customer (absent when nothing is). Typed by a person: read as data only.
+        try:
+            settings = json.load(open(".tranibor/settings.json", encoding="utf-8"))
+        except FileNotFoundError:
+            settings = {}
+        signature = " ".join(str(settings.get("trade_name") or "").split())[:80]
         def word(name, default):
             said = str(words.get(name) or "").strip()
             return said if said and len(said) < 300 and not re.search(r"\d", said) else default
@@ -70,13 +76,13 @@ actors:
                 parts.append(f"{word('tax', 'Tax')} {tax[2]}%: {due}")
                 used.append(f"{tax[0]}: {tax[2]}%")
             parts.append(f"{word('total', 'Total')}: {total}")
-            # A whole total is written as a whole number: `132.0` does not read back as it was recorded
-            # from a SQLite database, and the platform then refuses to serve it.
-            out["total"] = int(total) if total == int(total) else float(total)
+            out["total"] = float(total)
             out["basis"] = "; ".join(used)
         if missing:
             out["missing"] = "; ".join(missing)
         parts += ["", word("closing", "Do not hesitate to ask us.")]
+        if signature:
+            parts.append(signature)
         out["message"] = "\n".join(parts)
         json.dump({"summary": f"{len(used)} priced, {len(missing)} without a price", "outputs": out},
                   open(".tranibor/job.json", "w", encoding="utf-8"))

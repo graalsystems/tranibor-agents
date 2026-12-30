@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # A text message, a missed call or a mail. The agent drafts an answer; the person sends it, by the way it came.
 # The phone gives `name`, `number` and `text` (the app's `phone:`); the mailbox gives `name`, `email`,
-# `subject` and `text` (the project's trigger, see the README). Nothing is required: a missed
-# call has no text, a mail no number.
+# `subject` and `text` (the template's trigger). Nothing is required: a missed call has no text, a
+# mail no number.
 # A send that fails lands in `not_sent`: the person decides there, and no send is tried again by itself.
 apiVersion: tranibor/v1
 kind: Workflow

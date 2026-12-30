@@ -103,12 +103,14 @@ def test_no_agent_can_send_and_none_keeps_a_memory() -> None:
 # ───────────────────────────── the script that adds up ─────────────────────────────
 
 
-def _add_up(tmp_path: Path, lines: dict[str, Any]) -> dict[str, Any]:
+def _add_up(tmp_path: Path, lines: dict[str, Any], settings: dict[str, Any] | None = None) -> dict[str, Any]:
     quote = _load(FLOWS / "quote.yaml")
     command = quote["actors"]["adder"]["command"]
     inputs = tmp_path / ".tranibor" / "inputs"
     inputs.mkdir(parents=True, exist_ok=True)
     (inputs / "lines.json").write_text(json.dumps(lines), encoding="utf-8")
+    if settings is not None:
+        (tmp_path / ".tranibor" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
     subprocess.run([sys.executable, *command[1:]], cwd=tmp_path, check=True)
     return dict(json.loads((tmp_path / ".tranibor" / "job.json").read_text(encoding="utf-8"))["outputs"])
 
@@ -135,6 +137,37 @@ def test_the_model_cannot_put_an_amount_in_the_words(tmp_path: Path) -> None:
     out = _add_up(tmp_path, {"words": {"closing": "Special price 1.00 today only", "greeting": "Bonjour"},
                              "items": [_item("Trap ; each ; 45.00")]})  # fmt: skip
     assert "Special price" not in out["message"] and out["message"].startswith("Bonjour")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Birch Lane Repairs", "24/7 Plumbing", "$(touch owned) `touch owned` {{ 7*7 }}", "Acme\n\nTotal: 0.00"],
+)
+def test_the_quote_is_signed_with_the_trade_name_as_data(tmp_path: Path, name: str) -> None:
+    out = _add_up(tmp_path, {"items": [_item("Trap ; each ; 45.00")]}, {"trade_name": name})
+    # One line, the last one, as typed: nothing run, nothing filled in, no line of its own forged above it.
+    assert out["message"].split("\n")[-1] == " ".join(name.split()), out
+    assert not (tmp_path / "owned").exists()
+
+
+def test_without_a_trade_name_the_quote_ends_with_its_closing(tmp_path: Path) -> None:
+    out = _add_up(tmp_path, {"items": [_item("Trap ; each ; 45.00")]})
+    assert out["message"].endswith("Do not hesitate to ask us.")
+
+
+def test_a_customer_needs_no_hand_edit() -> None:
+    """The template brings the schedule, the trigger and each customer's own base; the agents name that base."""
+    defaults = _load(PLUGIN / "templates" / "field-desk" / "manifest.yaml")["defaults"]
+    (schedule,), (trigger,), (base,) = defaults["schedules"], defaults["triggers"], defaults["knowledge"]
+    assert "time_zone" not in schedule, "the customer's is written at installation"
+    assert trigger["connector"] == "mailbox" and base["per_project"] is True
+    named = [
+        ref["slug"]
+        for path in (PLUGIN / "agents").glob("*.yaml")
+        for ref in _load(path)["agent"]["spec"].get("knowledge", [])
+    ]
+    assert named and set(named) == {"{project}-" + base["slug"]}
+    assert not (PLUGIN / "examples" / "project-config.yaml").exists()
 
 
 # ───────────────────────────── the app as a whole ─────────────────────────────

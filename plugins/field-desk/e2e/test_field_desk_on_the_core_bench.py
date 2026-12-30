@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -19,7 +20,7 @@ from typing import Any
 
 import pytest
 import yaml
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import select
 from tranibor_adapters.fakes.executor import FakeExecutor
 from tranibor_contracts import StageResult, StageStatus
@@ -69,7 +70,8 @@ async def api_url(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> AsyncI
 
 
 class Bench(FakeExecutor):
-    """An agent step answers what `answers` holds for its first output; a job step runs the real runner."""
+    """An agent step answers what `answers` holds for its first output (a value, or a function of what the step
+    was given); a job step runs the real runner."""
 
     def __init__(self, root: Path) -> None:
         super().__init__()
@@ -91,7 +93,9 @@ class Bench(FakeExecutor):
         if first in self.failing:
             result = StageResult(status=StageStatus.FAILED, summary="the model did not answer")
         else:
-            result = StageResult(status=StageStatus.DONE, summary=first, outputs=self.answers[first])
+            answer = self.answers[first]
+            outputs = await answer(spec) if callable(answer) else answer
+            result = StageResult(status=StageStatus.DONE, summary=first, outputs=outputs)
         self.results[spec.run_id] = result
         self.statuses[spec.run_id] = ExecStatus(
             state="succeeded", exit_code=0, started_at=utcnow(), ended_at=utcnow()
@@ -208,7 +212,6 @@ async def desk(
 ) -> AsyncIterator[Desk]:
     import tranibor_adapters
     from tranibor_adapters.fakes.mcp import FakeMcpServer
-    from tranibor_api.db.models import OrgConnector
     from tranibor_api.db.session import session_scope
     from tranibor_api.services.plugin_supply import OfflineDirectory, use_plugin_supply
 
@@ -265,14 +268,7 @@ async def desk(
         approved = await second.post(f"{ORG}/plugin-approvals/{asked.json()['approval_id']}/approve")
         assert approved.status_code == 200, approved.text
 
-    made = await client.post(
-        f"{ORG}/apps",
-        json={"plugin": "field-desk", "app": "field-desk", "slug": "acme", "customer": "Birch Lane Repairs",
-              "settings": {"trade_name": "Birch Lane Repairs"}, "time_zone": "UTC"},
-        headers={"Idempotency-Key": "key-for-acme-0001"},
-    )  # fmt: skip
-    assert made.status_code == 201, made.text
-    project = made.json()["project"]
+    project = await _customer(client, monkeypatch, "acme", "Birch Lane Repairs", "Europe/Paris")
     # The person who decides is the owner of the business: the app's group, held here by the administrator.
     from tranibor_api.db.models import User
 
@@ -280,9 +276,30 @@ async def desk(
         user = (await session.execute(select(User).where(User.email == ADMIN))).scalar_one()
         user.groups = [*(user.groups or []), "owner"]
 
+    holder["desk"] = Desk(platform, project, mail, bench)
+    yield holder["desk"]
+    use_plugin_supply(None)
+
+
+async def _customer(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, slug: str, trade_name: str, time_zone: str
+) -> dict[str, Any]:
+    """A customer of the app: `installApp`, then its own mailbox and books. Nothing of its project's
+    configuration or knowledge is written here."""
+    from tranibor_api.db.models import OrgConnector
+    from tranibor_api.db.session import session_scope
+
+    made = await client.post(
+        f"{ORG}/apps",
+        json={"plugin": "field-desk", "app": "field-desk", "slug": slug, "customer": trade_name,
+              "settings": {"trade_name": trade_name}, "time_zone": time_zone},
+        headers={"Idempotency-Key": f"key-for-{slug}-0001"},
+    )  # fmt: skip
+    assert made.status_code == 201, made.text
+    project = dict(made.json()["project"])
     for role, operation in (("mailbox", "send_message"), ("books", "")):
-        name = f"acme-{role}"
-        variable = f"CONNECTOR_ACME_{role.upper()}_TEST"
+        name = f"{slug}-{role}"
+        variable = f"CONNECTOR_{slug.upper()}_{role.upper()}_TEST"
         monkeypatch.setenv(variable, f"token-of-{name}")
         created = await client.post(
             f"{ORG}/connectors",
@@ -300,12 +317,7 @@ async def desk(
             row = (await session.execute(select(OrgConnector).where(OrgConnector.name == name))).scalar_one()
             row.exclusive_project_id, row.serves_as = project["id"], role
             row.availability = "selected_projects"
-    base = await client.post(f"{ORG}/knowledge", json={"slug": "field-desk-notes", "name": "Notes"})
-    assert base.status_code == 201, base.text
-
-    holder["desk"] = Desk(platform, project, mail, bench)
-    yield holder["desk"]
-    use_plugin_supply(None)
+    return project
 
 
 def _reminders() -> dict[str, Any]:
@@ -413,8 +425,10 @@ async def test_the_script_adds_up_the_quote_and_names_what_has_no_price(desk: De
         # 45 + 1.5 x 50 = 120, plus 10% = 132
         text = await _output(kept, "message")
         assert "Total: 132.00" in text and "Tax 10%: 12.00" in text, text
+        assert text.endswith("Do not hesitate to ask us.\nBirch Lane Repairs"), text
         assert "1 x A new tap: price to be confirmed" in text and "2 x Paint: price to be" in text, text
-        assert float(await _output(kept, "total")) == 132.0
+        # A whole total is recorded as the float it is, and read back under its digest.
+        assert await _output(kept, "total") == 132
         assert await _output(kept, "missing") == "1 x A new tap; 2 x Paint"
         await desk.press(kept, "t-send", email="o@customer.example", message=text)
         await desk.reaches(kept, "sent")
@@ -461,3 +475,128 @@ async def test_a_visit_is_confirmed_or_called_off(desk: Desk, worker: Any) -> No
         await desk.press(called_off, "t-cancel")
         await desk.reaches(called_off, "called_off")
         assert len(desk.mail.calls) == 1
+
+
+# ───────────────────────── two customers of one organisation ─────────────────────────
+
+#: What tells one customer from the other: trade name, price of the sink trap, who owes them money.
+TWO = {
+    "acme": ("Birch Lane Repairs", "45.00", "Mr. Lind", "lind@customer.example", "Europe/Paris"),
+    "cedar": ("Cedar Court Joinery", "61.00", "Ms. Reyes", "reyes@customer.example", "America/Toronto"),
+}
+
+
+class Given:
+    """A scripted agent that uses only what its step was given: the settings in its prompt, and the knowledge
+    its run is served. Both are kept, to see that nothing of the other customer is in them."""
+
+    def __init__(self) -> None:
+        self.read: list[tuple[list[str], str, str]] = []
+
+    async def step(self, spec: StageJobSpec) -> tuple[str, str]:
+        stage = spec.stage_input
+        assert stage is not None and stage.playbook is not None
+        prompt = stage.playbook.prompt
+        async with AsyncClient() as api:
+            served = await api.get(
+                f"{spec.api_url}/runs/{spec.run_id}/knowledge",
+                headers={"Authorization": f"Bearer {spec.run_token}"},
+            )
+        assert served.status_code == 200, served.text
+        known = "".join(f["markdown"] for base in served.json()["items"] for f in base["documents"])
+        self.read.append(([ref.slug for ref in stage.knowledge], prompt, known))
+        found = re.search(r'"trade_name": "([^"]+)"', prompt)
+        return (found.group(1) if found else "NOBODY"), known
+
+    async def lines(self, spec: StageJobSpec) -> dict[str, Any]:
+        _, known = await self.step(spec)
+        (price,) = [line for line in known.splitlines() if line.startswith("- Sink trap")]
+        return {"lines": {"items": [{"what": "Trap", "quantity": 1, "price_line": price}]}}
+
+    async def plan(self, spec: StageJobSpec) -> dict[str, Any]:
+        name, known = await self.step(spec)
+        ((client, address),) = re.findall(r"^- (M[rs]\. \w+): (\S+@\S+)$", known, re.MULTILINE)
+        one = {"amount": 480, "due_on": "2030-02-20", "invoice": "INV-1"}
+        message = f"A kind reminder of invoice INV-1. {name}"
+        return {"plan": {"reminders": [{**one, "client": client, "to": address, "message": message}]}}
+
+
+async def _price_list(desk: Desk, slug: str) -> None:
+    """The partner adds the customer's document to the base the installation made."""
+    _, price, client, address, _ = TWO[slug]
+    markdown = f"# Prices\n\n- Sink trap replaced ; each ; {price}\n\n# Contacts\n\n- {client}: {address}\n"
+    documents = f"{ORG}/knowledge/{slug}-price-list/documents"
+    added = await desk.client.post(documents, files={"file": ("prices.md", markdown, "text/markdown")})
+    assert added.status_code == 202, added.text
+    listed: Response
+    for _ in range(600):
+        listed = await desk.client.get(documents)
+        if [d["status"] for d in listed.json()["items"]] == ["ready"]:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(listed.text)
+
+
+async def test_two_customers_are_installed_with_no_hand_edit_and_nothing_of_one_reaches_the_other(
+    desk: Desk, worker: Any, platform: Platform, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tranibor_api.db.models import WorkItem
+    from tranibor_api.db.session import session_scope
+
+    name, _, _, _, zone = TWO["cedar"]
+    second = Desk(
+        platform, await _customer(desk.client, monkeypatch, "cedar", name, zone), desk.mail, desk.bench
+    )
+    second.send_message = desk.send_message  # type: ignore[method-assign]
+    desks = {"acme": desk, "cedar": second}
+
+    for slug, one in desks.items():
+        config = (await one.client.get(f"/api/v1/projects/{one.project['id']}")).json()["config"]
+        (schedule,), (trigger,) = config["schedules"], config["triggers"]
+        assert (schedule["name"], schedule["time_zone"]) == ("invoices", TWO[slug][4]), config
+        assert schedule["workflow"] == "invoice-check" and schedule["cron"] == "0 8 * * mon"
+        assert (trigger["name"], trigger["connector"], trigger["workflow"]) == ("mail", "mailbox", "request")
+        await _price_list(one, slug)
+
+    async with worker():
+        for slug, one in desks.items():
+            trade_name, price, client, address, _ = TWO[slug]
+            other_name, other_price, other_client, other_address, _ = TWO[
+                "cedar" if slug == "acme" else "acme"
+            ]
+            foreign = (other_name, other_price, other_client, other_address)
+            given = Given()
+            desk.bench.answers.update(lines=given.lines, plan=given.plan)
+
+            quote = await one.start("quote", {"client": client, "email": address})
+            await one.reaches(quote, "drafted")
+            shown = await _output(quote, "message")
+            assert f"{price} = {price}" in shown and shown.endswith("\n" + trade_name), shown
+            assert not [word for word in foreign if word in shown], shown
+            await one.press(quote, "t-send", email=address, message=shown)
+            await one.reaches(quote, "sent")
+            # What leaves is what the person read, not a word more.
+            assert desk.sent[-1] == {"to": address, "subject": client, "text": shown}
+
+            check = await one.start("invoice-check", {})
+            for _ in range(900):
+                async with session_scope(orgs="*") as session:
+                    rows = await session.execute(
+                        select(WorkItem).where(WorkItem.project_id == one.project["id"])
+                    )
+                    born = [r for r in rows.scalars() if (r.fields or {}).get("invoice")]
+                if born:
+                    break
+                await asyncio.sleep(0.1)
+            assert born, (await one.item(check))["state"]
+            reminder = str(born[0].id)
+            fields = (await one.reaches(reminder, "drafted"))["fields"]
+            assert fields["to"] == address and fields["message"].endswith(trade_name), fields
+            await one.press(reminder, "t-send", to=address, message=fields["message"])
+            await one.reaches(reminder, "sent")
+            assert desk.sent[-1]["text"] == fields["message"]
+
+            assert [slugs for slugs, _, _ in given.read] == [[f"{slug}-price-list"]] * 2
+            for _, prompt, known in given.read:
+                assert f'"trade_name": "{trade_name}"' in prompt and price in known
+                assert not [word for word in foreign if word in prompt + known], (prompt, known)

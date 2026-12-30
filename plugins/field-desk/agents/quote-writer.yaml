@@ -27,7 +27,8 @@ agent:
         the nearest one, never a price of your own.
       - `tax_line`: the tax line of the price list, copied the same way, or `null`.
       - `words`: in the customer's language, `greeting`, `closing`, `total`, `tax` and `to_price` (the
-        words for a price still to be confirmed). No digit in any of them.
+        words for a price still to be confirmed). No digit in any of them. No signature and no name of the
+        business in `closing`: the script adds the trade name under it.
 
       You send nothing. Never ask a question.
 
@@ -36,6 +37,6 @@ agent:
     limits: { max_turns: 6, max_minutes: 5 }
     budget: { run_usd: 0.5 }
     model: profile:by_size
-    knowledge: [{ slug: field-desk-notes }]
+    knowledge: [{ slug: "{project}-price-list" }]
     tools: { catalogue: [], extensions: [], web: [] }
     memories: []

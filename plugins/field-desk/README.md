@@ -5,9 +5,8 @@ A phone app for a small business that visits its customers
 [guide](https://github.com/graalsystems/tranibor/blob/main/docs/plugins.md)). An agent drafts, a person presses
 **Send**, and nothing leaves before that. It is made to be copied: rename it, change its words, sell it.
 
-> **Needs a core that is not released yet** (apps, `phone.message`, `after_person`): `metadata.core` says
-> `>=0.35.0`. 🧪 Proven with scripted agents and a fake mailbox: **no real model, mailbox, accounting software or
-> telephone was tried.**
+> **Needs core 0.34.13 or later** (apps, `phone.message`, `after_person`). 🧪 Proven with scripted agents and a
+> fake mailbox: **no real model, mailbox, accounting software or telephone was tried.**
 
 | Today | Reminders | Requests | New quote |
 |:--|:--|:--|:--|
@@ -21,7 +20,7 @@ screen's blocks, not its own page). The data is invented
 
 | Workflow | Starts with | The person | Ends |
 |:--|:--|:--|:--|
-| `invoice-check` | the weekly schedule | nothing | one `reminder` per unpaid invoice |
+| `invoice-check` | the weekly schedule of the template | nothing | one `reminder` per unpaid invoice |
 | `reminder` | `invoice-check` | reads, corrects the address or the words, sends | sent, or not this time |
 | `request` | a text message, a missed call, a mail | sends the drafted answer by the way it came | answered, or no answer |
 | `quote` | a dictated note and photos | checks lines and total, sends | sent, or dropped |
@@ -37,23 +36,25 @@ screen's blocks, not its own page). The data is invented
 ## Set it up
 
 Install `accounting` (with a provider of the accounting profile), `mailbox` and `field-desk`, then add a customer
-under **Apps**. What the installation asks for: the business's name, its `mailbox` connector (`send_message` set to
-**after a person**), its `books` connector.
+under **Apps**. What the installation asks for: the business's trade name, its `mailbox` connector (`send_message`
+set to **after a person**), its `books` connector.
 
-### For each customer: what a template cannot carry
+The customer's project is born with the weekly reminders (Monday 08:00, the customer's time zone), the trigger
+that reads its own mailbox, and its own empty knowledge base, `<project>-price-list`. Nothing to write in its
+configuration.
 
-1. **The knowledge base `field-desk-notes`**, served to the customer's project: the price list
-   ([example](examples/knowledge/price-list.md)), where reminders go ([contacts](examples/knowledge/contacts.md))
-   and how messages end ([about us](examples/knowledge/about-us.md)). Without it, invoice reading and quotes stop.
-2. **The weekly reminders and the mail requests**: add [`examples/project-config.yaml`](examples/project-config.yaml)
-   to the project's configuration, with the customer's time zone.
+### For each customer: what is left to do by hand
+
+1. **The two connector instances**: the customer's mailbox and books, reserved to its project.
+2. **The price list**: add the customer's [price list](examples/knowledge/price-list.md) and
+   [contacts](examples/knowledge/contacts.md) to `<project>-price-list`. Until then every quoted line is "without
+   a price" and reminders have no address.
 3. **A telephone** paired with the app, for text messages and missed calls.
 
-> [!WARNING]
-> **One price list per organisation.** The agents name one knowledge base, and a name is the organisation's: two
-> customers of the same organisation would read the same prices and contacts. For a second customer, publish a copy
-> of `quote-writer` and `invoice-reader` that names another base and pin it in that project, or give each customer
-> their own organisation.
+**Messages are signed with the trade name**, and the person reads it before pressing **Send**: the agents end their
+drafts with it, and the script puts it under a quote's closing. Nothing is added when the message leaves, except
+the day and hour of a visit, which the person has just confirmed. A message the person writes from scratch is not
+signed for them.
 
 ## Make it yours
 
@@ -93,5 +94,6 @@ cp plugins/field-desk/e2e/test_*.py <core>/tests/e2e/ && cd <core> && \
   FIELD_DESK_PLUGIN_DIR=<this repo>/plugins/field-desk uv run pytest tests/e2e/test_field_desk_on_the_core_bench.py
 ```
 
-Two warnings of `validate` are expected: the template ships no `field-desk-notes` (above). The level 2 eval cases
-(`cases` in `evals/`, hostile messages included) call a real model: **none was run.**
+The level 2 eval cases (`cases` in `evals/`, hostile messages included) call a real model: **none was run.** The
+end-to-end test plays two customers with scripted agents: it proves what each step is given, not what a model does
+with it.

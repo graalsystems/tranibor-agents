@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Once a week (the project's schedule, see the README): an agent reads the unpaid invoices and writes one
+# Once a week (the template's schedule): an agent reads the unpaid invoices and writes one
 # reminder for each, which the platform opens as a `reminder` work item. Nothing is sent here.
 # It stays open while one of its reminders is undecided, so the schedule (`skip_while_open`) never piles a
 # second set on the first: a reminder nobody decides closes by itself after six days.

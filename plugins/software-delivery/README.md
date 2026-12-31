@@ -27,7 +27,7 @@ The agents of a governed software delivery, from triage to the production go or 
 
 The skill [`madr-4`](skills/madr-4/SKILL.md) (MADR 4.0.0 decision records, carried by `architect` and `reviewer`) ships with MADR's licence (`MIT OR CC0-1.0`, the MIT text in `LICENSE`) and its `PROVENANCE.json`. The gate rates it high risk (it links to adr.github.io), so installing this plugin waits for a second administrator (ADR 0050).
 
-Version 1.5.0, core `>=0.30.0,<1.0.0` (its agents name the evidence as the facts of `evidence.facts`, the only form the core 0.29 reads; 1.4.2 names the run directory as the core 0.30 lays it, `.tranibor/`, only; 1.4.3 gives the `code-review` skill its references; 1.5.0 adds `spec-reviewer` and a `spec-writer` that corrects from its review). Since 1.3.0 it names the extension it needs (`requires.extensions: [software-delivery]`). Up to 1.1.1 the instructions were the core's, byte for byte; 1.2.0 adds the sentences that name the skills and the conventions. The plugin's files
+Version 1.5.1, core `>=0.30.0,<1.0.0` (its agents name the evidence as the facts of `evidence.facts`, the only form the core 0.29 reads; 1.4.2 names the run directory as the core 0.30 lays it, `.tranibor/`, only; 1.4.3 gives the `code-review` skill its references; 1.5.0 adds `spec-reviewer` and a `spec-writer` that corrects from its review). Since 1.3.0 it names the extension it needs (`requires.extensions: [software-delivery]`). Up to 1.1.1 the instructions were the core's, byte for byte; 1.2.0 adds the sentences that name the skills and the conventions. The plugin's files
 do not hold the work-item context, which the core prepends when it installs an internal agent. See
 [MIGRATION-FROM-CORE.md](../../MIGRATION-FROM-CORE.md).
 

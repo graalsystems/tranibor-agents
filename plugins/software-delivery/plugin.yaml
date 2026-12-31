@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: software-delivery
-  version: 1.5.0
+  version: 1.5.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -44,6 +44,8 @@ metadata:
   # (`references/`: scoping a diff, checklists for correctness, security, API and data, tests, performance and
   # operability, Python, TypeScript, Java and Go pitfalls, a severity rubric with examples, the review's output
   # template). The skill gate rates it `medium` (text files beside `SKILL.md`), not `high`. No agent changed.
+  # 1.5.1: the agents read a knowledge base's `index.md`, the name the runner writes
+  # (it was `INDEX.md`, which a Linux sandbox does not find).
   # 1.5.0: `spec-reviewer`, a fresh reader of the specification before a person approves it, and a `spec-writer` that
   # corrects from its review (`spec_review_markdown`), from what code measured on it (`spec_findings`) and from the changes
   # already open (`work_in_progress`). The inputs are optional: a workflow that passes none of them keeps working, and gets

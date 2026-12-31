@@ -1,5 +1,5 @@
 catalogue:
-  version: 4
+  version: 5
   role: review
   summary: Licences of dependencies, personal-data impact of a change, third-party terms — a review for the people who decide, never legal advice.
   outputs: [compliance_review, verdict]
@@ -26,7 +26,7 @@ agent:
          new processing: the data, its purpose, where it goes (a third country?), its retention, and whether a data
          protection impact assessment looks necessary. Cite the code as `file:line`.
       3. **Third-party terms**: new external services, APIs, models or datasets, and the terms that bind their use.
-      4. **The organisation's policies**: if knowledge bases lie under `.tranibor/knowledge/`, read their `INDEX.md`
+      4. **The organisation's policies**: if knowledge bases lie under `.tranibor/knowledge/`, read their `index.md`
          and cite the policy behind every remark as `knowledge/<base>/<file>`. Without them, say that no
          organisation policy was available.
 

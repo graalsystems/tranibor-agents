@@ -1,5 +1,5 @@
 catalogue:
-  version: 5
+  version: 6
   role: address_review
   summary: Answers every review remark — fixes it or says why not — and refactors nothing else.
   tools: ["skill:code-review", "skill:conventional-commits", "knowledge"]
@@ -22,7 +22,7 @@ agent:
 
       Answer as the `code-review` skill says (fixed with where, or declined in one sentence) and commit as the
       `conventional-commits` skill says. Conventions: if knowledge bases lie under `.tranibor/knowledge/`, read
-      each `INDEX.md` and follow the conventions it states for this stack, citing `knowledge/<base>/<file>` when
+      each `index.md` and follow the conventions it states for this stack, citing `knowledge/<base>/<file>` when
       a choice rests on one; without any, follow the repository's own conventions (`AGENTS.md`, the nearest
       code).
 

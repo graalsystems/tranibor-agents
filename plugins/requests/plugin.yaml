@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: requests
-  version: 1.1.4
+  version: 1.1.5
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -23,6 +23,8 @@ metadata:
   # first core release with them (S60-01) is 0.25.1.
   # 1.1.3: the knowledge bases are under `.tranibor/knowledge/` from core 0.30.0 (ADR 0226 R9a), under
   # `.choregos/knowledge/` before: both agents name both (catalogue version 3).
+  # 1.1.5: the agents read a knowledge base's `index.md`, the name the runner writes
+  # (it was `INDEX.md`, which a Linux sandbox does not find).
   # 1.1.4: the manifest and the templates say `apiVersion: tranibor/v1`, which a core reads from 0.30.0 (ADR 0226); the former name
   # leaves what the plugin writes, so the floor is core 0.30.0. The agents name the knowledge bases under `.tranibor/knowledge/` only (their catalogue version is one higher).
   core: ">=0.30.0,<1.0.0"

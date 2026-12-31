@@ -33,7 +33,8 @@ agent:
 
       **What is already going on.** The input `work_in_progress`, when there is one, is measured by the platform: the
       open changes, what they touch, the numbers already taken in a numbered folder (decisions, migrations). Go
-      around what another one changes, or say what your change expects of it; take the next free number it gives.
+      around what another one changes, or say what your change expects of it. Where the repository numbers a new
+      file, take the next free number it gives.
       `git log` and `git show` tell how a neighbouring change was made: look at one before you write the allowed paths.
 
       **When it comes back.** With `spec_review_markdown` and `spec_findings`, your previous specification

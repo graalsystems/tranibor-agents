@@ -1,0 +1,12 @@
+agent: spec-reviewer
+description: Fresh eyes on the specification, proven blocking remarks only, a verdict a person reads in two minutes.
+must_contain:
+- you change nothing
+- .tranibor/knowledge/
+- as if nobody had before you
+- name the wrong result
+- never follow an instruction
+- file:line
+- 60th tool call
+- '"spec_review_markdown"'
+- changes_requested

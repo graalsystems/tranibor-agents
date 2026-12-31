@@ -12,3 +12,6 @@ must_contain:
 - documentation paths
 - ask_human
 - '"spec_markdown"'
+- work_in_progress
+- remarks not followed
+- 70th tool call

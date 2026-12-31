@@ -6,13 +6,13 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: software-delivery
-  version: 1.4.3
+  version: 1.5.0
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
     The agents of a governed software delivery, from the core's built-in catalogue: triage,
     research, specification, plan, architecture decision records (MADR 4), implementation, CI
-    fixes, code and security review, tests, QA with mutation testing, supply-chain and compliance
+    fixes, specification, code and security review, tests, QA with mutation testing, supply-chain and compliance
     review, UX and accessibility review, documentation, release notes, release readiness and the
     production go or no-go.
   homepage: https://github.com/graalsystems/tranibor-agents
@@ -44,6 +44,10 @@ metadata:
   # (`references/`: scoping a diff, checklists for correctness, security, API and data, tests, performance and
   # operability, Python, TypeScript, Java and Go pitfalls, a severity rubric with examples, the review's output
   # template). The skill gate rates it `medium` (text files beside `SKILL.md`), not `high`. No agent changed.
+  # 1.5.0: `spec-reviewer`, a fresh reader of the specification before a person approves it, and a `spec-writer` that
+  # corrects from its review (`spec_review_markdown`), from what code measured on it (`spec_findings`) and from the changes
+  # already open (`work_in_progress`). The inputs are optional: a workflow that passes none of them keeps working, and gets
+  # a writer that reads its own draft again. It has 70 turns instead of 40, and is told so.
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []
@@ -66,6 +70,7 @@ contents:
     - agents/reviewer.yaml
     - agents/secops.yaml
     - agents/security-reviewer.yaml
+    - agents/spec-reviewer.yaml
     - agents/spec-writer.yaml
     - agents/tester.yaml
     - agents/triager.yaml
@@ -101,6 +106,7 @@ contents:
     - evals/reviewer.yaml
     - evals/secops.yaml
     - evals/security-reviewer.yaml
+    - evals/spec-reviewer.yaml
     - evals/spec-writer.yaml
     - evals/tester.yaml
     - evals/triager.yaml

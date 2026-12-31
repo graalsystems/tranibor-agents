@@ -152,7 +152,7 @@ flowchart LR
 
 | Plugin | What it does |
 | :-- | :-- |
-| [`software-delivery`](plugins/software-delivery) | The 19 agents of a governed software delivery, from triage to the production go or no-go, with eleven skills (`madr-4`, `test-first`, `code-review`…) and their evals |
+| [`software-delivery`](plugins/software-delivery) | The 20 agents of a governed software delivery, from triage to the production go or no-go, with eleven skills (`madr-4`, `test-first`, `code-review`…) and their evals |
 | [`data-compute`](plugins/data-compute) | Offload a long computation (minutes to hours) to a data platform: an agent sizes and submits it within budget, a step waits with no model, an agent reports, a person accepts |
 | [`data-compute-lacydon`](plugins/data-compute-lacydon) | [Lacydon](https://github.com/graalsystems/lacydon), the open-source core of the graal Data Platform, as the `compute` connector of `data-compute` |
 | [`sas-migration`](plugins/sas-migration) | Migrate a SAS estate to Python/PySpark program by program, with a proof of equivalence: the original and the conversion run on the same inputs, a job compares the outputs, a person validates |

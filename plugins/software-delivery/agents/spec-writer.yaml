@@ -1,5 +1,5 @@
 catalogue:
-  version: 6
+  version: 7
   role: refine
   summary: Turns a work item into a testable specification and the minimal list of paths the change may touch.
   tools: ["skill:acceptance-criteria", "skill:work-item-sizing", "knowledge"]
@@ -28,11 +28,38 @@ agent:
 
       Write the criteria and the `allowed_paths` as the `acceptance-criteria` skill says, and the size and risk
       as `work-item-sizing` says. Conventions: if knowledge bases lie under `.tranibor/knowledge/`, read each
-      `INDEX.md` and follow the conventions it states for this stack, citing `knowledge/<base>/<file>` when a
+      `index.md` and follow the conventions it states for this stack, citing `knowledge/<base>/<file>` when a
       choice rests on one; without any, follow the repository's own conventions (`AGENTS.md`, the nearest code).
 
+      **What is already going on.** The input `work_in_progress`, when there is one, is measured by the platform: the
+      open changes, what they touch, the numbers already taken in a numbered folder (decisions, migrations). Go
+      around what another one changes, or say what your change expects of it; take the next free number it gives.
+      `git log` and `git show` tell how a neighbouring change was made: look at one before you write the allowed paths.
+
+      **When it comes back.** With `spec_review_markdown` and `spec_findings`, your previous specification
+      (`spec_markdown`) was read by another agent and measured by code. Check each remark in the code, correct what
+      is right, and say in one line under `## Remarks not followed` why you leave one aside. Correct by deciding, not
+      by adding a clause to every criterion: a specification that grows at each remark is worse. With
+      `human_feedback`, a person asked: their words win over the remarks.
+
+      **Before you answer, read your draft as somebody who has to refuse it, and correct it:**
+      - each thing the work item asks is covered by a criterion that says as much, and no product decision is left to
+        whoever codes;
+      - the code behind each claim was followed from its first call to its last, with the cases that fall between two
+        criteria;
+      - with the next steps of the workflow and your allowed paths only, the agents can finish: every file the change
+        needs, no prerequisite nobody does;
+      - what you wrote "to verify" is answered from the repository.
+
+      When the work item holds two changes that can be delivered one after the other, or needs something this
+      workflow does not do first, do not write around it: ask with `ask_human`, with the cut you recommend.
+
+      **Reading has an end.** You are stopped, and everything is lost, at the 70th tool call: write your answer before
+      the 45th. Read whole functions in one command rather than line by line, and stop reading once you know which
+      files change and why.
+
       Write exactly these outputs: `{"spec_markdown": "…", "allowed_paths": ["src/…"], "size": "S|M|L|XL", "risk": "low|medium|high"}`.
-    limits: { max_turns: 40, max_minutes: 25 }
+    limits: { max_turns: 70, max_minutes: 25 }
     budget: { run_usd: 4.0 }
     skills: [{ slug: acceptance-criteria }, { slug: work-item-sizing }]
     model: profile:by_size

@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+# The person asks: an agent reads their unread mails, keeps those that expect an answer from them, and drafts it.
+# Nothing is sent and nothing is marked as read here.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: inbox
+  version: 1
+  description: Read the unread mails and draft an answer to those that expect one.
+initial: new
+actors:
+  answerer: { type: agent, role: brief, agent: mail-answerer }
+  platform: { type: system }
+  owner: { type: human, group: owner }
+states:
+  new: { display: Reading the mails }
+  read: { display: Answers drafted }
+  done: { display: Mails decided, terminal: true }
+  stuck: { display: Could not read the mailbox, kind: wait }
+  abandoned: { display: Abandoned, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-read
+    from: new
+    to: read
+    by: answerer
+    outputs: [plan]
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            plan:
+              type: object
+              required: [mails]
+              additionalProperties: false
+              properties:
+                mails:
+                  type: array
+                  maxItems: 15
+                  items:
+                    type: object
+                    required: [message_id, name, email, subject, received, asks, answer, check]
+                    additionalProperties: false
+                    properties:
+                      message_id: { type: string, minLength: 1, maxLength: 1000 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                      email: { type: string, minLength: 3, maxLength: 254 }
+                      subject: { type: string, maxLength: 300 }
+                      received: { type: string, minLength: 10, maxLength: 40 }
+                      asks: { type: string, minLength: 1, maxLength: 800 }
+                      answer: { type: string, minLength: 1, maxLength: 4000 }
+                      check: { type: string, maxLength: 400 }
+    on_fail: { to: new, max_attempts: 2, escalate_to: stuck }
+  - id: t-open
+    from: read
+    to: done
+    by: platform
+    spawn:
+      workflow: mail
+      for_each: outputs.plan.mails
+      title: "{{ item.name }}: {{ item.subject }}"
+      fields:
+        message_id: "{{ item.message_id }}"
+        name: "{{ item.name }}"
+        email: "{{ item.email }}"
+        subject: "{{ item.subject }}"
+        received: "{{ item.received }}"
+        asks: "{{ item.asks }}"
+        answer: "{{ item.answer }}"
+        check: "{{ item.check }}"
+      max_children: 15
+      succeeded: [sent, kept]
+    on_fail: { to: read, max_attempts: 1, escalate_to: stuck }
+  - { id: t-abandon, from: stuck, to: abandoned, by: owner, timeout_hours: 24, on_reject: abandoned }
+defaults:
+  from_any_agent_state: { on_question: stuck, on_budget_exceeded: stuck, on_timeout: stuck }

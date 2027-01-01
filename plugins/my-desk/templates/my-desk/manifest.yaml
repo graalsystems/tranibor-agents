@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# The project of the one person who installed the app. No schedule and no trigger: a read of somebody's own account
+# has that person behind it (core ADR 0401), so it starts with their press.
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: my-desk
+  version: 0.1.0
+  display: My desk
+  description: The project of the person who installed My desk for themselves.
+requires:
+  connectors: {}
+defaults:
+  workflows:
+    - workflows/meetings.yaml
+    - workflows/meeting.yaml
+    - workflows/inbox.yaml
+    - workflows/mail.yaml
+  default_workflow: meetings
+inputs:
+  - { name: role_title, type: string, required: true }
+  - { name: signature, type: string, required: true }
+  - { name: matters, type: string, required: false }
+steps: []

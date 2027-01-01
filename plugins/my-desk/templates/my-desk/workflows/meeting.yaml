@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# One meeting and its brief. It leaves nothing: the person reads it, says so, and it goes away by itself.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: meeting
+  version: 1
+  description: One coming meeting, with its brief.
+  inputs:
+    type: object
+    required: [subject, day, hours, brief]
+    properties:
+      subject: { type: string, title: Meeting }
+      day: { type: string, format: date, title: Day }
+      hours: { type: string, title: Time }
+      people: { type: string, title: With }
+      place: { type: string, title: Where }
+      brief: { type: string, title: In short }
+      to_settle: { type: string, title: To settle }
+      to_bring: { type: string, title: To have at hand }
+initial: ready
+actors:
+  owner: { type: human, group: owner }
+states:
+  ready: { display: To read, kind: wait }
+  ready_for: { display: Read, terminal: true }
+  passed: { display: Not read, terminal: true, outcome: cancelled }
+transitions:
+  - { id: t-read, from: ready, to: ready_for, by: owner, timeout_hours: 72, on_reject: passed }

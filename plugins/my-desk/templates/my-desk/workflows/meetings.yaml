@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# The person asks: an agent reads their calendar and what was exchanged with the people they meet, and writes one
+# brief per meeting, opened as a `meeting`.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: meetings
+  version: 1
+  description: Read the coming meetings and prepare each one.
+  inputs:
+    type: object
+    properties:
+      focus: { type: string, title: Something to keep in mind, maxLength: 1000 }
+initial: new
+actors:
+  briefer: { type: agent, role: brief, agent: meeting-briefer }
+  platform: { type: system }
+  owner: { type: human, group: owner }
+states:
+  new: { display: Reading the calendar }
+  read: { display: Meetings prepared }
+  done: { display: Meetings behind, terminal: true }
+  stuck: { display: Could not read the calendar, kind: wait }
+  abandoned: { display: Abandoned, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-read
+    from: new
+    to: read
+    by: briefer
+    outputs: [plan]
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            plan:
+              type: object
+              required: [meetings]
+              additionalProperties: false
+              properties:
+                meetings:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [subject, day, hours, people, place, brief, to_settle, to_bring]
+                    additionalProperties: false
+                    properties:
+                      subject: { type: string, minLength: 1, maxLength: 200 }
+                      day: { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+                      hours: { type: string, minLength: 1, maxLength: 40 }
+                      people: { type: string, maxLength: 400 }
+                      place: { type: string, maxLength: 200 }
+                      brief: { type: string, minLength: 1, maxLength: 1500 }
+                      to_settle: { type: string, maxLength: 800 }
+                      to_bring: { type: string, maxLength: 400 }
+    on_fail: { to: new, max_attempts: 2, escalate_to: stuck }
+  - id: t-open
+    from: read
+    to: done
+    by: platform
+    spawn:
+      workflow: meeting
+      for_each: outputs.plan.meetings
+      title: "{{ item.subject }}"
+      fields:
+        subject: "{{ item.subject }}"
+        day: "{{ item.day }}"
+        hours: "{{ item.hours }}"
+        people: "{{ item.people }}"
+        place: "{{ item.place }}"
+        brief: "{{ item.brief }}"
+        to_settle: "{{ item.to_settle }}"
+        to_bring: "{{ item.to_bring }}"
+      max_children: 20
+      succeeded: [ready_for]
+    on_fail: { to: read, max_attempts: 1, escalate_to: stuck }
+  - { id: t-abandon, from: stuck, to: abandoned, by: owner, timeout_hours: 24, on_reject: abandoned }
+defaults:
+  from_any_agent_state: { on_question: stuck, on_budget_exceeded: stuck, on_timeout: stuck }

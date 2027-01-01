@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>New quote</title>
+  <style>
+    /* The shell gives the customer's colour and fonts as variables; the dark mode follows the phone. */
+    :root { color-scheme: light dark; }
+    body { font-family: var(--g-font-sans, system-ui, sans-serif); margin: 0; padding: 1rem; font-size: 1.05rem; }
+    button { font: inherit; width: 100%; min-height: 3.25rem; border-radius: 0.75rem; border: 1px solid GrayText; }
+    button.big { background: var(--g-primary, #0f6e5c); color: var(--g-primary-foreground, white); border: 0; font-weight: 600; }
+    article { border: 1px solid GrayText; border-radius: 0.75rem; padding: 0.9rem; margin-top: 1rem; }
+    article h2, article p { margin: 0 0 0.6rem; }
+    h2 { font-size: 1.15rem; }
+    .amount { font-size: 1.6rem; font-weight: 700; }
+    .warn { color: #b3261e; font-weight: 600; }
+    .small { opacity: 0.75; font-size: 0.95rem; }
+    .words { white-space: pre-line; border-left: 3px solid GrayText; padding-left: 0.75rem; }
+    article button { margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <button class="big" id="new" type="button" hidden></button>
+  <p id="status" role="status"></p>
+  <div id="list"></div>
+  <script src="/libs/app-1.0.0.js"></script>
+  <script>
+    // The page asks its shell for the screen's blocks and draws them. It can reach nothing else: no network,
+    // no storage, no other screen's data. Every word it shows comes from the app file, so it is translated.
+    const status = document.getElementById("status");
+    const list = document.getElementById("list");
+    const start = document.getElementById("new");
+
+    // textContent, never innerHTML: a card's words may come from a stranger.
+    const add = (parent, tag, text, kind) => {
+      const made = parent.appendChild(document.createElement(tag));
+      made.textContent = text;
+      if (kind) made.className = kind;
+      return made;
+    };
+
+    async function card(found) {
+      const box = add(list, "article", "");
+      add(box, "h2", found.title);
+      if (found.badge) add(box, "p", found.badge.label, "warn");
+      if (found.amount) add(box, "p", await App.format(found.amount), "amount");
+      if (found.text) add(box, "p", found.text, "words");
+      for (const line of found.lines) {
+        add(box, "p", line.label + ": " + (await App.format(line.value)), "small");
+      }
+      for (const choice of found.choices || []) {
+        const button = add(box, "button", choice.label, choice.tone === "primary" ? "big" : "");
+        button.type = "button";
+        // `decide` opens the platform's own sheet: the person reads there what will be sent, and presses.
+        button.addEventListener("click", () =>
+          App.decide("to-check", found.item, choice.id, choice.values).then(draw, say));
+      }
+    }
+
+    // A person who closes the sheet is not an error worth a message.
+    const say = (refusal) => { status.textContent = refusal.code === "cancelled" ? "" : refusal.message; };
+
+    async function draw() {
+      const [head, block] = await Promise.all([App.block("new"), App.block("to-check")]);
+      start.textContent = head.help;
+      start.hidden = false;
+      list.replaceChildren();
+      status.textContent = block.cards.length ? "" : block.empty;
+      for (const found of block.cards) await card(found);
+    }
+
+    // The microphone and the camera are the platform's: the button goes to the screen that has them.
+    start.addEventListener("click", () => App.open("quote-form").catch(say));
+    App.ready.then((app) => {
+      if (!app.available) { status.textContent = "Open this page from the app."; return; }
+      App.onChange(() => draw().catch(say));
+      draw().catch(say);
+    });
+  </script>
+</body>
+</html>

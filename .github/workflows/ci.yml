@@ -146,6 +146,7 @@ jobs:
             echo "::group::$plugin"
             cp "$dir"/test_*.py tests/e2e/
             M365_DESK_PLUGIN_DIR="$GITHUB_WORKSPACE/agents/plugins/microsoft-365-desk" \
+            FIELD_DESK_PLUGIN_DIR="$GITHUB_WORKSPACE/agents/plugins/field-desk" \
               uv run --frozen pytest -q -p no:cacheprovider $(for f in "$dir"/test_*.py; do echo "tests/e2e/$(basename "$f")"; done)
             echo "::endgroup::"
           done

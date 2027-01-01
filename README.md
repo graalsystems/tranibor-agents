@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square" alt="Apache 2.0"></a>
-  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-63-2563eb?style=flat-square" alt="63 plugins"></a>
+  <a href="#-the-catalogue"><img src="https://img.shields.io/badge/plugins-64-2563eb?style=flat-square" alt="64 plugins"></a>
   <a href="https://github.com/graalsystems/tranibor"><img src="https://img.shields.io/badge/for-Tranibor-111827?style=flat-square" alt="For Tranibor"></a>
   <img src="https://img.shields.io/badge/artifacts-signed%20OCI-0f766e?style=flat-square&logo=sigstore&logoColor=white" alt="Signed OCI artifacts">
   <img src="https://img.shields.io/badge/tools-MCP-7c3aed?style=flat-square" alt="MCP">
@@ -114,6 +114,7 @@ flowchart LR
 | [`access-requests`](plugins/access-requests) | An IT desk's daily requests, sorted by an agent that only reads: each access grant is a governed write the tool's approvers decide (never the person it grants, nor who asked); bugs are filed in the right project |
 | [`microsoft-365-desk`](plugins/microsoft-365-desk) | A shared mailbox and Teams channels as a tracker: requests become work items, and the requester is answered in the original thread |
 | [`mailbox`](plugins/mailbox) | A mailbox at any provider by IMAP and SMTP, as one project's connector: requests read as plain text, one message with its file sent once by a governed action. It needs core 0.34.13 🧪 |
+| [`field-desk`](plugins/field-desk) | A phone app for a small business that visits its customers: reminders, requests, dictated quotes and visits, each drafted by an agent and sent by a person. The reference app a partner copies. It needs core 0.34.13 🧪 |
 | [`personal-assistant`](plugins/personal-assistant) | What one person installing Tranibor for themself starts with: a brief they approve, a deliverable they accept. No server, no connector |
 
 ### 📄 Documents and collaboration

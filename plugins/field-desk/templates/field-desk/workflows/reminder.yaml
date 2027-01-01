@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# One unpaid invoice. The person reads the message, changes it or the address, and presses Send: that press is
+# the approval (`after_person` on the customer's mailbox, core ADR 0391 point 7).
+# A send that fails, or whose outcome is in doubt, lands in `not_sent`, never back in `mailing`: the person
+# looks, puts the card back, and presses Send again if they choose to. There is no automatic second try.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: reminder
+  version: 1
+  description: A reminder for one unpaid invoice, sent by a person.
+  inputs:
+    type: object
+    properties:
+      client: { type: string, title: Customer }
+      invoice: { type: string, title: Invoice }
+      amount: { type: number, title: Amount }
+      due_on: { type: string, format: date, title: Due on }
+      to: { type: string, title: Send to (e-mail) }
+      message: { type: string, title: Message }
+initial: drafted
+actors:
+  owner: { type: human, group: owner }
+  platform: { type: system }
+states:
+  drafted: { display: To send, kind: wait }
+  mailing: { display: Sending }
+  not_sent: { display: Check before sending again, kind: wait }
+  sent: { display: Sent, terminal: true }
+  left: { display: Not sent, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-send
+    from: drafted
+    to: mailing
+    by: owner
+    timeout_hours: 144
+    on_reject: left
+    task:
+      form:
+        type: object
+        required: [to, message]
+        properties:
+          to: { type: string, title: Send to (e-mail), minLength: 3, maxLength: 254 }
+          message: { type: string, title: Message, minLength: 1, maxLength: 4000 }
+  - { id: t-leave, from: drafted, to: left, by: owner }
+  - id: t-mail
+    from: mailing
+    to: sent
+    by: platform
+    action:
+      kind: mail.send
+      title: "Reminder to {{ fields.client }}"
+      params:
+        to: "{{ fields.to }}"
+        subject: "{{ fields.invoice }}"
+        text: "{{ fields.message }}"
+      effects:
+        - effect: connector.call
+          with:
+            connector: mailbox
+            operation: send_message
+            arguments: { to: "{{ params.to }}", subject: "{{ params.subject }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - { id: t-again, from: not_sent, to: drafted, by: owner, timeout_hours: 144, on_reject: left }

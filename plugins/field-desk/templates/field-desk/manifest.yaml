@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# One customer of the app is one project made from this template.
+apiVersion: tranibor/v1
+kind: Template
+metadata:
+  name: field-desk
+  version: 0.1.0
+  display: Field desk
+  description: The project of one customer of the Field desk app.
+requires:
+  connectors: {}
+defaults:
+  workflows:
+    - workflows/request.yaml
+    - workflows/invoice-check.yaml
+    - workflows/reminder.yaml
+    - workflows/quote.yaml
+    - workflows/visit.yaml
+  default_workflow: request
+  # Each customer's own: the base `<project>-price-list`. No source: the partner adds the customer's documents.
+  knowledge:
+    - slug: price-list
+      name: Price list and contacts
+      description: What the customer sells and for how much, and where their reminders go.
+      per_project: true
+  schedules:
+    - name: invoices
+      cron: "0 8 * * mon"             # once a week, in the customer's time zone: the installation writes it
+      title: "Unpaid invoices, {window}"
+      workflow: invoice-check
+      skip_while_open: true
+  triggers:
+    - name: mail
+      connector: mailbox              # the customer's own, under the name the workflows use
+      title: "Mail · {/from/name}"
+      fields: { name: /from/name, email: /from/email, subject: /subject, text: /text }
+      workflow: request
+      when_open: append
+inputs:
+  - { name: trade_name, type: string, required: true }
+steps: []

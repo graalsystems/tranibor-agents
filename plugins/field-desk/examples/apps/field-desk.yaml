@@ -1,0 +1,44 @@
+# Invented data for `tranibor app preview`; nothing packs it. No real company, no real person.
+customer: Birch Lane Repairs
+partner: Your company
+time_zone: UTC
+colour: "#0f6e5c"
+settings:
+  trade_name: Birch Lane Repairs
+items:
+  - workflow: visit
+    state: proposed
+    fields: { client: Mrs. Ortega, number: "+10000000001", wished: "Leak under the sink, mornings are best", visit_on: "2030-03-12", visit_time: "09:00" }
+    outputs: { draft: "Hello, we will come to look at the leak under your sink. Birch Lane Repairs", channel: sms }
+  - workflow: visit
+    state: planned
+    fields: { client: Mr. Lind, number: "+10000000002", visit_on: "2030-03-14", visit_time: "14:30" }
+  - workflow: visit
+    state: planned
+    fields: { client: Corner bakery, email: bakery@customer.example, visit_on: "2030-03-19", visit_time: "08:00" }
+  - workflow: reminder
+    state: drafted
+    fields: { client: Mr. Lind, invoice: "INV-0142", amount: 480, due_on: "2030-02-20", to: lind@customer.example, message: "Hello Mr. Lind, a friendly reminder that invoice INV-0142 of 480.00 was due on 20 February. Thank you, Birch Lane Repairs." }
+  - workflow: reminder
+    state: not_sent
+    fields: { client: Corner bakery, invoice: "INV-0139", amount: 1250.5, due_on: "2030-02-06", to: bakery@customer.example, message: "Hello, invoice INV-0139 of 1250.50 was due on 6 February. Could you have a look? Thank you, Birch Lane Repairs." }
+  - workflow: request
+    state: drafted
+    title: Message · Sam Rivera
+    fields: { name: Sam Rivera, number: "+10000000003", text: "Hi, the radiator in the bedroom stays cold. Can you come this week?" }
+    outputs: { draft: "Hello Sam, thank you for your message. Is the rest of the heating working? Tell us when you are home. Birch Lane Repairs", channel: sms }
+    photos: [radiator.jpg]
+  - workflow: request
+    state: drafted
+    title: Mail · Priya Shah
+    fields: { name: Priya Shah, email: priya@customer.example, subject: Garden gate, text: "Good morning, our garden gate no longer closes. What would it cost?" }
+    outputs: { draft: "Good morning, thank you. Could you send us a photo of the gate and the latch? We will then tell you more. Birch Lane Repairs", channel: mail }
+  - workflow: quote
+    state: drafted
+    fields: { client: Mrs. Ortega, email: ortega@customer.example, notes: "Change the sink trap, one hour of work, one new tap" }
+    outputs:
+      message: "Here is our quote.\n\n- 1 x Sink trap replaced: 45.00 = 45.00\n- 1 x Hour of work: 50.00 = 50.00\n- 1 x New tap: price to be confirmed\n\nTax 10%: 9.50\nTotal: 104.50\n\nDo not hesitate to ask us.\nBirch Lane Repairs"
+      total: 104.5
+      basis: "Sink trap replaced: 45.00 / each; Hour of work: 50.00 / hour; Tax: 10%"
+      missing: "1 x New tap"
+    photos: [sink.jpg]

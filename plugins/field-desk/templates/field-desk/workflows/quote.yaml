@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: Apache-2.0
+# A quote dictated on the spot, with photos. The agent says WHAT was done and HOW MANY, and copies the line of
+# the price list it used. A script reads the price from that line and does every sum: no model writes an
+# amount. A line without a price is said on the card, never invented.
+apiVersion: tranibor/v1
+kind: Workflow
+metadata:
+  name: quote
+  version: 1
+  description: A quote from a voice note and photos, corrected and sent by a person.
+  inputs:
+    type: object
+    required: [client]
+    properties:
+      client: { type: string, title: Customer, minLength: 1 }
+      email: { type: string, title: Their e-mail }
+      notes: { type: string, title: The work to do }
+      message: { type: string, title: The quote }
+  attachments:
+    accept: [jpeg, png]
+    max: 5
+initial: new
+actors:
+  writer: { type: agent, role: brief, agent: quote-writer }
+  # The script reads the step before it in `.tranibor/inputs/`. It reaches nothing else.
+  adder:
+    type: job
+    role: price_quote
+    max_minutes: 5
+    command:
+      - python3
+      - -c
+      - |
+        import glob, json, re
+        from decimal import Decimal, ROUND_HALF_UP
+        data = json.load(open(glob.glob(".tranibor/inputs/lines*")[0], encoding="utf-8"))
+        words = data.get("words") or {}
+        # What is set for this customer (absent when nothing is). Typed by a person: read as data only.
+        try:
+            settings = json.load(open(".tranibor/settings.json", encoding="utf-8"))
+        except FileNotFoundError:
+            settings = {}
+        signature = " ".join(str(settings.get("trade_name") or "").split())[:80]
+        def word(name, default):
+            said = str(words.get(name) or "").strip()
+            return said if said and len(said) < 300 and not re.search(r"\d", said) else default
+        def row(line):
+            # `what ; unit ; price`, with a point for decimals and nothing between thousands.
+            found = [p.strip() for p in str(line or "").strip().lstrip("-* ").split(";")]
+            if len(found) == 3 and re.fullmatch(r"\d{1,9}(\.\d{1,4})?", found[2]):
+                return found[0], found[1], Decimal(found[2])
+            return None
+        def money(value):
+            return value.quantize(Decimal("0.01"), ROUND_HALF_UP)
+        lines, used, missing, total = [], [], [], Decimal(0)
+        for item in data["items"]:
+            count = Decimal(str(item["quantity"]))
+            count = format(count.normalize(), "f")
+            found = row(item.get("price_line"))
+            if found is None:
+                missing.append(f"{count} x {item['what']}")
+                lines.append(f"- {count} x {item['what']}: {word('to_price', 'price to be confirmed')}")
+                continue
+            what, unit, price = found
+            amount = money(Decimal(count) * price)
+            total += amount
+            used.append(f"{what}: {price} / {unit}")
+            lines.append(f"- {count} x {what}: {money(price)} = {amount}")
+        out = {}
+        parts = [word("greeting", "Here is our quote."), "", *lines, ""]
+        if used:
+            tax = row(data.get("tax_line"))
+            if tax:
+                due = money(total * tax[2] / 100)
+                total += due
+                parts.append(f"{word('tax', 'Tax')} {tax[2]}%: {due}")
+                used.append(f"{tax[0]}: {tax[2]}%")
+            parts.append(f"{word('total', 'Total')}: {total}")
+            out["total"] = float(total)
+            out["basis"] = "; ".join(used)
+        if missing:
+            out["missing"] = "; ".join(missing)
+        parts += ["", word("closing", "Do not hesitate to ask us.")]
+        if signature:
+            parts.append(signature)
+        out["message"] = "\n".join(parts)
+        json.dump({"summary": f"{len(used)} priced, {len(missing)} without a price", "outputs": out},
+                  open(".tranibor/job.json", "w", encoding="utf-8"))
+  owner: { type: human, group: owner }
+  platform: { type: system }
+states:
+  new: { display: New }
+  listed: { display: Work listed }
+  drafted: { display: To check, kind: wait }
+  mailing: { display: Sending }
+  not_sent: { display: Check before sending again, kind: wait }
+  sent: { display: Sent, terminal: true }
+  left: { display: Not sent, terminal: true, outcome: cancelled }
+transitions:
+  - id: t-list
+    from: new
+    to: listed
+    by: writer
+    inputs: [attachments]
+    outputs: [lines]
+    gates:
+      - outputs_present
+      - name: output_schema
+        params:
+          schemas:
+            lines:
+              type: object
+              required: [items]
+              additionalProperties: false
+              properties:
+                words: { type: object, additionalProperties: { type: string } }
+                tax_line: { type: [string, "null"] }
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 30
+                  items:
+                    type: object
+                    required: [what, quantity, price_line]
+                    additionalProperties: false
+                    properties:
+                      what: { type: string, minLength: 1, maxLength: 200 }
+                      quantity: { type: number, exclusiveMinimum: 0, maximum: 100000 }
+                      price_line: { type: [string, "null"], maxLength: 400 }
+    # No list after two tries: the card still comes, empty, and the person writes the quote.
+    on_fail: { to: new, max_attempts: 2, escalate_to: drafted }
+  - id: t-add
+    from: listed
+    to: drafted
+    by: adder
+    inputs: [lines]
+    outputs: [message]
+    optional_outputs: [total, basis, missing]
+    gates: [outputs_present]
+    on_fail: { to: listed, max_attempts: 2, escalate_to: drafted }
+  - id: t-send
+    from: drafted
+    to: mailing
+    by: owner
+    timeout_hours: 720
+    on_reject: left
+    task:
+      form:
+        type: object
+        required: [email, message]
+        properties:
+          email: { type: string, title: Their e-mail, minLength: 3, maxLength: 254 }
+          message: { type: string, title: The quote, minLength: 1, maxLength: 4000 }
+  - { id: t-leave, from: drafted, to: left, by: owner }
+  - id: t-mail
+    from: mailing
+    to: sent
+    by: platform
+    action:
+      kind: mail.send
+      title: "Quote for {{ fields.client }}"
+      params: { to: "{{ fields.email }}", subject: "{{ fields.client }}", text: "{{ fields.message }}" }
+      effects:
+        - effect: connector.call
+          with:
+            connector: mailbox
+            operation: send_message
+            arguments: { to: "{{ params.to }}", subject: "{{ params.subject }}", text: "{{ params.text }}" }
+    on_fail: { to: not_sent, max_attempts: 1, escalate_to: not_sent }
+  - { id: t-again, from: not_sent, to: drafted, by: owner, timeout_hours: 720, on_reject: left }
+defaults:
+  from_any_agent_state: { on_question: drafted, on_budget_exceeded: drafted, on_timeout: drafted }

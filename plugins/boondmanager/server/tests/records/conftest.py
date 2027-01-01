@@ -29,6 +29,41 @@ def assert_whole(arguments: dict[str, Any], card: dict[str, Any]) -> None:
         assert not isinstance(value, dict), name
 
 
+def assert_a_card(card: Any) -> None:
+    """The card the console shows (core ADR 0284): this shape and no other, or it falls back to the fields."""
+
+    def texts(said: Any, most: int) -> None:
+        said = {"en": said} if isinstance(said, str) else said
+        assert set(said) <= {"en", "fr"} and said["en"].strip(), said
+        assert all(isinstance(one, str) and len(one) <= most for one in said.values()), said
+
+    assert set(card) <= {"title", "lines", "groups", "table", "effect"}
+    assert card.get("effect", "change") in {"create", "change", "delete"}
+    texts(card["title"], 200)
+    assert len(card.get("lines", [])) <= 40 and len(card.get("groups", [])) <= 20
+    for line in card.get("lines", []):
+        assert {"label", "value"} <= set(line) <= {"label", "value", "before"}
+        texts(line.get("before", "x"), 10_000)
+        texts(line["label"], 100)
+        texts(line["value"], 10_000)
+    for group in card.get("groups", []):
+        assert set(group) == {"title", "items"} and group["items"]
+        texts(group["title"], 10_000)
+        assert all(isinstance(item, str) and item.strip() for item in group["items"])
+    if table := card.get("table"):
+        assert 1 <= len(table["columns"]) <= 12 and 1 <= len(table["rows"]) <= 200
+        for column in table["columns"]:
+            texts(column, 100)
+        for row in table["rows"]:
+            assert len(row) == len(table["columns"])
+            for cell in row:
+                cell = cell if isinstance(cell, dict) and "value" in cell else {"value": cell}
+                assert set(cell) <= {"value", "before"}
+                texts(cell["value"], 500)
+                texts(cell.get("before", "x"), 500)
+    assert sum(len(group["items"]) for group in card.get("groups", [])) <= 500
+
+
 def told(card: dict[str, Any]) -> str:
     """What the card says is changed, its lines put together."""
     return " ".join(str(value) for value in card.values())
@@ -39,6 +74,8 @@ class Mcp:
 
     def __init__(self, server: MCPServer) -> None:
         self.server = server
+        #: The console's card of the last preview.
+        self.card: dict[str, Any] = {}
 
     async def raw(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         async with Client(self.server) as client:
@@ -54,6 +91,8 @@ class Mcp:
         assert result.structured_content is not None
         out = dict(result.structured_content)
         if tool.endswith("_preview"):
+            self.card = out.pop("card")
+            assert_a_card(self.card)
             assert_whole(arguments, out)
         return out
 

@@ -55,6 +55,7 @@ and do different things. It opens writes only once an administrator lists the ty
 | `read_document` 🔒 `documents` | The text of an attached file: PDF with a text layer, Word, text |
 | `create_record` ✋ | One record |
 | `update_records` ✋ | One to fifty records of one type, under one approval |
+| `bulk_create_records` ✋ | Up to a hundred new records of one type, under one approval |
 | `bulk_update_records` ✋ | The same new values (a state, a manager, an agency) on up to a hundred records, under one approval |
 | `delete_record` ✋ | One record, under its exact name |
 | `bulk_delete_records` ✋ | Up to a hundred records, each under its exact name, under one approval |
@@ -71,6 +72,9 @@ card, what would change in words (`state: Client (1) → Archived (2)`). 🔒 re
   the same check runs again before the write. In a batch, one record that cannot be changed stops the card, and the
   answer says which to leave out. This needs `confirm_argument` set to `confirm`: the server does not start with types
   open to writing and without it.
+- **In the person's language.** The preview also answers a `card`, worded in English and French, which the console shows
+  instead of the fields; the arguments stay one click away, under *Details*. A change shows the value it replaces beside
+  the new one, and several records are a table: a row for each, a column for each field.
 - **A long list is one card.** The card of a bulk change counts the records and tells once, for all those it is true of,
   what changes (`state: Client (1) → Archived (2), for these 90:`), then names them. The card of a bulk deletion counts
   the records and names every one; names too long for a hundred of them mean fewer records, never a shorter card. One
@@ -136,6 +140,12 @@ BoondManager** (see `server/PROFILE.md`, "The HR profile").
 
 ## Versions
 
+- **0.13.0** - a card a person reads at a glance. Beside its fields, each preview of a generic write answers a `card`: a
+  title that says the whole gesture ("Create the contact Ada Martin", "Change 12 companies"), the fields by their names
+  and the codes by their labels, the old value beside the new, a list as a table, in English and in French. The console
+  shows it from the core that carries core ADR 0284's amendments S63-186 and S63-187; an older one shows it as one more
+  field: upgrade the core first. `bulk_create_records` creates up to a hundred records of one type under one approval;
+  a record with a list of lines or a long text is created alone. No setting or permission changes.
 - **0.12.0** - long lists. `bulk_update_records` gives the same new values to up to a hundred records, and
   `bulk_delete_records` deletes up to a hundred, each under its exact name. One approval per call, on a card that names
   every record. Deletions stay closed until `allow_delete` is true. Nothing else changes.

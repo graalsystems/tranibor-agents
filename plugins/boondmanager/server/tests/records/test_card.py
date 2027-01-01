@@ -203,7 +203,9 @@ async def test_a_write_not_confirmed_says_what_it_would_do_and_writes_nothing(op
     for tool, given in calls:
         asked = await opened.mcp.call(tool, **given, confirm=False)
         assert asked.pop("status") == "nothing is written yet"
+        shown = asked.pop("card")
         assert asked == await opened.mcp.call(f"{tool}_preview", **given), tool
+        assert shown == opened.mcp.card, tool
     assert opened.writes == []
 
 

@@ -15,7 +15,7 @@ from tranibor_boondmanager.records.registry import FAMILIES, FORBIDDEN, WRITABLE
 PLUGIN = Path(__file__).resolve().parents[3]
 DESCRIPTOR = PLUGIN / "servers" / "boondmanager.yaml"
 RESENT = {"update_records", "bulk_update_records", "bulk_delete_records", "decide_reports", "set_flag"}
-WRITES = {"create_record", "delete_record", "attach_document", "delete_document", *RESENT}
+WRITES = {"create_record", "bulk_create_records", "delete_record", "attach_document", "delete_document", *RESENT}
 
 
 def descriptor() -> dict[str, Any]:

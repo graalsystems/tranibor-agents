@@ -4526,6 +4526,29 @@ operations:
     - id
     - name
     additionalProperties: false
+- name: bulk_create_records_preview
+  access: read
+  timeout_s: 120
+  description: The records bulk_create_records would create, a row each, and those already there under the same
+    name. Writes nothing.
+  input_schema:
+    type: object
+    properties:
+      record_type:
+        description: A record type of describe_record_types, such as `company`.
+        type: string
+      records:
+        description: 1 to 100 records, each field or link name to value, as describe_record_types words them.
+        items:
+          additionalProperties: true
+          type: object
+        maxItems: 100
+        minItems: 1
+        type: array
+    required:
+    - record_type
+    - records
+    additionalProperties: false
 - name: bulk_update_records_preview
   access: read
   timeout_s: 120
@@ -4735,9 +4758,9 @@ operations:
   access: write
   human_approval: true
   timeout_s: 120
-  description: 'Create one record. Look for it with search_records first: BoondManager does not refuse a duplicate.
-    Always approved by a person first. Answers `{status, id, name, not_kept}`; `not_kept` names the fields BoondManager
-    answered otherwise than sent.'
+  description: 'Create one record; for several, bulk_create_records. Look for it with search_records first: BoondManager
+    does not refuse a duplicate. Always approved by a person first. Answers `{status, id, name, not_kept}`; `not_kept`
+    names the fields BoondManager answered otherwise than sent.'
   input_schema:
     type: object
     properties:
@@ -4837,6 +4860,37 @@ operations:
     - record_type
     - id
     - name
+    additionalProperties: false
+- name: bulk_create_records
+  access: write
+  human_approval: true
+  timeout_s: 120
+  description: 'Create up to 100 records of one type under one approval: always this one for two or more. Look for
+    them with search_records first: BoondManager does not refuse a duplicate, and a call sent again creates them
+    again. One that fails stops no other: propose again only those that failed. Always approved by a person first.
+    Answers `{created, failed, records: [{id, name, status, not_kept, problem}]}`, in the order of the call.'
+  input_schema:
+    type: object
+    properties:
+      record_type:
+        description: A record type of describe_record_types, such as `company`.
+        type: string
+      records:
+        description: 1 to 100 records, each field or link name to value, as describe_record_types words them.
+        items:
+          additionalProperties: true
+          type: object
+        maxItems: 100
+        minItems: 1
+        type: array
+      confirm:
+        default: true
+        description: Set by the platform; never write it. False, the call writes nothing and says what it would
+          do.
+        type: boolean
+    required:
+    - record_type
+    - records
     additionalProperties: false
 - name: bulk_update_records
   access: write

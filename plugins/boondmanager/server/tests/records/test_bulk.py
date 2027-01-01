@@ -184,3 +184,60 @@ async def test_a_card_the_days_budget_cannot_follow_is_not_made(world: World, mo
         await world.runtime.records.bulk.preview_delete("company", named(*range(1, 11)))
     with pytest.raises(RateLimited):
         await world.runtime.records.bulk.preview_update("company", ids(*range(1, 11)), {"state": 2}, {})
+
+
+# ─────────────────────────── many records created ───────────────────────────
+
+
+def contacts(count: int) -> list[dict[str, Any]]:
+    return [{"firstName": "Ada", "lastName": f"Martin {n}", "company": "1"} for n in range(1, count + 1)]
+
+
+async def test_records_are_created_in_one_approval(world: World) -> None:
+    given: dict[str, Any] = {"record_type": "contact", "records": contacts(60)}
+    card = await world.mcp.call("bulk_create_records_preview", **given)
+    assert card["creates"] == "60 contact record(s)" and "Martin 60" in told(card)
+    assert (await world.mcp.call("bulk_create_records", **given, confirm=False))["status"] == "nothing is written yet"
+    assert world.writes == []
+    done = await world.mcp.call("bulk_create_records", **given)
+    assert (done["created"], done["failed"], len(world.writes)) == (60, 0, 60)
+    assert len({row["id"] for row in done["records"]}) == 60
+    assert done["records"][0]["name"] == "Ada Martin 1" and done["records"][0]["status"] == "created"
+
+
+@pytest.mark.parametrize(
+    ("records", "why"),
+    [
+        ([{"firstName": "Ada", "lastName": "Martin", "company": "1"}] * 2, "records[1] is the same as records[0]"),
+        ([*contacts(1), {"firstName": "Ada"}], "records[1]: "),
+        ([{**contacts(1)[0], "informationComments": "x" * 401}], "create this record alone"),
+    ],
+)
+async def test_a_bad_record_refuses_them_all(world: World, records: list[dict[str, Any]], why: str) -> None:
+    for confirm in (False, True):
+        said = await world.mcp.error("bulk_create_records", record_type="contact", records=records, confirm=confirm)
+        assert why in said
+    assert world.writes == []
+
+
+async def test_one_creation_that_fails_stops_no_other(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    send = world.fake.request
+
+    async def request(method: str, path: str, **given: Any) -> dict[str, Any]:
+        if method == "POST" and "Martin 2" in str(given.get("json_body")):
+            raise Unanswered("BoondManager did not answer")
+        return await send(method, path, **given)
+
+    monkeypatch.setattr(world.fake, "request", request)
+    done = await world.mcp.call("bulk_create_records", record_type="contact", records=contacts(3))
+    assert (done["created"], done["failed"]) == (2, 1)
+    lost = done["records"][1]
+    assert lost["name"] == "Ada Martin 2" and "search for it before proposing it again" in lost["problem"]
+    said = await world.mcp.error("bulk_create_records", record_type="contact", records=contacts(2)[1:])
+    assert "no creation is confirmed" in said
+
+
+async def test_a_type_that_is_not_opened_is_not_created() -> None:
+    closed = World(writable_record_types=("company",))
+    said = await closed.mcp.error("bulk_create_records", record_type="contact", records=contacts(2), confirm=False)
+    assert closed.writes == [] and "contact" in said

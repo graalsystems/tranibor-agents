@@ -112,10 +112,11 @@ config_schema:
 egress:
   hosts: [graph.microsoft.com]
 
-# Five reads (two of them under `mailbox_reads`), then (stage 4) five writes and (stage 5) a Teams message. Graph decides what the
+# Five reads (two of them under `mailbox_reads`), then (stage 4) seven writes and (stage 5) a Teams message. Graph decides what the
 # person may read and write; the server minimises and bounds what it reads. Every write is `human_approval: true`, a floor no organisation lowers, and takes the
-# platform's `action_key` as its idempotency key (filled by the platform, never by the agent). `send_draft` is the
-# only door to a mail send, and refuses another person's mailbox unless `delegations` names it. `send_chat_message`
+# platform's `action_key` as its idempotency key (filled by the platform, never by the agent). `send_draft` and
+# `send_reply` are the only doors to a mail send: `send_draft` refuses another person's mailbox unless
+# `delegations` names it; a reply leaves only from the person's own mailbox, to the sender of the message. `send_chat_message`
 # sends one Teams message from the person to one colleague of their own tenant, one-to-one only.
 operations:
   - name: list_events_with
@@ -145,6 +146,16 @@ operations:
     human_approval: true
     platform_arguments: [action_key]
     description: Sends a whole draft by its id. From another person's mailbox only under an explicit delegation of the connector (Mail.Send, Mail.Send.Shared).
+  - name: draft_reply
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: A reply draft to one message of the person's own mailbox, in its thread, to its sender alone; refused for another address or a differing replyTo; sends nothing (Mail.ReadWrite).
+  - name: send_reply
+    access: write
+    human_approval: true
+    platform_arguments: [action_key]
+    description: Sends a plain-text reply to one message of the person's own mailbox, in its thread, to its sender alone; never reply-all, a copy nor an attachment (Mail.ReadWrite, Mail.Send).
   - name: create_event
     access: write
     human_approval: true

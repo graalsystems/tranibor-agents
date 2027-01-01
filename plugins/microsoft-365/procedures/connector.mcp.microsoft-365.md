@@ -3,8 +3,8 @@ id: connector.mcp.microsoft-365
 title: Connect Microsoft 365, as each person
 applies_to: {connector: mcp/microsoft-365}
 audience: org_admin
-version: 5
-reviewed: 2026-12-24
+version: 6
+reviewed: 2026-12-30
 vendor_docs:
   - {title: "Register an application in Microsoft Entra ID", url: "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app"}
   - {title: "Add and manage application credentials", url: "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials"}
@@ -36,7 +36,8 @@ fields:
   deployment's environment (`env:`), which only they write.
 - Decide the stage. **Stage 2** reads the calendar only (`list_events_with`). **Stage 3** adds the mail
   and Teams chats a person shares with another (`search_mail_with`, `search_chats_with`). **Stage 4** adds
-  the writes (`create_draft`, `send_draft`, `create_event`, `update_event`, `save_attachment_to_site`), each
+  the writes (`create_draft`, `send_draft`, `draft_reply`, `send_reply`, `create_event`, `update_event`,
+  `save_attachment_to_site`), each
   of which waits for a person's approval in Tranibor. **Stage 5** adds `send_chat_message`, a Teams message
   from the person to one colleague of your organisation, under the same approval. Start with stage 2; moving up a stage is a new
   consent, by the tenant and then by each person.
@@ -102,6 +103,9 @@ fields:
   another person's mailbox are refused with `delegation_required`, before anything can be sent, unless the
   connector's `delegations` names this person for that mailbox. Drafts in a shared or delegated mailbox do
   not need it (a draft sends nothing).
+- `draft_reply` and `send_reply` (stage 4, `Mail.ReadWrite` and `Mail.Send`) answer one message of the person's
+  own mailbox, to its sender alone: another address, or a `replyTo` that differs from the sender, is `refused`
+  and nothing is written. Never reply-all, a copy nor an added attachment.
 - Stage 5 adds `Chat.Create` (find the person's existing one-to-one chat with a colleague, or create it) and
   `ChatMessage.Send` (send a message in it), the least privileged delegated permissions of Graph's
   [Create chat](https://learn.microsoft.com/en-us/graph/api/chat-post) and
@@ -143,7 +147,7 @@ fields:
 3. **Bind it.** An assistant that needs Microsoft 365 binds its need to this connector with the
    `user_consent` identity (the installation's bindings). Its tools are `<need>__list_events_with`, at
    stage 3 `<need>__search_mail_with` and `<need>__search_chats_with`, and at stage 4 `<need>__create_draft`,
-   `<need>__send_draft`, `<need>__create_event`, `<need>__update_event` and `<need>__save_attachment_to_site`, and at
+   `<need>__send_draft`, `<need>__draft_reply`, `<need>__send_reply`, `<need>__create_event`, `<need>__update_event` and `<need>__save_attachment_to_site`, and at
    stage 5 `<need>__send_chat_message`.
 4. **Each person connects their account** once, at `{{public_url}}/me/connected-accounts`: **Connect**
    next to `microsoft-365`, then Microsoft's sign-in. Until they do, a tool answers
@@ -184,6 +188,8 @@ fields:
   `delegations` does not name this person for it. Add it only with that person's explicit agreement.
 - **`conflict`**: a different file already sits at the target path of `save_attachment_to_site`; nothing was
   replaced. Choose another `file_name` or folder.
+- **`refused`** (a reply): `to` is not the address the message comes from, or the message asks for replies
+  elsewhere (`replyTo`); nothing was written.
 - **`refused`**: a Teams message to someone who is not a colleague of your tenant (unknown to its directory,
   or a guest or federated user of another organisation); nothing was sent.
 - **`rate_limited`**: Microsoft throttled the calls; the message says when to retry.

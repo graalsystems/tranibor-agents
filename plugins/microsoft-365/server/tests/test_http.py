@@ -51,6 +51,8 @@ def test_the_tools_are_listed_without_a_person(mcp: Mcp) -> None:
         "read_message",
         "create_draft",
         "send_draft",
+        "draft_reply",
+        "send_reply",
         "create_event",
         "update_event",
         "save_attachment_to_site",

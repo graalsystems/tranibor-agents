@@ -50,7 +50,16 @@ def errors(config: dict[str, Any]) -> list[str]:
 
 
 READS = {"list_events_with", "search_mail_with", "search_chats_with", "list_messages", "read_message"}
-WRITES = {"create_draft", "send_draft", "create_event", "update_event", "save_attachment_to_site", "send_chat_message"}
+WRITES = {
+    "create_draft",
+    "send_draft",
+    "draft_reply",
+    "send_reply",
+    "create_event",
+    "update_event",
+    "save_attachment_to_site",
+    "send_chat_message",
+}
 
 
 def test_every_served_tool_is_declared_and_the_reads_are_reads(mcp: Mcp) -> None:

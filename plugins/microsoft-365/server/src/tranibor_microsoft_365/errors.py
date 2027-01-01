@@ -11,7 +11,8 @@
 - `conflict`: the target already holds something else (a file with other content at the same path), or
   Graph refused for a version conflict.
 - `refused`: a Teams message to someone who is not a colleague of the person's own tenant (unknown to its
-  directory, or of another tenant): nothing was sent.
+  directory, or of another tenant): nothing was sent. Or a reply whose `to` is not the sender of the message,
+  or to a message whose `replyTo` differs from its sender: nothing was written.
 """
 
 from __future__ import annotations

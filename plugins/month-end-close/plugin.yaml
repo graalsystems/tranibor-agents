@@ -10,7 +10,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: month-end-close
-  version: 0.1.1
+  version: 0.1.2
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -21,6 +21,8 @@ metadata:
   homepage: https://github.com/graalsystems/tranibor-agents
   # 0.1.1: the wait step carries the comment of `data-compute` 0.1.2 (byte-identical copy of its script).
   # core 0.30.2: the job step's `tools` and the `spawn` fan-out are in the core's models (see README.md, "Known core limits").
+  # 0.1.2: a field's text that holds a comma is quoted in the template's workflow; a core from 0.34.13 refuses the file
+  # without it (the text was cut at the comma).
   core: ">=0.30.2,<1.0.0"
 requires:
   plugins: []

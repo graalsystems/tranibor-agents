@@ -284,7 +284,7 @@ async def test_a_mail_asking_for_the_crm_is_granted_and_answered_in_its_thread(
     assert passed["created"] == [key] and passed["started"] == [key], passed
     item = await platform.work_item(key)
     assert item is not None, key
-    start = fake_starts()[interpreter_id("desk", key)]
+    start = fake_starts()[interpreter_id("northwind", "desk", key)]
 
     async with worker():
         platform.adapters.executor.queue_result(
@@ -305,7 +305,7 @@ async def test_a_mail_asking_for_the_crm_is_granted_and_answered_in_its_thread(
             )
         )  # fmt: skip
         interpreter = await platform.env.client.start_workflow(
-            "WorkflowInterpreter", start, id=interpreter_id("desk", key), task_queue="e2e"
+            "WorkflowInterpreter", start, id=interpreter_id("northwind", "desk", key), task_queue="e2e"
         )
 
         async def child() -> Any:
@@ -425,7 +425,7 @@ async def test_a_teams_mention_is_answered_by_a_desk_person_in_its_thread(
                 "work_item_id": item.id,
                 "tracker_key": key,
             },
-            id=interpreter_id("desk", key),
+            id=interpreter_id("northwind", "desk", key),
             task_queue="e2e",
         )
 

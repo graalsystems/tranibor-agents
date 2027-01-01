@@ -43,11 +43,11 @@ metadata:
     type: object
     required: [program, repository_url, project_id, frozen_inputs, reference_table, candidate_table]
     properties:
-      program: { type: string, minLength: 5, maxLength: 300, pattern: "^[A-Za-z0-9_][A-Za-z0-9._/ -]*[.][sS][aA][sS]$", title: SAS program, description: Path of the program in the repository, relative to its root }
+      program: { type: string, minLength: 5, maxLength: 300, pattern: "^[A-Za-z0-9_][A-Za-z0-9._/ -]*[.][sS][aA][sS]$", title: SAS program, description: "Path of the program in the repository, relative to its root" }
       output_name: { type: string, maxLength: 128, title: Output table, description: The table of the program whose equivalence is measured }
       owner: { type: string, maxLength: 200, title: Owner, description: "The person or team that validates this program" }
       repository_url: { type: string, pattern: "^https://", maxLength: 500, title: Repository, description: "https URL of the repository the platform clones to run the original program (never a credential in it)" }
-      revision: { type: string, maxLength: 200, title: Revision, description: Branch, tag or commit of the SAS code the reference is run from }
+      revision: { type: string, maxLength: 200, title: Revision, description: "Branch, tag or commit of the SAS code the reference is run from" }
       project_id: { type: string, minLength: 1, title: Project on the data platform, description: "The acceptance project every run happens in (the one the connector's client is restricted to)" }
       frozen_inputs: { type: string, minLength: 1, maxLength: 1000, title: Frozen inputs, description: "Where the frozen input set is and how it is frozen (an Iceberg snapshot, a Parquet prefix): both programs read exactly this" }
       reference_source:
@@ -56,7 +56,7 @@ metadata:
         title: Reference
         description: "OPEN DECISION, no default. graal_sas: the output of the original program run by graal-sas. client_outputs: the outputs of the client's own SAS on the same frozen inputs"
       reference_table: { type: string, minLength: 1, maxLength: 500, title: Reference table, description: "graal:<namespace>.<table>, or parquet:|orc:s3a://<bucket>/<prefix>: where the original program writes its result, or where the client's outputs were loaded" }
-      candidate_table: { type: string, minLength: 1, maxLength: 500, title: Candidate table, description: Where the conversion writes its result, in the same forms }
+      candidate_table: { type: string, minLength: 1, maxLength: 500, title: Candidate table, description: "Where the conversion writes its result, in the same forms" }
       key_columns: { type: array, items: { type: string, minLength: 1 }, maxItems: 50, title: Key columns, description: "Columns that identify a row; empty: rows are compared as a multiset" }
       tolerance: { type: number, minimum: 0, maximum: 1, default: 0, title: Tolerance, description: "Relative difference accepted on numeric sums, minima and maxima; 0 is exact. A person's decision" }
       decision_note: { type: string, title: Why, maxLength: 2000 }
@@ -558,7 +558,7 @@ transitions:
         type: object
         required: [tolerance, decision_note]
         properties:
-          tolerance: { type: number, minimum: 0, maximum: 1, title: Relative tolerance on numeric sums, minima and maxima }
+          tolerance: { type: number, minimum: 0, maximum: 1, title: "Relative tolerance on numeric sums, minima and maxima" }
           decision_note: { type: string, minLength: 1, title: Why this tolerance is acceptable, maxLength: 2000 }
       attest: I accept differences within this tolerance, and the report will say it
     on_reject: not_migrated

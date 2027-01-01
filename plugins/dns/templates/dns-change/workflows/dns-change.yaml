@@ -22,7 +22,7 @@ metadata:
     type: object
     required: [zone]
     properties:
-      zone: { type: string, title: Zone, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", description: The zone to change, e.g. example.com }
+      zone: { type: string, title: Zone, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", description: "The zone to change, e.g. example.com" }
 initial: queue
 actors:
   steward: { type: agent, role: plan, agent: dns-steward, model: "profile:standard", max_turns: 30, max_minutes: 15 }

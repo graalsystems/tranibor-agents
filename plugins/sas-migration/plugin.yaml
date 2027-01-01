@@ -9,7 +9,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: sas-migration
-  version: 0.1.0
+  version: 0.1.1
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -20,6 +20,8 @@ metadata:
   # core 0.30.2: the wait step's `tools` (the connector operations a command may call with the run's token) are in
   # the core's models, not in `workflow.schema.json`; the pull request steps (`open_pr`, `merge_pr`) are the
   # `software-delivery` extension's.
+  # 0.1.1: a field's text that holds a comma is quoted in the template's workflow; a core from 0.34.13 refuses the file
+  # without it (the text was cut at the comma).
   core: ">=0.30.2,<1.0.0"
 requires:
   # `reviewer`, `review-responder`, `ci-fixer` and the skills `test-first`, `conventional-commits` (software-delivery);

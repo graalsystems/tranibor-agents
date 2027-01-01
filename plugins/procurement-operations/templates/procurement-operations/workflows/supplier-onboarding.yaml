@@ -32,7 +32,7 @@ metadata:
       legal_name: { type: string, minLength: 1, title: Legal name of the supplier }
       registration_number: { type: string, minLength: 1, title: Company registration number }
       country: { type: string, pattern: "^[A-Za-z]{2}$", title: Country of registration (two-letter ISO 3166-1 code) }
-      category: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", title: Category (lower-case words joined by hyphens, e.g. office-supplies) }
+      category: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", title: "Category (lower-case words joined by hyphens, e.g. office-supplies)" }
       # Written by the review and decline forms of the group. A value typed when the work item is opened is a
       # draft: the form replaces it, under the person's attestation.
       review_note: { type: string, title: What the reviewer checked }

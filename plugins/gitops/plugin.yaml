@@ -6,7 +6,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: gitops
-  version: 0.1.3
+  version: 0.1.4
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -23,6 +23,8 @@ metadata:
   # conformance requires from 0.30.2 (graalsystems/tranibor#2418); a core reads it from 0.30.0, so the floor stays.
   # 0.1.3: the workflow `gitops-change` declares in `metadata.inputs` the fields its task forms fill; the engine
   # refused it (`task.field_unknown`), so the workflow catalogue did not list it.
+  # 0.1.4: a field's text that holds a comma is quoted in the template's workflow; a core from 0.34.13 refuses the file
+  # without it (the text was cut at the comma).
   core: ">=0.30.0,<1.0.0"
 requires:
   plugins: []

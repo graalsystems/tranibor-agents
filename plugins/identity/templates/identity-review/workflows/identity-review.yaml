@@ -19,7 +19,7 @@ metadata:
     type: object
     required: [directory]
     properties:
-      directory: { type: string, title: Directory, minLength: 1, maxLength: 200, description: The directory to review (the name the identity server lists, e.g. a realm or a tenant) }
+      directory: { type: string, title: Directory, minLength: 1, maxLength: 200, description: "The directory to review (the name the identity server lists, e.g. a realm or a tenant)" }
       question: { type: string, title: What to look at, maxLength: 2000, description: "Optional: dormant accounts, accounts without a second factor, administrators, a group against a list" }
 initial: queue
 actors:

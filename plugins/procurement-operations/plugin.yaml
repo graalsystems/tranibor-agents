@@ -17,7 +17,7 @@ apiVersion: tranibor/v1
 kind: Plugin
 metadata:
   name: procurement-operations
-  version: 0.3.11
+  version: 0.3.12
   publisher: GRAAL.SYSTEMS SAS
   license: Apache-2.0
   description: >-
@@ -36,6 +36,8 @@ metadata:
   # (it was `INDEX.md`, which a Linux sandbox does not find).
   # 0.3.10: every server declares the data class of what it reaches (`data_class`, core ADR 0351); the tools are unchanged.
   # The floor moves to core 0.34.3, the first release whose plugin-server schema accepts `data_class`.
+  # 0.3.12: a field's text that holds a comma is quoted in the template's workflow; a core from 0.34.13 refuses the file
+  # without it (the text was cut at the comma).
   core: ">=0.34.3,<1.0.0"
 requires:
   plugins: []

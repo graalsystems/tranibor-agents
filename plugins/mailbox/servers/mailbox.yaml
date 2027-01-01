@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: Apache-2.0
+# A mailbox as the platform runs and governs it (ADR 0094, ADR 0395). Source: ../server. A tool not listed in
+# `operations` is refused by the platform.
+name: mailbox
+# data_class: the class of the most sensitive data this server can return (public < internal < secret). A declaration: the
+# organisation's administrator has the last word and can override it (core ADR 0351).
+data_class: internal
+# CI fills the digest when it builds, signs and publishes the image; the zeros are never pullable.
+image: ghcr.io/graalsystems/tranibor-agents/mailbox-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+protocol: mcp-http
+# MCP at /mcp, behind the platform's bearer token (TRANIBOR_SERVER_TOKEN); the health probe stays open.
+paths: {mcp: /mcp, health: /healthz}
+
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [address, imap, smtp, password]
+  properties:
+    address:
+      title: Mailbox address
+      type: string
+      format: email
+      description: The mailbox's own address. It is the name the server signs in with, and the sender of what it sends.
+      x-env: MAILBOX_ADDRESS
+      x-help: The full address, for instance office@example.com.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/mailbox/procedures/connector.mcp.mailbox.md
+    imap:
+      title: IMAP server
+      type: string
+      pattern: "^imaps://[a-z0-9.\\-\\[\\]:]+$"
+      description: "imaps://host, port 993 (TLS from the first byte)."
+      x-env: MAILBOX_IMAP
+      x-help: "Your provider's IMAP server, written imaps://host."
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/mailbox/procedures/connector.mcp.mailbox.md
+    smtp:
+      title: SMTP server
+      type: string
+      pattern: "^(smtps://[a-z0-9.\\-\\[\\]:]+|smtp://[a-z0-9.\\-\\[\\]:]+:587)$"
+      description: "smtps://host (port 465) or smtp://host:587 (STARTTLS required)."
+      x-env: MAILBOX_SMTP
+      x-help: "Your provider's SMTP server, written smtps://host or smtp://host:587."
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/mailbox/procedures/connector.mcp.mailbox.md
+    folder:
+      title: Folder read
+      type: string
+      default: INBOX
+      description: The folder whose messages are read. INBOX unless you sort requests into another one.
+      x-env: MAILBOX_FOLDER
+      x-help: The folder's name as your mail program shows it.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/mailbox/procedures/connector.mcp.mailbox.md
+    sent_folder:
+      title: Sent folder
+      type: string
+      description: >-
+        Where sent messages are kept. Empty: the folder the server marks as the sent one, else Sent. A message
+        is looked for there before it is sent, and copied there after.
+      x-env: MAILBOX_SENT_FOLDER
+      x-help: Leave empty unless sending answers that the folder does not exist.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/mailbox/procedures/connector.mcp.mailbox.md
+    password:
+      title: Application password
+      type: string
+      description: An application password of the mailbox, where the provider has them; else its password.
+      x-env: MAILBOX_PASSWORD
+      x-help: The procedure says where each provider creates one.
+      x-link: https://github.com/graalsystems/tranibor-agents/blob/main/plugins/mailbox/procedures/connector.mcp.mailbox.md
+secret_fields: [password]
+
+# The two servers the administrator typed, on their mail ports and nothing else (ADR 0395).
+egress:
+  mail_fields: [imap, smtp]
+
+# The operations through which the platform reads the mailbox by itself (mailbox-message.schema.json).
+messages: {list: list_messages, read: read_message, attachment: read_attachment}
+
+# `send_message` and `move_message` are `approval` by default. No `human_approval` on them, on purpose: a
+# partner sets `after_person` on the instance of a customer whose person presses Send (ADR 0391 point 7), and
+# a floor would forbid going below `approval`.
+operations:
+  - name: list_messages
+    access: read
+    timeout_s: 90
+    description: The messages after a uid, 50 at most, without their text; or the cursor alone.
+    input_schema: {"type": "object", "additionalProperties": false, "properties": {"after_uid": {"type": "integer", "minimum": 0}, "limit": {"type": "integer"}, "latest": {"type": "boolean"}}}
+  - name: read_message
+    access: read
+    timeout_s: 120
+    description: One message as plain text, with its attachments' names and parts.
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["uid"], "properties": {"uid": {"type": "integer"}}}
+  - name: read_attachment
+    access: read
+    timeout_s: 120
+    description: One attachment's bytes, 10 MiB at most.
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["uid", "part"], "properties": {"uid": {"type": "integer"}, "part": {"type": "string"}}}
+  - name: send_message
+    access: write
+    effects: [external, exports_data]
+    platform_arguments: [action_key]
+    # Longer than the server's own network waits: a call the platform cuts is retried while the first still sends.
+    timeout_s: 300
+    description: Sends one plain-text message from the mailbox, with at most one file, and keeps a copy.
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["to", "subject", "text"], "properties": {"to": {"type": "string", "description": "Addresses, separated by commas, ten at most."}, "subject": {"type": "string"}, "text": {"type": "string"}, "reply_to_message": {"type": "string", "description": "The message_id answered."}, "attachment": {"type": "object", "format": "artifact"}, "action_key": {"type": "string"}}}
+  - name: move_message
+    access: write
+    timeout_s: 90
+    description: Moves one message of the read folder to another folder.
+    input_schema: {"type": "object", "additionalProperties": false, "required": ["uid", "folder"], "properties": {"uid": {"type": "integer"}, "folder": {"type": "string"}, "uid_validity": {"type": "string"}}}
+
+# The platform runs an eval instance of the image with exactly these variables (core #1372): the seeded
+# mailbox, no network, nothing of the configuration.
+fake:
+  env: {MAILBOX_FAKE: "1"}
+  scenes: [default]

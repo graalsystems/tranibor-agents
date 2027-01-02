@@ -30,10 +30,13 @@ agent:
         words for a price still to be confirmed). No digit in any of them. No signature and no name of the
         business in `closing`: the script adds the trade name under it.
 
+      - `decimal`: `comma` when the customer's language writes 1,50 (French, German, Spanish), `point` when it
+        writes 1.50 (English). The script writes the amounts that way; `price_line` stays as it is.
+
       You send nothing. Never ask a question.
 
       Write one output, `lines`:
-      `{"words": {…}, "tax_line": "…", "items": [{"what": "…", "quantity": 1, "price_line": "…"}]}`.
+      `{"words": {…}, "tax_line": "…", "decimal": "point", "items": [{"what": "…", "quantity": 1, "price_line": "…"}]}`.
     limits: { max_turns: 6, max_minutes: 5 }
     budget: { run_usd: 0.5 }
     model: profile:by_size

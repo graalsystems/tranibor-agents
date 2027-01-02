@@ -52,20 +52,24 @@ actors:
             return None
         def money(value):
             return value.quantize(Decimal("0.01"), ROUND_HALF_UP)
+        def shown(value):
+            # The agent says which mark the customer reads, never a figure: 48.00 or 48,00.
+            return str(value).replace(".", "," if data.get("decimal") == "comma" else ".")
         lines, used, missing, total = [], [], [], Decimal(0)
         for item in data["items"]:
             count = Decimal(str(item["quantity"]))
             count = format(count.normalize(), "f")
+            said = f"{shown(count)} x"
             found = row(item.get("price_line"))
             if found is None:
-                missing.append(f"{count} x {item['what']}")
-                lines.append(f"- {count} x {item['what']}: {word('to_price', 'price to be confirmed')}")
+                missing.append(f"{said} {item['what']}")
+                lines.append(f"- {said} {item['what']}: {word('to_price', 'price to be confirmed')}")
                 continue
             what, unit, price = found
             amount = money(Decimal(count) * price)
             total += amount
-            used.append(f"{what}: {price} / {unit}")
-            lines.append(f"- {count} x {what}: {money(price)} = {amount}")
+            used.append(f"{what}: {shown(price)} / {unit}")
+            lines.append(f"- {said} {what}: {shown(money(price))} = {shown(amount)}")
         out = {}
         parts = [word("greeting", "Here is our quote."), "", *lines, ""]
         if used:
@@ -73,9 +77,9 @@ actors:
             if tax:
                 due = money(total * tax[2] / 100)
                 total += due
-                parts.append(f"{word('tax', 'Tax')} {tax[2]}%: {due}")
-                used.append(f"{tax[0]}: {tax[2]}%")
-            parts.append(f"{word('total', 'Total')}: {total}")
+                parts.append(f"{word('tax', 'Tax')} {shown(tax[2])}%: {shown(due)}")
+                used.append(f"{tax[0]}: {shown(tax[2])}%")
+            parts.append(f"{word('total', 'Total')}: {shown(total)}")
             out["total"] = float(total)
             out["basis"] = "; ".join(used)
         if missing:
@@ -115,6 +119,7 @@ transitions:
               properties:
                 words: { type: object, additionalProperties: { type: string } }
                 tax_line: { type: [string, "null"] }
+                decimal: { type: string, enum: [comma, point] }
                 items:
                   type: array
                   minItems: 1

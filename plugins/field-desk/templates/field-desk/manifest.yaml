@@ -4,7 +4,7 @@ apiVersion: tranibor/v1
 kind: Template
 metadata:
   name: field-desk
-  version: 0.1.0
+  version: 0.1.1
   display: Field desk
   description: The project of one customer of the Field desk app.
 requires:

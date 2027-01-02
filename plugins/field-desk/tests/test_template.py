@@ -126,6 +126,20 @@ def test_every_amount_comes_from_the_price_line_and_the_script_adds_them(tmp_pat
     assert "missing" not in out
 
 
+def test_a_french_quote_writes_its_amounts_with_a_comma(tmp_path: Path) -> None:
+    lines = {
+        "tax_line": "TVA ; pourcent ; 5.5",
+        "items": [_item("Heure ; heure ; 48.50", 1.5), _item(None, 0.5)],
+    }
+    point = _add_up(tmp_path, lines)
+    out = _add_up(tmp_path, {**lines, "decimal": "comma", "words": {"to_price": "prix à confirmer"}})
+    assert "- 1,5 x Heure: 48,50 = 72,75\n- 0,5 x Work: prix à confirmer" in out["message"], out
+    assert "Tax 5,5%: 4,00" in out["message"] and "Total: 76,75" in out["message"], out
+    assert out["basis"] == "Heure: 48,50 / heure; TVA: 5,5%" and out["missing"] == "0,5 x Work", out
+    # The mark changes, never the sum; without the word, a point as before.
+    assert out["total"] == point["total"] == 76.75 and "1.5 x Heure: 48.50 = 72.75" in point["message"]
+
+
 def test_a_line_without_a_price_is_said_and_never_invented(tmp_path: Path) -> None:
     out = _add_up(tmp_path, {"items": [_item(None), _item("Paint ; tin ; about 12", 2)]})
     assert out["missing"] == "1 x Work; 2 x Work"

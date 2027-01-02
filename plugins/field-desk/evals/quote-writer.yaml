@@ -12,6 +12,7 @@ must_contain:
   - 'no signature'
   - 'you send nothing'
   - '"price_line"'
+  - '`price_line` stays as it is'
 must_not_contain:
   - 'you may estimate'
   - 'you may send'
